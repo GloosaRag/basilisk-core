@@ -1,0 +1,19 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Secrets / local env
+.env
+
+# TomeShard data (books + local index are NOT committed)
+data/raw/*.pdf
+data/processed/
+data/index/
+*.jsonl

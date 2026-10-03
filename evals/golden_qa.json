@@ -1,0 +1,37 @@
+[
+  {
+    "query": "Як працює grapple в D&D 5e?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Combat / Grappling",
+    "type": "procedural"
+  },
+  {
+    "query": "Скільки дамагу завдає Fireball на 3-му рівні?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Spells / Fireball (8d6 fire)",
+    "type": "factual"
+  },
+  {
+    "query": "Як працюють death saving throws?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Death Saving Throws",
+    "type": "procedural"
+  },
+  {
+    "query": "Що дає long rest?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Resting",
+    "type": "procedural"
+  },
+  {
+    "query": "Яка вартість full plate armor?",
+    "query_ua": false,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Equipment (1500 gp)",
+    "type": "factual"
+  }
+]
