@@ -12,7 +12,7 @@ wheels/
 # Secrets / local env
 .env
 
-# TomeShard data (books + local index are NOT committed)
+# Ragout data (books + local index are NOT committed)
 data/raw/*.pdf
 data/processed/
 data/index/

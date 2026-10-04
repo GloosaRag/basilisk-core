@@ -1,4 +1,4 @@
-# TomeShard
+# Ragoût (ragout)
 
 Універсальний локальний RAG для настільних RPG-рулбуків (D&D, Cyberpunk RED, ...).
 Книги — англійською, відповіді — українською. Без GPU: ембедінги локально, LLM через безкоштовний cloud (BYOK).
@@ -12,11 +12,11 @@ uv run python -c "import fitz, chromadb, sentence_transformers; print('ok')"
 ```
 
 ## Структура
-- `src/tomeshard/ingest.py` — Крок 2: PDF -> `data/processed/*.jsonl`
-- `src/tomeshard/index.py` — Крок 3: JSONL -> Chroma (`data/index/chroma/`)
-- `src/tomeshard/retrieve.py` — Крок 4: `python -m tomeshard.retrieve "як працює grapple?"`
-- `src/tomeshard/llm.py` — Крок 5: Gemini / Groq провайдери
-- `src/tomeshard/app.py` — Крок 6: `streamlit run src/tomeshard/app.py`
+- `src/ragout/ingest.py` — Крок 2: PDF -> `data/processed/*.jsonl`
+- `src/ragout/index.py` — Крок 3: JSONL -> Chroma (`data/index/chroma/`)
+- `src/ragout/retrieve.py` — Крок 4: `python -m ragout.retrieve "як працює grapple?"`
+- `src/ragout/llm.py` — Крок 5: Gemini / Groq провайдери
+- `src/ragout/app.py` — Крок 6: `streamlit run src/ragout/app.py`
 - `evals/golden_qa.json` — Крок 7: ручний eval-сет
 
 ## Порядок роботи

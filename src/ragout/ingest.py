@@ -55,7 +55,7 @@ def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
 
 
 if __name__ == "__main__":
-    # Приклад запуску: python -m tomeshard.ingest data/raw/srd51.pdf
+    # Приклад запуску: python -m ragout.ingest data/raw/srd51.pdf
     import sys
 
     pdf = sys.argv[1] if len(sys.argv) > 1 else "data/raw/srd51.pdf"

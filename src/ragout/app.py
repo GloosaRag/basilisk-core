@@ -1,6 +1,6 @@
 """Крок 6 — Веб-чат (Streamlit MVP).
 
-Запуск: streamlit run src/tomeshard/app.py
+Запуск: streamlit run src/ragout/app.py
 
 Сайдбар: вибір системи [dnd-5e], k-слайдер, поле API-ключа, вибір провайдера.
 Центр: чат + expander "Показати знайдені чанки".

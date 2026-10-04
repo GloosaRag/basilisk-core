@@ -11,7 +11,7 @@ from pathlib import Path
 
 EMBEDDING_MODEL = "BAAI/bge-m3"
 CHROMA_DIR = "data/index/chroma"
-COLLECTION_NAME = "tomeshard"
+COLLECTION_NAME = "ragout"
 
 
 def load_chunks(jsonl_path: str | Path) -> list[dict]:

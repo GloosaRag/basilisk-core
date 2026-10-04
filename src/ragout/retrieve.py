@@ -1,7 +1,7 @@
 """Крок 4 — Retrieve БЕЗ LLM: запит -> top-k чанків.
 
 ТВОЄ ЗАВДАННЯ: реалізувати search().
-Запуск: python -m tomeshard.retrieve "як працює grapple?" --k 5
+Запуск: python -m ragout.retrieve "як працює grapple?" --k 5
 
 Done-критерій: на 5 ручних запитах (grapple, fireball, death saves,
 long rest) в топ-5 є правильна сторінка. Якщо нема — крути
@@ -31,7 +31,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e") -> list[dict]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="TomeShard retrieval debug")
+    parser = argparse.ArgumentParser(description="Ragout retrieval debug")
     parser.add_argument("query", help="Запит (можна українською)")
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--system", default="dnd-5e",
