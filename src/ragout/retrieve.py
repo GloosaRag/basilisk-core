@@ -1,11 +1,11 @@
-"""Крок 4 — Retrieve БЕЗ LLM: запит -> top-k чанків.
+"""Step 4 — Retrieve WITHOUT LLM: query -> top-k chunks.
 
-ТВОЄ ЗАВДАННЯ: реалізувати search().
-Запуск: python -m ragout.retrieve "як працює grapple?" --k 5
+YOUR TASK: implement search().
+Run: python -m ragout.retrieve "how does grapple work?" --k 5
 
-Done-критерій: на 5 ручних запитах (grapple, fireball, death saves,
-long rest) в топ-5 є правильна сторінка. Якщо нема — крути
-chunk_size/k, а не LLM.
+Done-criteria: on 5 manual queries (grapple, fireball, death saves,
+long rest) the right page is in top-5. If not — tune
+chunk_size/k, not the LLM.
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ from .index import CHROMA_DIR, COLLECTION_NAME, EMBEDDING_MODEL
 
 
 def search(query: str, k: int = 5, system: str | None = "dnd-5e") -> list[dict]:
-    """Знайти top-k чанків.
+    """Find top-k chunks.
 
     Returns:
-        Список {"text", "metadata", "score", "page"}
+        List of {"text", "metadata", "score", "page"}
     """
     # TODO:
     #  1) model = SentenceTransformer(EMBEDDING_MODEL)
@@ -32,10 +32,10 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e") -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ragout retrieval debug")
-    parser.add_argument("query", help="Запит (можна українською)")
+    parser.add_argument("query", help="Query (Ukrainian OK)")
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--system", default="dnd-5e",
-                        help='"dnd-5e" або "all" для пошуку всюди')
+                        help='"dnd-5e" or "all" to search everywhere')
     args = parser.parse_args()
 
     system = None if args.system == "all" else args.system

@@ -1,8 +1,8 @@
-"""Крок 3 — Index: JSONL чанки -> ембедінги -> ChromaDB.
+"""Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
 
-ТВОЄ ЗАВДАННЯ: реалізувати build_index().
-Модель: BAAI/bge-m3 (мультилінгвальна: UA-запит знаходить EN-текст).
-Сховище: Chroma persistent в data/index/chroma/
+YOUR TASK: implement build_index().
+Model: BAAI/bge-m3 (multilingual: UA query finds EN text).
+Storage: persistent Chroma in data/index/chroma/
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ COLLECTION_NAME = "ragout"
 
 
 def load_chunks(jsonl_path: str | Path) -> list[dict]:
-    """Прочитати JSONL з Кроку 2."""
+    """Read JSONL produced in Step 2."""
     import json
 
     rows = []
@@ -27,7 +27,7 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
 
 
 def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
-    """Закодувати чанки і покласти в Chroma. Ідемпотентно (перезаписує колекцію)."""
+    """Encode chunks and store them in Chroma. Idempotent (rewrites the collection)."""
     # TODO:
     #  1) chunks = load_chunks(jsonl_path)
     #  2) model = SentenceTransformer(EMBEDDING_MODEL)
@@ -35,7 +35,7 @@ def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
     #  4) client = chromadb.PersistentClient(path=CHROMA_DIR)
     #  5) collection = client.get_or_create_collection(COLLECTION_NAME)
     #  6) collection.add(ids=[...], embeddings=[...], documents=[...], metadatas=[...])
-    #  Підказка: ids роби як f"{sourcebook}-p{page}-{i}"
+    #  Hint: build ids as f"{sourcebook}-p{page}-{i}"
     raise NotImplementedError("Реалізуй мене на Кроці 3")
 
 

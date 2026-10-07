@@ -1,9 +1,9 @@
-"""Крок 6 — Веб-чат (Streamlit MVP).
+"""Step 6 — Web chat (Streamlit MVP).
 
-Запуск: streamlit run src/ragout/app.py
+Run: streamlit run src/ragout/app.py
 
-Сайдбар: вибір системи [dnd-5e], k-слайдер, поле API-ключа, вибір провайдера.
-Центр: чат + expander "Показати знайдені чанки".
+Sidebar: system picker [dnd-5e], k slider, API-key field, provider picker.
+Main: chat + "Show retrieved chunks" expander.
 """
 
 from __future__ import annotations

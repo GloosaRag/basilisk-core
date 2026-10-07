@@ -17,3 +17,9 @@ data/raw/*.pdf
 data/processed/
 data/index/
 *.jsonl
+
+# Scratch playground (one-off probes, never committed)
+scratch/
+
+# Personal notes (local only, never committed)
+TODO.md

@@ -1,12 +1,12 @@
-"""Крок 5 — LLM-провайдери (безкоштовна хмара, BYOK).
+"""Step 5 — LLM providers (free cloud, BYOK).
 
-Ідея: один інтерфейс, змінна реалізація.
-Користувач вставляє СВІЙ безкоштовний ключ — ти нічого не платиш.
-  1) GeminiProvider (aistudio.google.com, gemini-2.5-flash-lite) — старт тут
-  2) GroqProvider (console.groq.com, llama-3.3-70b-versatile) — фолбек, швидкий
-  3) OllamaProvider — додаси пізніше за бажанням, решта коду не зміниться
+Idea: one interface, swappable implementation.
+The user pastes THEIR free key — you pay nothing.
+  1) GeminiProvider (aistudio.google.com, gemini-2.5-flash-lite) — start here
+  2) GroqProvider (console.groq.com, llama-3.3-70b-versatile) — fallback, fast
+  3) OllamaProvider — add later if you want, rest of the code stays untouched
 
-ТВОЄ ЗАВДАННЯ: реалізувати GeminiProvider.complete() першим.
+YOUR TASK: implement GeminiProvider.complete() first.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ SYSTEM_PROMPT_UA = """Ти — помічник Майстра Підземел�
 
 
 class LLMProvider:
-    """Базовий інтерфейс. Усі провайдери міняються одним рядком."""
+    """Base interface. All providers swap in one line."""
 
     name: str = "base"
 
@@ -32,7 +32,7 @@ class LLMProvider:
 
 
 class GeminiProvider(LLMProvider):
-    """Безкоштовний tier Google AI Studio. Старт тут."""
+    """Free tier of Google AI Studio. Start here."""
 
     name = "gemini"
     model = "gemini-2.5-flash-lite"
@@ -47,7 +47,7 @@ class GeminiProvider(LLMProvider):
 
 
 class GroqProvider(LLMProvider):
-    """Швидкий фолбек через OpenAI-сумісний API."""
+    """Fast fallback via OpenAI-compatible API."""
 
     name = "groq"
     model = "llama-3.3-70b-versatile"
@@ -65,7 +65,7 @@ class GroqProvider(LLMProvider):
 
 
 def answer(query: str, contexts: list[dict], provider: LLMProvider) -> str:
-    """Зібрати RAG-промпт: CONTEXT (EN чанки) + QUERY (UA) -> відповідь (UA)."""
+    """Build the RAG prompt: CONTEXT (EN chunks) + QUERY (UA) -> answer (UA)."""
     ctx = "\n\n---\n\n".join(
         f"[{c.get('sourcebook', '?')}, p.{c.get('page', '?')}]\n{c.get('text', '')}"
         for c in contexts

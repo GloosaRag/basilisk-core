@@ -1,41 +1,46 @@
-"""Крок 2 — Ingest: PDF -> чисті чанки -> JSONL.
+"""Step 2 — Ingest: PDF -> clean chunks -> JSONL.
 
-ТВОЄ ЗАВДАННЯ: реалізувати parse_pdf() і chunk_text().
-Результат: data/processed/<book>.jsonl, де кожен рядок:
+YOUR TASK: implement parse_pdf() and chunk_text().
+Result: data/processed/<book>.jsonl, one dict per line:
   {"text": "...", "system": "dnd-5e", "sourcebook": "srd51", "page": 123}
 
-Підказки:
-- Читай посторінково через fitz (PyMuPDF): doc.load_page(n).get_text()
-- Виріж повтори колонтитулів / номери сторінок руками після огляду PDF
-- Для нарізки використай RecursiveCharacterTextSplitter
-  (chunk_size=800, chunk_overlap=120) — крутитимеш пізніше
+Hints:
+- Read page by page via fitz (PyMuPDF): doc.load_page(n).get_text()
+- Strip running headers / page numbers (see TODO.md for the generic approach)
+- For splitting use RecursiveCharacterTextSplitter
+  (chunk_size=800, chunk_overlap=120) — you'll tune it later
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+import pymupdf
 
 
-def parse_pdf(path: str | Path, system: str, sourcebook: str) -> list[dict]:
-    """Прочитати PDF і повернути список чанків з метаданими.
+# -> list[dict]
+def parse_pdf(path: str | Path, system: str, sourcebook: str) -> None:
+    """Read a PDF and return a list of chunks with metadata.
 
     Args:
-        path: шлях до PDF в data/raw/
-        system: тег системи, напр. "dnd-5e" (потім "cyberpunk-red")
-        sourcebook: коротка назва книги, напр. "srd51"
+        path: path to a PDF in data/raw/
+        system: system tag, e.g. "dnd-5e" (later "cyberpunk-red")
+        sourcebook: short book name, e.g. "srd51"
 
     Returns:
-        Список dict: {"text", "system", "sourcebook", "page"}
+        List of dicts: {"text", "system", "sourcebook", "page"}
     """
-    # TODO: 1) відкрий fitz.open(path)
+
+    doc = pymupdf.open(path)
     # TODO: 2) для кожної сторінки: get_text() + чистка
+    
     # TODO: 3) поріж текст на чанки (див. chunk_text)
     # TODO: 4) додай system/sourcebook/page до кожного чанка
+    return None
     raise NotImplementedError("Реалізуй мене на Кроці 2")
 
 
 def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120) -> list[str]:
-    """Порізати довгий текст сторінки на менші шматки."""
+    """Split long page text into smaller pieces."""
     # TODO: використай langchain_text_splitters або простий слайдинг-віндоу
     # pip-залежність: langchain-text-splitters (додамо якщо захочеш)
     # Поки можна написати вручну по символах/реченнях
@@ -43,7 +48,7 @@ def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120) -> li
 
 
 def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
-    """Зберегти чанки в JSONL (один dict на рядок)."""
+    """Save chunks to JSONL (one dict per line)."""
     import json
 
     out = Path(out_path)
@@ -55,9 +60,9 @@ def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
 
 
 if __name__ == "__main__":
-    # Приклад запуску: python -m ragout.ingest data/raw/srd51.pdf
+    # Example: python -m ragout.ingest data/raw/srd51.pdf
     import sys
 
-    pdf = sys.argv[1] if len(sys.argv) > 1 else "data/raw/srd51.pdf"
+    pdf = sys.argv[1] if len(sys.argv) > 1 else "data/raw/handbook2024_en.pdf"
     chunks = parse_pdf(pdf, system="dnd-5e", sourcebook="srd51")
-    save_jsonl(chunks, "data/processed/srd51.jsonl")
+    # save_jsonl(chunks, "data/processed/srd51.jsonl")
