@@ -22,3 +22,6 @@ uv run python -c "import fitz, chromadb, sentence_transformers; print('ok')"
 ## Workflow
 0. Env -> 1. SRD 5.1 into `data/raw/` -> 2. ingest -> 3. index ->
 4. retrieve (no LLM!) -> 5. generate -> 6. web chat -> 7. second system
+
+## Known Issues
+MVP limitations that affect retrieval quality: see `KNOWN_ISSUES.md`.
