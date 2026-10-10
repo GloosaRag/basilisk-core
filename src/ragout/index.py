@@ -28,15 +28,45 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
 
 def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection)."""
-    # TODO:
-    #  1) chunks = load_chunks(jsonl_path)
-    #  2) model = SentenceTransformer(EMBEDDING_MODEL)
-    #  3) embeddings = model.encode([c["text"] for c in chunks], show_progress_bar=True)
-    #  4) client = chromadb.PersistentClient(path=CHROMA_DIR)
-    #  5) collection = client.get_or_create_collection(COLLECTION_NAME)
-    #  6) collection.add(ids=[...], embeddings=[...], documents=[...], metadatas=[...])
-    #  Hint: build ids as f"{sourcebook}-p{page}-{i}"
-    raise NotImplementedError("Реалізуй мене на Кроці 3")
+    import chromadb
+    from sentence_transformers import SentenceTransformer
+
+    # PART 1 (done): texts -> embedding matrix.
+    # bge-m3 is multilingual: UA query and EN chunk land in the same
+    # neighborhood of the vector space, so no translation is needed.
+    chunks = load_chunks(jsonl_path)
+    texts = [c["text"] for c in chunks]
+    model = SentenceTransformer(EMBEDDING_MODEL)
+    # normalize=True: unit-length vectors, so cosine distance == dot product.
+    # Must match the collection metric (hnsw:space=cosine in Part 2).
+    embeddings = model.encode(
+        texts, batch_size=32, show_progress_bar=True, normalize_embeddings=True
+    )
+    print(f"Encoded {len(texts)} chunks -> matrix {embeddings.shape}")
+
+    # PART 2: matrix + metadata -> Chroma on disk.
+    client = chromadb.PersistentClient(path=CHROMA_DIR)
+    # Idempotency: drop the old collection so re-runs never duplicate rows.
+    try:
+        client.delete_collection(COLLECTION_NAME)
+    except Exception:
+        pass  # first run — nothing to drop
+    collection = client.get_or_create_collection(
+        COLLECTION_NAME, metadata={"hnsw:space": "cosine"})
+    # Deterministic ids: re-running the same book yields the same addresses.
+    ids = [f"{c['sourcebook']}-p{c['page']}-{i}" for i, c in enumerate(chunks)]
+    # Metadatas must be flat key/value pairs (no nesting) — Chroma
+    # uses them for where-filters in search().
+    collection.add(
+        ids=ids,
+        embeddings=embeddings.tolist(),
+        documents=texts,
+        metadatas=[
+            {"system": c["system"], "sourcebook": c["sourcebook"], "page": c["page"]}
+            for c in chunks
+        ],
+    )
+    print(f"Indexed {collection.count()} chunks -> {CHROMA_DIR}")
 
 
 if __name__ == "__main__":
