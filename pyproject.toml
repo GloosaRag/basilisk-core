@@ -16,6 +16,8 @@ dependencies = [
     "openai>=1.0",
     "google-generativeai>=0.7",
     "langchain-text-splitters>=1.1.3",
+    "rank-bm25>=0.2.2",
+    "model2vec>=0.9.0",
 ]
 
 [project.scripts]

@@ -1,17 +1,25 @@
 """Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
 
-YOUR TASK: implement build_index().
-Model: BAAI/bge-m3 (multilingual: UA query finds EN text).
-Storage: persistent Chroma in data/index/chroma/
+Model: EMBEDDING_MODEL (multilingual: UA query finds EN text).
+Encoder switch: load_encoder() -> (encode_docs, encode_queries);
+both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
+Storage: persistent Chroma in data/index/chroma/, cosine space,
+idempotent rebuild (delete + recreate COLLECTION_NAME).
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-EMBEDDING_MODEL = "BAAI/bge-m3"
+import numpy as np
+
+EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 CHROMA_DIR = "data/index/chroma"
 COLLECTION_NAME = "ragout"
+
+# e5 protocol: queries carry a "query: " prefix, documents don't.
+# Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
+E5_QUERY_PREFIX = "query: "
 
 
 def load_chunks(jsonl_path: str | Path) -> list[dict]:
@@ -26,22 +34,51 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
     return rows
 
 
+def load_encoder(model_name: str = EMBEDDING_MODEL):
+    """Return (encode_docs, encode_queries) -> normalized np matrices.
+
+    Supports sentence-transformers and model2vec (minishlab/*) checkpoints.
+    Single switch for index + query: both sides must share it, otherwise
+    query and corpus live in different spaces and cosine is garbage.
+    e5-family models need the query prefix on the query side only.
+    """
+    if "minishlab" in model_name or "model2vec" in model_name:
+        from model2vec import StaticModel
+
+        m = StaticModel.from_pretrained(model_name)
+
+        def encode(texts):
+            v = np.asarray(m.encode(texts), dtype=np.float32)
+            return v / np.linalg.norm(v, axis=1, keepdims=True)
+
+        return encode, encode
+    from sentence_transformers import SentenceTransformer
+
+    m = SentenceTransformer(model_name)
+
+    def encode_docs(texts):
+        return m.encode(texts, batch_size=32, show_progress_bar=True,
+                        normalize_embeddings=True)
+
+    if "e5" in model_name.lower():
+        return encode_docs, lambda texts: encode_docs(
+            [E5_QUERY_PREFIX + t for t in texts])
+    return encode_docs, encode_docs
+
+
 def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection)."""
     import chromadb
-    from sentence_transformers import SentenceTransformer
 
     # PART 1 (done): texts -> embedding matrix.
-    # bge-m3 is multilingual: UA query and EN chunk land in the same
+    # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
     chunks = load_chunks(jsonl_path)
     texts = [c["text"] for c in chunks]
-    model = SentenceTransformer(EMBEDDING_MODEL)
-    # normalize=True: unit-length vectors, so cosine distance == dot product.
+    encode_docs, _ = load_encoder()
+    embeddings = np.asarray(encode_docs(texts))
+    # Encoder returns unit-length vectors, so cosine distance == dot product.
     # Must match the collection metric (hnsw:space=cosine in Part 2).
-    embeddings = model.encode(
-        texts, batch_size=32, show_progress_bar=True, normalize_embeddings=True
-    )
     print(f"Encoded {len(texts)} chunks -> matrix {embeddings.shape}")
 
     # PART 2: matrix + metadata -> Chroma on disk.
