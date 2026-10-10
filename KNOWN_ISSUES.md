@@ -7,14 +7,12 @@ demo scope (SRD 5.1, native-digital PDFs, Ukrainian answers).
    Each page's running header (e.g. `System Reference Document 5.1 32`)
    stays in the cleaned text as a short paragraph (~1 per page).
    Impact: light index noise; chunks may start with a header line.
-   Planned: generic header detection (repeat-line based, no manual
-   per-document patterns — those don't scale to user uploads).
+   Planned: generic repeat-line-based header detection.
 
 2. **Compound-word hyphens at line breaks are eaten.**
    `resource-\nconstrained` becomes `resourceconstrained`.
    Impact: minor; embeddings tolerate it, but exact-term search can miss.
-   Planned: hyphen-preserving heuristic or a term dictionary
-   (matters more for the future Medical Adapter).
+   Planned: hyphen-preserving heuristic or a term dictionary.
 
 3. **Tables are linearized, not structured.**
    Table cell text is extracted in reading order; row structure is lost.
