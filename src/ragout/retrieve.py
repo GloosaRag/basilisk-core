@@ -127,7 +127,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ragout retrieval debug")
-    parser.add_argument("query", help="Query (Ukrainian OK)")
+    parser.add_argument("query", help="Query (any language)")
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--system", default="dnd-5e",
                         help='"dnd-5e" or "all" to search everywhere')

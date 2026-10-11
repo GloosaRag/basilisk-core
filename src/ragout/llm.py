@@ -1,31 +1,28 @@
 """Step 5 — LLM providers (free cloud, BYOK).
 
-Idea: one interface, swappable implementation.
-The user pastes THEIR free key — you pay nothing.
-  1) GeminiProvider (aistudio.google.com, gemini-2.5-flash-lite) — start here
-  2) GroqProvider (console.groq.com, llama-3.3-70b-versatile) — fallback, fast
-  3) OllamaProvider — add later if you want, rest of the code stays untouched
-
-YOUR TASK: implement GeminiProvider.complete() first.
+One interface, swappable implementation. The user pastes THEIR free key.
+  1) GeminiProvider (aistudio.google.com) — default
+  2) GroqProvider (console.groq.com) — fallback, fast
+Swap providers in one line: answer(q, ctx, GeminiProvider()).
 """
 
 from __future__ import annotations
 
-import os
+from dotenv import load_dotenv
 
-SYSTEM_PROMPT_UA = """Ти — помічник Майстра Підземель.
-Відповідай ЗАВЖДИ українською.
-Використовуй ТІЛЬКИ наданий CONTEXT (англійською).
-Якщо відповіді нема в контексті — скажи "Не знайшов у [sourcebook]".
-В кінці додай Sources: [книга, стор.].
-Терміни типу Fireball, Advantage залишай англійською з перекладом в дужках.
+load_dotenv()  # .env -> process env for local runs (.env is gitignored)
+SYSTEM_PROMPT = """You are a Dungeon Master's assistant.
+Use ONLY the provided CONTEXT to answer.
+If the answer is not in the context, say "Not found in [sourcebook]".
+End with Sources: [book, p.].
+Keep game terms (e.g. Fireball, Advantage) in English, adding a translation
+in parentheses when answering in a language other than English.
+The answer language comes from the per-query instruction in the user prompt.
 """
 
 
 class LLMProvider:
     """Base interface. All providers swap in one line."""
-
-    name: str = "base"
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         raise NotImplementedError
@@ -34,41 +31,85 @@ class LLMProvider:
 class GeminiProvider(LLMProvider):
     """Free tier of Google AI Studio. Start here."""
 
-    name = "gemini"
-    model = "gemini-2.5-flash-lite"
+    model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
-        # TODO:
-        #  import google.generativeai as genai
-        #  genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-        #  model = genai.GenerativeModel(self.model, system_instruction=system_prompt)
-        #  return model.generate_content(user_prompt).text
-        raise NotImplementedError("Реалізуй мене на Кроці 5")
+        import os
+
+        from google import genai
+
+        api_key = os.getenv("GEMINI_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "GEMINI_API_KEY is empty — paste it into .env (see .env.example)")
+        client = genai.Client(api_key=api_key)
+        resp = client.models.generate_content(
+            model=self.model,
+            contents=user_prompt,
+            config=genai.types.GenerateContentConfig(
+                system_instruction=system_prompt,
+                temperature=0.0),  # deterministic: same query -> same answer
+        )
+        return resp.text
 
 
 class GroqProvider(LLMProvider):
     """Fast fallback via OpenAI-compatible API."""
 
-    name = "groq"
-    model = "llama-3.3-70b-versatile"
+    model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
-        # TODO:
-        #  from openai import OpenAI
-        #  client = OpenAI(base_url="https://api.groq.com/openai/v1",
-        #                  api_key=os.getenv("GROQ_API_KEY"))
-        #  resp = client.chat.completions.create(model=self.model, messages=[
-        #      {"role": "system", "content": system_prompt},
-        #      {"role": "user", "content": user_prompt}])
-        #  return resp.choices[0].message.content
-        raise NotImplementedError("Реалізуй мене після Gemini")
+        import os
+
+        from openai import OpenAI
+
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise RuntimeError(
+                "GROQ_API_KEY is empty — paste it into .env (see .env.example)")
+        client = OpenAI(base_url="https://api.groq.com/openai/v1",
+                        api_key=api_key)
+        resp = client.chat.completions.create(model=self.model, temperature=0.0,
+            messages=[{"role": "system", "content": system_prompt},
+                      {"role": "user", "content": user_prompt}])
+        return resp.choices[0].message.content
+
+
+# ISO 639-1 -> instruction language. Unlisted codes fall back to English.
+_LANGUAGE_INSTRUCTIONS = {
+    "uk": "Ukrainian", "en": "English", "ru": "Russian", "de": "German",
+    "fr": "French", "es": "Spanish", "pl": "Polish", "cs": "Czech",
+    "it": "Italian", "pt": "Portuguese", "nl": "Dutch", "tr": "Turkish",
+}
+
+
+def _language_instruction(query: str) -> str:
+    # fastText language ID (fast-langdetect, local, no API): measured 11/11
+    # on our query shapes incl. mixed UA+EN (see scratch/lang_probe_ft.py).
+    # Unknown codes -> English default; any detector error -> default too:
+    # language ID must never break answers.
+    from fast_langdetect import detect_language
+
+    try:
+        lang = detect_language(query).lower()
+    except Exception:
+        lang = "en"
+    return f"Respond in {_LANGUAGE_INSTRUCTIONS.get(lang, 'English')}."
 
 
 def answer(query: str, contexts: list[dict], provider: LLMProvider) -> str:
-    """Build the RAG prompt: CONTEXT (EN chunks) + QUERY (UA) -> answer (UA)."""
+    """Build the RAG prompt: CONTEXT + QUERY -> answer in the query language."""
+    def tag(c: dict) -> str:
+        # sourcebook/page live in metadata (search/hybrid hit format);
+        # top-level keys kept as fallback for hand-made contexts.
+        meta = c.get("metadata", {}) or {}
+        src = meta.get("sourcebook", c.get("sourcebook", "?"))
+        page = meta.get("page", c.get("page", "?"))
+        return f"[{src}, p.{page}]"
+
     ctx = "\n\n---\n\n".join(
-        f"[{c.get('sourcebook', '?')}, p.{c.get('page', '?')}]\n{c.get('text', '')}"
-        for c in contexts
+        f"{tag(c)}\n{c.get('text', '')}" for c in contexts
     )
-    user_prompt = f"CONTEXT:\n{ctx}\n\nQUERY (українською): {query}\nВідповіси українською."
-    return provider.complete(SYSTEM_PROMPT_UA, user_prompt)
+    user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
+                   f"{_language_instruction(query)}")
+    return provider.complete(SYSTEM_PROMPT, user_prompt)

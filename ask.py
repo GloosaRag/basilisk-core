@@ -1,0 +1,33 @@
+"""Ask the ragout RAG from the terminal (retrieve + generate).
+
+Run: uv run python ask.py "Що вміє чаклун дикої магії?"
+Options: --provider {gemini,groq} --k 5 --system dnd-5e --vec
+"""
+
+import argparse
+
+from ragout.llm import GeminiProvider, GroqProvider, answer
+from ragout.retrieve import hybrid_search, search
+
+PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Ask the ragout RAG.")
+    parser.add_argument("query", help="Question (any language)")
+    parser.add_argument("--k", type=int, default=5)
+    parser.add_argument("--system", default="dnd-5e",
+                        help='"dnd-5e" or "all" to search everywhere')
+    parser.add_argument("--provider", default="gemini", choices=sorted(PROVIDERS))
+    parser.add_argument("--vec", action="store_true",
+                        help="plain vector search instead of hybrid")
+    args = parser.parse_args()
+
+    system = None if args.system == "all" else args.system
+    search_fn = search if args.vec else hybrid_search
+    hits = search_fn(args.query, k=args.k, system=system)
+    print(answer(args.query, hits, PROVIDERS[args.provider]()))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 # Known Issues (MVP limitations)
 
 Honest list of what the MVP doesn't handle yet. None of these block the
-demo scope (SRD 5.1, native-digital PDFs, Ukrainian answers).
+demo scope (SRD 5.1, native-digital PDFs, answers in the query language).
 
 1. **Running headers are indexed as text.**
    Each page's running header (e.g. `System Reference Document 5.1 32`)
@@ -29,6 +29,11 @@ demo scope (SRD 5.1, native-digital PDFs, Ukrainian answers).
    Only the bundled SRD 5.1 is indexed; per-session user uploads are
    designed but not implemented.
 
-6. **Answers in Ukrainian only.**
-   By design (EN books -> UA answers). Other output languages are out
-   of MVP scope.
+6. **List ("enumerate all") queries have low recall.**
+   Answers spread across many sections (9 races = 9 distant chunks) don't
+   fit top-k; hybrid BM25 can demote the right sections (the rare category
+   word matches monster lore instead); the model may stop after the first
+   matches without a list-ALL instruction.
+   Impact: partial lists presented as complete.
+   Planned: intent-driven pipeline (list intent -> vec-only, bigger k,
+   list-ALL prompt); section breadcrumbs at ingest.

@@ -1,7 +1,7 @@
 # Ragoût (ragout)
 
 Universal local RAG for tabletop RPG rulebooks (D&D, Cyberpunk RED, ...).
-Books in English, answers in Ukrainian. No GPU: local embeddings, LLM via free cloud (BYOK).
+Books in English, answers in the query language. No GPU: local embeddings, LLM via free cloud (BYOK).
 
 ## Quickstart (Step 0)
 ```bash
