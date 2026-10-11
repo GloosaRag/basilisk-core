@@ -1,8 +1,8 @@
 """Step 2 — Ingest: PDF -> clean chunks -> JSONL.
 
-parse_pdf(): page loop (for page in doc) -> clean_page_blocks() ->
-short-page filter (<100 chars) -> chunk_text() -> dicts with
-{text, system, sourcebook, page (0-based PDF index)}.
+parse_pdf(): Jev matter scan of boundary pages -> page loop ->
+clean_page_blocks() -> short-page filter (<100 chars) -> chunk_text() ->
+dicts with {text, system, sourcebook, page (0-based PDF index), page_type}.
 Result: data/processed/<book>.jsonl, one dict per line.
 chunk_text(): heading-gluing pre-pass (_glue_headings) +
 RecursiveCharacterTextSplitter (800/120, separators
@@ -96,21 +96,41 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str) -> list[dict]:
         sourcebook: short book name, e.g. "srd51"
 
     Returns:
-        List of dicts: {"text", "system", "sourcebook", "page"}
+        List of dicts: {"text", "system", "sourcebook", "page", "page_type"}
     """
 
     doc = pymupdf.open(path)
 
+    # Matter scan: Jev judges boundary pages (while-scan both ends), every
+    # chunk gets its page_type as metadata. No key / API failure -> {} and
+    # every page defaults to Content (fail-safe: never eat content blindly).
+    # Nothing is deleted here — filtering by page_type happens at query time.
+    try:
+        from .decide import scan_matter_boundaries
+
+        matter = scan_matter_boundaries(
+            lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook)
+        counts: dict[str, int] = {}
+        for v in matter.values():
+            counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
+        print(f"matter scan ({sourcebook}): {counts}")
+    except Exception as e:
+        print(f"matter scan skipped ({type(e).__name__}); all pages default Content")
+        matter = {}
+
     chunks: list[dict] = []
-    for page in doc:
+    for n in range(len(doc)):
+        page = doc.load_page(n)
         text = clean_page_blocks(page)
         if len(text) < 100: continue
+        page_type = matter.get(n, {}).get("page_type", "Content")
         for piece in chunk_text(text):
             chunk = {
                 "text": piece,
                 "system": system,
                 "sourcebook": sourcebook,
-                "page": page.number
+                "page": page.number,
+                "page_type": page_type,
             }
             chunks.append(chunk)
 

@@ -1,13 +1,13 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --vec --jev
+Options: --provider {gemini,groq} --k 5 --system dnd-5e --vec --per-book --jev
 """
 
 import argparse
 
 from ragout.llm import GeminiProvider, GroqProvider, answer
-from ragout.retrieve import hybrid_search, search
+from ragout.retrieve import hybrid_search, per_book_search, search
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
 
@@ -21,6 +21,8 @@ def main() -> None:
     parser.add_argument("--provider", default="gemini", choices=sorted(PROVIDERS))
     parser.add_argument("--vec", action="store_true",
                         help="plain vector search instead of hybrid")
+    parser.add_argument("--per-book", action="store_true",
+                        help="top-k from EACH book, RRF-merged (cross-book coverage)")
     parser.add_argument("--jev", action="store_true",
                         help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
     args = parser.parse_args()
@@ -28,8 +30,13 @@ def main() -> None:
     import sys
 
     system = None if args.system == "all" else args.system
-    search_fn = search if args.vec else hybrid_search
-    hits = search_fn(args.query, k=args.k, system=system)
+    if args.per_book:
+        from ragout.retrieve import per_book_search
+
+        hits = per_book_search(args.query, k=args.k, system=system)
+    else:
+        search_fn = search if args.vec else hybrid_search
+        hits = search_fn(args.query, k=args.k, system=system)
     if args.jev:
         from ragout.decide import gate, kept
 

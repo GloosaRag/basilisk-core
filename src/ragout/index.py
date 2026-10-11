@@ -101,8 +101,10 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
         for i, c in enumerate(chunks):
             all_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
             all_texts.append(c["text"])
+            # page_type defaults for JSONLs built before matter tagging.
             all_metas.append({"system": c["system"], "sourcebook": c["sourcebook"],
-                              "page": c["page"]})
+                              "page": c["page"],
+                              "page_type": c.get("page_type", "Content")})
     embeddings = np.vstack(all_embs)
     # Encoder returns unit-length vectors, so cosine distance == dot product.
     # Must match the collection metric (hnsw:space=cosine in Part 2).
@@ -117,9 +119,15 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     except Exception:
         pass  # first run — nothing to drop
     collection = client.get_or_create_collection(
-        COLLECTION_NAME, metadata={"hnsw:space": "cosine"})
+        COLLECTION_NAME,
+        metadata={"hnsw:space": "cosine",
+                  # Generous ANN params for our scale (5k vectors, ms queries):
+                  # default search scope strands traversal in graph regions and
+                  # misses 0.83-cosine neighbors entirely (measured 2026-10:
+                  # true top-8 absent from top-50 on defaults).
+                  "hnsw:construction_ef": 200, "hnsw:M": 32,
+                  "hnsw:search_ef": 100})
     # Deterministic ids: re-running the same book yields the same addresses.
-    ids = [f"{c['sourcebook']}-p{c['page']}-{i}" for i, c in enumerate(chunks)]
     # Metadatas must be flat key/value pairs (no nesting) — Chroma
     # uses them for where-filters in search().
     collection.add(

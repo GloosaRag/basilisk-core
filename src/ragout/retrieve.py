@@ -3,6 +3,7 @@
 search(): same encoder as the index -> PersistentClient ->
 collection.query with where-filter -> [{"text","metadata","score","page"}].
 hybrid_search(): vector top-50 + BM25 top-50 fused by RRF (--hybrid flag).
+per_book_search(): top-k from EACH sourcebook, RRF-merged (--per-book flag).
 Run: python -m ragout.retrieve "how does grapple work?" --k 5 [--hybrid]
 
 Status: 5/5 golden_qa queries in top-5 via hybrid (grapple/death/rest #0-1,
@@ -19,13 +20,14 @@ from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH
 
 # Fallback corpus if the index has no manifest (built before manifests).
 JSONL_PATH = "data/processed/srd51.jsonl"
-# system filter -> (BM25Okapi, pool chunks, pool ids). Built once per process:
-# tokenizing 2533 docs costs ~1s and must not repeat on every query.
+# (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
+# per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
 _BM25_CACHE: dict = {}
 
 
-def search(query: str, k: int = 5, system: str | None = "dnd-5e") -> list[dict]:
+def search(query: str, k: int = 5, system: str | None = "dnd-5e",
+           sourcebooks: list[str] | None = None) -> list[dict]:
     """Find top-k chunks.
 
     Returns:
@@ -43,10 +45,17 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e") -> list[dict]:
     # get_collection (not get_or_create): searching a missing index must fail
     # loudly and tell you to run Step 3, not silently create an empty one.
     collection = client.get_collection(COLLECTION_NAME)
+    # Filters combine with $and; each alone keeps the old single-clause shape.
+    clauses = []
+    if system is not None:
+        clauses.append({"system": system})
+    if sourcebooks:
+        clauses.append({"sourcebook": {"$in": list(sourcebooks)}})
+    where = {"$and": clauses} if len(clauses) > 1 else (clauses[0] if clauses else None)
     res = collection.query(
         query_embeddings=q_emb.tolist(),
         n_results=k,
-        where={"system": system} if system else None,
+        where=where,
     )
     # Chroma returns one list per query embedding — unwrap index [0].
     # Distances are cosine distances (0 = identical); score = 1 - distance
@@ -89,29 +98,46 @@ def _index_books() -> list[str]:
     return [JSONL_PATH]
 
 
-def _bm25_for_system(system: str | None):
-    """Build (once, cached) the BM25 side-index over system-filtered chunks."""
+def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None):
+    """Build (once, cached) the BM25 side-index over filtered chunks."""
     from rank_bm25 import BM25Okapi
 
     from .index import load_chunks
 
-    if system not in _BM25_CACHE:
+    key = (system, tuple(sourcebooks or ()))
+    if key not in _BM25_CACHE:
         pool, pool_ids = [], []
         for book in _index_books():
             for i, c in enumerate(load_chunks(book)):
-                if system is None or c.get("system") == system:
-                    pool.append(c)
-                    # ids MUST equal build_index()'s (global enumerate over the
-                    # JSONL file) — otherwise fusion joins the wrong docs. Silent
-                    # corruption class: everything runs, ranks look sane, docs wrong.
-                    pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+                if system is not None and c.get("system") != system:
+                    continue
+                if sourcebooks and c.get("sourcebook") not in sourcebooks:
+                    continue
+                pool.append(c)
+                # ids MUST equal build_index()'s (global enumerate over the
+                # JSONL file) — otherwise fusion joins the wrong docs. Silent
+                # corruption class: everything runs, ranks look sane, docs wrong.
+                pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
         bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
-        _BM25_CACHE[system] = (bm25, pool, pool_ids)
-    return _BM25_CACHE[system]
+        _BM25_CACHE[key] = (bm25, pool, pool_ids)
+    return _BM25_CACHE[key]
+
+
+def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
+    """Distinct sourcebooks in the index (system-filtered), manifest order."""
+    from .index import load_chunks
+
+    seen = []
+    for book in _index_books():
+        for c in load_chunks(book):
+            sb = c.get("sourcebook")
+            if (system is None or c.get("system") == system) and sb not in seen:
+                seen.append(sb)
+    return seen
 
 
 def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
-                  depth: int = 50) -> list[dict]:
+                  depth: int = 50, sourcebooks: list[str] | None = None) -> list[dict]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
 
     RRF (Reciprocal Rank Fusion): score(doc) = sum over rankings of
@@ -120,9 +146,18 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     Docs outside both top-50s can't surface (fine at our scale).
     """
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
-    vec_hits = search(query, k=depth, system=system)
-    bm25, pool, pool_ids = _bm25_for_system(system)
-    scores = bm25.get_scores(_tokenize(query))
+    vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks)
+    bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks)
+    if not pool:
+        return vec_hits[:k]  # filter matched nothing — nothing to fuse
+    q_tok = _tokenize(query)
+    scores = bm25.get_scores(q_tok)
+    if not q_tok or max(scores) == min(scores):
+        # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,
+        # and absent terms score flat zeros. Fusing a zero-variance ranking
+        # injects phantom votes for insertion-ordered docs and drowns the
+        # vector ranking (observed: 7/7 -> 0/7 on RU queries). Degrade to vec.
+        return vec_hits[:k]
     order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:depth]
     rrf: dict[str, float] = {}
     for rank, h in enumerate(vec_hits):
@@ -137,10 +172,38 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
         "text": by_id[d]["text"],
         "metadata": {"system": by_id[d]["system"],
                      "sourcebook": by_id[d]["sourcebook"],
-                     "page": by_id[d]["page"]},
+                     "page": by_id[d]["page"],
+                     "page_type": by_id[d].get("page_type", "Content")},
         "score": rrf[d],
         "page": by_id[d]["page"],
     } for d in top]
+
+
+def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+                    per_book: int | None = None) -> list[dict]:
+    """Top-k across books: round-robin over per-book hybrid rankings.
+
+    Guarantees cross-book coverage by construction — one lexically dominant
+    book can no longer starve the others out of every slot (observed: 5/5 SRD
+    on a cross-book query). Round-robin (not RRF-merge): ranks from different
+    pools are incomparable, and merging let one book's junk outrank another
+    book's gold (measured: RU trademark boilerplate above SRD origins).
+    Each book keeps its own internal order; scores are per-book hybrid
+    scores, shown for transparency, not compared across books.
+    Single-book index degrades to plain hybrid.
+    """
+    per_book = per_book or k
+    books = _sourcebooks(system)
+    if len(books) < 2:
+        return hybrid_search(query, k=k, system=system)
+    ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb])
+              for sb in books]
+    out = []
+    for i in range(max(len(r) for r in ranked)):
+        for r in ranked:
+            if i < len(r) and len(out) < k:
+                out.append(r[i])
+    return out[:k]
 
 
 def main() -> None:

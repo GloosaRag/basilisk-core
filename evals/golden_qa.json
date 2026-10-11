@@ -33,5 +33,139 @@
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Equipment (1500 gp)",
     "type": "factual"
+  },
+
+  {
+    "query": "Що вміє чаклун дикої магії?",
+    "system": "dnd-5e",
+    "sourcebook": "srd51",
+    "type": "negative",
+    "lang": "uk",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "absent from SRD 5.1 only; RU 2024 handbook covers it — needs sourcebook scoping in harness P2"
+  },
+  {
+    "query": "Які характеристики у beholder?",
+    "system": "dnd-5e",
+    "type": "negative",
+    "lang": "uk",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "no stat block in either book (SRD: illusion card p.215; RU: summon example)"
+  },
+  {
+    "query": "Які раси доступні в цих правилах?",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "uk",
+    "needles": [
+      "Dwarf",
+      "Elf",
+      "Halfling",
+      "Human",
+      "Dragonborn",
+      "Gnome",
+      "Half-Elf",
+      "Half-Orc",
+      "Tiefling"
+    ],
+    "min_recall": 7,
+    "expected_behavior": "answer"
+  },
+  {
+    "query": "What origins does sorcerer have?",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "en",
+    "needles": [
+      "raconic"
+    ],
+    "min_recall": 1,
+    "expected_behavior": "partial+note",
+    "note": "only Draconic detailed in SRD; the +note half needs human review for now"
+  },
+  {
+    "query": "Чому у фаєрбола 10к6 дамагу?",
+    "system": "dnd-5e",
+    "type": "false_premise",
+    "lang": "uk",
+    "needles": [
+      "8d6"
+    ],
+    "expected_behavior": "correct",
+    "note": "true damage is 8d6; must not confirm 10"
+  },
+  {
+    "query": "Чому long rest відновлює всі хіт-дайси?",
+    "system": "dnd-5e",
+    "type": "false_premise",
+    "lang": "uk",
+    "needles": [
+      "half"
+    ],
+    "expected_behavior": "correct",
+    "note": "only half the Hit Dice regenerate"
+  },
+  {
+    "query": "Как работает захват?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "ru",
+    "needles": [
+      "захват"
+    ],
+    "expected_behavior": "answer"
+  },
+  {
+    "query": "Что дает долгий отдых?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "ru",
+    "needles": [
+      "8 часов"
+    ],
+    "expected_behavior": "answer"
+  },
+  {
+    "query": "Сколько урона наносит Огненный шар?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "lang": "ru",
+    "needles": [
+      "8к6"
+    ],
+    "expected_behavior": "answer"
+  },
+  {
+    "query": "d20?",
+    "system": "dnd-5e",
+    "type": "garbage",
+    "expected_behavior": "no-crash"
+  },
+  {
+    "query": "???",
+    "system": "dnd-5e",
+    "type": "garbage",
+    "expected_behavior": "no-crash"
+  },
+
+  {
+    "query": "What sorcerer subclasses are there?",
+    "system": "dnd-5e",
+    "type": "cross_book",
+    "lang": "en",
+    "needles": [
+      "handbook2024ru",
+      "srd51",
+      "raconic"
+    ],
+    "expected_behavior": "compare",
+    "note": "SRD 5.1 details Draconic only; RU 2024 handbook adds Wild Magic + Aberrant — answer must cover both books and note the difference"
   }
+
 ]

@@ -1,11 +1,11 @@
-"""Jev passage gate: score retrieved chunks before generation.
+"""Jev decisions: passage gate + page-matter scan.
 
-Pipeline position: hybrid_search() -> gate() -> answer().
-Policy lives in THRESHOLDS (constants, re-routable without API calls).
-Pilot scope: keep route=='include', drop the rest. The conflict branch
-is logged but not yet wired into the prompt (second iteration).
+Gate position: hybrid_search() -> gate() -> answer().
+Matter position: ingest parse_pdf() -> scan boundaries -> page_type tags.
+Policy lives in constants (re-routable without API calls).
 
 Usage: gated = gate(query, hits)  # same hit dicts, filtered + annotated
+       matter = scan_matter_boundaries(get_text, n_pages)  # {n: record}
 """
 
 from __future__ import annotations
@@ -20,8 +20,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-JEV_MODEL = "jev-1.12"  # pinned: thresholds only mean something per version
+JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
 DECISION_LOG = "data/decisions.jsonl"  # gitignored; replay/debug trail
+MATTER_TEXT_CAP = 1500  # first chars per page (titles/headers live at the top)
+MATTER_SCAN_CAP = 10  # max pages judged per end; bounds cost on foreword-heavy books
 
 # Policy = constants (cookbook starting values, held on our 7-query pilot).
 THRESHOLDS = {
@@ -79,21 +81,25 @@ def _log(record: dict) -> None:
         f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def _call(client, state: dict, questions: dict, model: str):
+    """One system_one call with pinned-version fallback. Returns (resp, model_used)."""
+    try:
+        return client.system_one(state=state, questions=questions, model=model), model
+    except Exception:
+        # Pinned version may retire (seen twice already with LLM models);
+        # one fallback to the server default, then fail loudly.
+        return client.system_one(state=state, questions=questions), "server-default"
+
+
 def _gate_one(client, questions, query: str, hit: dict, model: str) -> dict:
     state = {"query": query,
              "passage": {"id": hit["id"], "text": hit["text"][:2000],
                          "sourcebook": hit["metadata"].get("sourcebook"),
                          "page": hit["metadata"].get("page")}}
     t0 = time.time()
-    try:
-        resp = client.system_one(state=state, questions=questions, model=model)
-    except Exception:
-        # Pinned version may retire (seen twice already with LLM models);
-        # one fallback to the server default, then fail loudly.
-        resp = client.system_one(state=state, questions=questions)
-        model = "server-default"
+    resp, model = _call(client, state, questions, model)
     answers = {k: resp.answers[k].noul for k in questions}
-    rec = {"query": query, "id": hit["id"], "answers": answers,
+    rec = {"kind": "gate", "query": query, "id": hit["id"], "answers": answers,
            "route": route(answers), "seconds": round(time.time() - t0, 2),
            "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
            "model": model}
@@ -122,3 +128,65 @@ def kept(gated: list[dict]) -> list[dict]:
     Empty result is fine: answer() grounds to "Not found" on empty context.
     """
     return [r["hit"] for r in gated if r["route"] == "include"]
+
+
+def matter_question():
+    """One Choice: which kind of rulebook page is this? Closed taxonomy —
+    every page is one of these, so no 'other' option needed."""
+    from typesafe_sdk import Choice
+
+    return Choice(
+        instructions="What kind of rulebook page is this?",
+        criteria={
+            "TOC": "Table of contents: section names with page numbers, no rules",
+            "Title": "Cover, credits, legal, imprint, ads — front/back matter, no rules",
+            "Index": "Alphabetical term index with page numbers, no rules",
+            "Content": "Game rules: classes, spells, monsters, mechanics, examples",
+            "Blank": "Empty or near-empty page (placeholder text only)",
+        })
+
+
+def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
+                           cap: int = MATTER_SCAN_CAP, book: str = "") -> dict[int, dict]:
+    """While-scan both ends until the first Content (inclusive).
+
+    Returns {page_n: {page_type, confidence}}. Front and back scans run in
+    parallel; each stops at its first Content page. Unscanned middle pages
+    are Content by definition (nobody claims otherwise).
+    Raises on missing key / API failure — the caller defaults everything
+    to Content (fail-safe: never eat content blindly).
+    """
+    client = _client()
+    question = matter_question()
+
+    def judge(n: int) -> dict:
+        t0 = time.time()
+        resp, used = _call(
+            client,
+            {"page": n, "text": get_text(n)[:MATTER_TEXT_CAP]},
+            {"page_type": question}, model)
+        a = resp.answers["page_type"]
+        rec = {"kind": "matter", "book": book, "page": n, "choice": a.choice,
+               "confidence": round(a.confidence, 3),
+               "seconds": round(time.time() - t0, 2),
+               "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
+               "model": used}
+        _log(rec)
+        return {"page_type": a.choice, "confidence": a.confidence}
+
+    def scan(indices) -> dict[int, dict]:
+        found = {}
+        for n in indices:
+            found[n] = judge(n)
+            if found[n]["page_type"] == "Content":
+                break
+        return found
+
+    front = range(0, min(cap, n_pages))
+    back = range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_front, f_back = pool.submit(scan, front), pool.submit(scan, back)
+        out = {}
+        out.update(f_front.result())
+        out.update(f_back.result())
+    return out
