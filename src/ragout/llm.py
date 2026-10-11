@@ -97,7 +97,8 @@ def _language_instruction(query: str) -> str:
     return f"Respond in {_LANGUAGE_INSTRUCTIONS.get(lang, 'English')}."
 
 
-def answer(query: str, contexts: list[dict], provider: LLMProvider) -> str:
+def answer(query: str, contexts: list[dict], provider: LLMProvider,
+           list_all: bool = False) -> str:
     """Build the RAG prompt: CONTEXT + QUERY -> answer in the query language."""
     def tag(c: dict) -> str:
         # sourcebook/page live in metadata (search/hybrid hit format);
@@ -110,6 +111,10 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider) -> str:
     ctx = "\n\n---\n\n".join(
         f"{tag(c)}\n{c.get('text', '')}" for c in contexts
     )
+    extra = (" Enumerate EVERY matching item from the context, one per line."
+             " Go through ALL excerpts above one by one; for each, either"
+             " list what matches or skip it explicitly. End with the total"
+             " count. Do not stop after the first matches." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
-                   f"{_language_instruction(query)}")
+                   f"{_language_instruction(query)}{extra}")
     return provider.complete(SYSTEM_PROMPT, user_prompt)

@@ -1,7 +1,11 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev
+Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev --no-intent
+Intent routing (Jev) is ON unless --no-intent: list_all queries get
+k=15 vec-only + list-ALL prompt; anything else follows the flags below.
+out_of_scope/chitchat labels are detected but do NOT change behavior yet
+(measured false positives would refuse valid questions — see probe).
 """
 
 import argparse
@@ -15,7 +19,8 @@ PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ask the ragout RAG.")
     parser.add_argument("query", help="Question (any language)")
-    parser.add_argument("--k", type=int, default=5)
+    parser.add_argument("--k", type=int, default=None,
+                        help="top-k chunks (default: 15 for list queries, 5 otherwise)")
     parser.add_argument("--system", default="dnd-5e",
                         help='"dnd-5e" or "all" to search everywhere')
     parser.add_argument("--books", default="all",
@@ -25,22 +30,48 @@ def main() -> None:
     parser.add_argument("--vec", action="store_true",
                         help="plain vector search instead of hybrid")
     parser.add_argument("--per-book", action="store_true",
-                        help="top-k from EACH book, RRF-merged (cross-book coverage)")
+                        help="top-k from EACH book, round-robin (cross-book coverage)")
     parser.add_argument("--jev", action="store_true",
                         help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
+    parser.add_argument("--no-intent", action="store_true",
+                        help="skip Jev intent routing (today's fixed path)")
     args = parser.parse_args()
 
     import sys
 
+    # Intent routing: list_all -> wide vec-only + list-ALL prompt.
+    # Anything else (incl. low-confidence and out_of_scope/chitchat labels)
+    # follows the flags below unchanged — abstain behavior stays OFF until
+    # the labels earn it (probe: valid questions misrouted at 0.68-0.70).
+    intent, list_all = "default", False
+    if not args.no_intent:
+        try:
+            from ragout.decide import INTENT_CONFIDENCE_MIN, detect_intent
+
+            det = detect_intent(args.query)
+            print(f"[intent: {det['intent']} {det['confidence']:.2f}]",
+                  file=sys.stderr)
+            if (det["intent"] == "list_all"
+                    and det["confidence"] >= INTENT_CONFIDENCE_MIN):
+                intent, list_all = "list_all", True
+        except Exception as e:
+            print(f"[intent routing skipped ({type(e).__name__})]",
+                  file=sys.stderr)
+
     system = None if args.system == "all" else args.system
     books = None if args.books == "all" else args.books.split(",")
+    # Explicit --k always wins; otherwise intent decides the width.
+    k = args.k if args.k is not None else (15 if intent == "list_all" else 5)
     if args.per_book:
-        hits = per_book_search(args.query, k=args.k, system=system,
+        hits = per_book_search(args.query, k=k, system=system,
                                sourcebooks=books)
+    elif args.vec or intent == "list_all":
+        # list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9
+        # vs hyb 3/9 — BM25 rewards the rare category word in monster lore).
+        hits = search(args.query, k=k, system=system, sourcebooks=books)
     else:
-        search_fn = search if args.vec else hybrid_search
-        hits = search_fn(args.query, k=args.k, system=system,
-                         sourcebooks=books)
+        hits = hybrid_search(args.query, k=k, system=system,
+                             sourcebooks=books)
     if args.jev:
         from ragout.decide import gate, kept
 
@@ -48,7 +79,8 @@ def main() -> None:
         kept_n = len([r for r in gated if r["route"] == "include"])
         print(f"[jev gate: {kept_n}/{len(gated)} kept]", file=sys.stderr)
         hits = kept(gated)
-    print(answer(args.query, hits, PROVIDERS[args.provider]()))
+    print(answer(args.query, hits, PROVIDERS[args.provider](),
+                 list_all=list_all))
 
 
 if __name__ == "__main__":

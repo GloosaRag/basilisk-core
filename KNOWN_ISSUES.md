@@ -37,3 +37,16 @@ demo scope (SRD 5.1, native-digital PDFs, answers in the query language).
    Impact: partial lists presented as complete.
    Planned: intent-driven pipeline (list intent -> vec-only, bigger k,
    list-ALL prompt); section breadcrumbs at ingest.
+
+7. **Vector serving can go blind while vectors stay perfect.**
+   Measured twice: exact numpy ranking put the right chunk at #0 (0.83),
+   but HNSW serving missed it even in top-50 — deterministically, with
+   byte-identical data (no NaN, unit norms, stored==fresh vectors).
+   Trigger unknown (suspects: default search scope + graph-entry luck
+   across rebuilds); small query perturbations flip whole result sets.
+   Impact: flagship queries silently return junk; looks like a data or
+   ranking bug but isn't.
+   Workaround in place: explicit HNSW params at creation
+   (`construction_ef` 200, `M` 32, `search_ef` 100) + exact-vs-served
+   ritual after EVERY index rebuild (compare served top-5 to numpy top-5;
+   any mismatch blocks the build).

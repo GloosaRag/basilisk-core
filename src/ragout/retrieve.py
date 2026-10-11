@@ -1,9 +1,9 @@
 """Step 4 — Retrieve WITHOUT LLM: query -> top-k chunks.
 
 search(): same encoder as the index -> PersistentClient ->
-collection.query with where-filter -> [{"text","metadata","score","page"}].
+filtered get + exact numpy cosine -> [{"text","metadata","score","page"}].
 hybrid_search(): vector top-50 + BM25 top-50 fused by RRF (--hybrid flag).
-per_book_search(): top-k from EACH sourcebook, RRF-merged (--per-book flag).
+per_book_search(): top-k from EACH sourcebook, round-robin (--per-book flag).
 Run: python -m ragout.retrieve "how does grapple work?" --k 5 [--hybrid]
 
 Status: 5/5 golden_qa queries in top-5 via hybrid (grapple/death/rest #0-1,
@@ -15,6 +15,8 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
+
+import numpy as np
 
 from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH
 
@@ -84,23 +86,28 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     if sourcebooks is not None:
         clauses.append({"sourcebook": {"$in": list(sourcebooks)}})
     where = {"$and": clauses} if len(clauses) > 1 else (clauses[0] if clauses else None)
-    res = collection.query(
-        query_embeddings=q_emb.tolist(),
-        n_results=k,
-        where=where,
-    )
-    # Chroma returns one list per query embedding — unwrap index [0].
-    # Distances are cosine distances (0 = identical); score = 1 - distance
-    # reads as similarity (1 = identical).
+    # Deterministic serving: exact numpy cosine over the filtered vectors.
+    # HNSW traversal proved entry-sensitive (adjacent query vectors stranded
+    # in wrong clusters on three measured occasions); at our scale exact
+    # search costs milliseconds. Revisit ANN when the corpus grows 10-50x.
+    # Chroma stays as store + metadata filter + persistence, not as ranker.
+    got = collection.get(where=where, limit=100_000,
+                         include=["embeddings", "metadatas", "documents"])
+    if not got["ids"]:
+        return []
+    sims = (np.asarray(got["embeddings"], dtype=np.float32)
+            @ np.asarray(q_emb, dtype=np.float32).reshape(-1))
+    order = np.argsort(-sims, kind="stable")[:k]
+    # Score = cosine similarity (unit vectors), same 0..1 scale as before.
     hits = []
-    for doc_id, text, meta, dist in zip(
-        res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0]
-    ):
+    for j in order:
+        j = int(j)
+        meta = got["metadatas"][j]
         hits.append({
-            "id": doc_id,  # join key for hybrid fusion (main() ignores it)
-            "text": text,
+            "id": got["ids"][j],  # join key for hybrid fusion (main() ignores it)
+            "text": got["documents"][j],
             "metadata": meta,
-            "score": 1.0 - dist,
+            "score": float(sims[j]),
             "page": meta.get("page"),
         })
     return hits

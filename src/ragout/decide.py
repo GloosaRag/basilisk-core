@@ -130,6 +130,53 @@ def kept(gated: list[dict]) -> list[dict]:
     return [r["hit"] for r in gated if r["route"] == "include"]
 
 
+# Confidence floor for acting on the intent label. Uncalibrated starter:
+# re-measure on the probe set before trusting it (low conf -> default path).
+INTENT_CONFIDENCE_MIN = 0.50
+
+
+def intent_question():
+    """One Choice: what kind of question is this? Closed taxonomy —
+    every query is one of these (factual/procedural share a config row,
+    so they stay split only for future use)."""
+    from typesafe_sdk import Choice
+
+    return Choice(
+        instructions="What kind of question is this?",
+        criteria={
+            "list_all": "Asks to enumerate multiple items of a kind "
+                        "(all races, every spell, each class, full list)",
+            "factual": "Asks for one specific fact, number, cost, or rule detail",
+            "procedural": "Asks how something works, step by step",
+            "out_of_scope": "Not about tabletop RPG rules at all "
+                            "(weather, politics, general knowledge)",
+            "chitchat": "Greeting, thanks, or meta-talk — no rules question asked",
+        })
+
+
+def detect_intent(query: str, model: str = JEV_MODEL) -> dict:
+    """Classify the query intent. Returns {intent, confidence, probs, model}.
+
+    Raises on missing key / API failure — the caller falls back to the
+    default path (fail-safe: no intent label is better than a forced one).
+    """
+    client = _client()
+    t0 = time.time()
+    resp, used = _call(
+        client, {"query": query},
+        {"intent": intent_question()}, model)
+    a = resp.answers["intent"]
+    rec = {"kind": "intent", "query": query, "intent": a.choice,
+           "confidence": round(a.confidence, 3),
+           "probs": {k: round(v, 3) for k, v in a.probabilities.items()},
+           "seconds": round(time.time() - t0, 2),
+           "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
+           "model": used}
+    _log(rec)
+    return {"intent": a.choice, "confidence": a.confidence,
+            "probs": dict(a.probabilities), "model": used}
+
+
 def matter_question():
     """One Choice: which kind of rulebook page is this? Closed taxonomy —
     every page is one of these, so no 'other' option needed."""
