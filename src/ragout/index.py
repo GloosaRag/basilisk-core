@@ -74,20 +74,40 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
     return encode_docs, encode_docs
 
 
-def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
-    """Encode chunks and store them in Chroma. Idempotent (rewrites the collection)."""
+def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd51.jsonl") -> None:
+    """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
+
+    Accepts one JSONL or a list (multi-book index in one collection).
+    The manifest records every file, so retrieve.py always covers exactly
+    what is indexed. ids stay per-file deterministic (same scheme as the
+    BM25 side uses), so order of files must stay stable across rebuilds.
+    """
     import chromadb
 
-    # PART 1 (done): texts -> embedding matrix.
+    # Single path still works (backward compatible) — normalize to a list.
+    if isinstance(jsonl_paths, (str, Path)):
+        jsonl_paths = [jsonl_paths]
+
+    # PART 1: texts -> embedding matrix, file by file.
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    chunks = load_chunks(jsonl_path)
-    texts = [c["text"] for c in chunks]
     encode_docs, _ = load_encoder()
-    embeddings = np.asarray(encode_docs(texts))
+    all_ids, all_texts, all_metas = [], [], []
+    all_embs = []
+    for jp in jsonl_paths:
+        chunks = load_chunks(jp)
+        texts = [c["text"] for c in chunks]
+        all_embs.append(np.asarray(encode_docs(texts)))
+        for i, c in enumerate(chunks):
+            all_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+            all_texts.append(c["text"])
+            all_metas.append({"system": c["system"], "sourcebook": c["sourcebook"],
+                              "page": c["page"]})
+    embeddings = np.vstack(all_embs)
     # Encoder returns unit-length vectors, so cosine distance == dot product.
     # Must match the collection metric (hnsw:space=cosine in Part 2).
-    print(f"Encoded {len(texts)} chunks -> matrix {embeddings.shape}")
+    print(f"Encoded {len(all_texts)} chunks from {len(jsonl_paths)} book(s) "
+          f"-> matrix {embeddings.shape}")
 
     # PART 2: matrix + metadata -> Chroma on disk.
     client = chromadb.PersistentClient(path=CHROMA_DIR)
@@ -103,13 +123,10 @@ def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
     # Metadatas must be flat key/value pairs (no nesting) — Chroma
     # uses them for where-filters in search().
     collection.add(
-        ids=ids,
+        ids=all_ids,
         embeddings=embeddings.tolist(),
-        documents=texts,
-        metadatas=[
-            {"system": c["system"], "sourcebook": c["sourcebook"], "page": c["page"]}
-            for c in chunks
-        ],
+        documents=all_texts,
+        metadatas=all_metas,
     )
     print(f"Indexed {collection.count()} chunks -> {CHROMA_DIR}")
     # Manifest: the single source of truth for "what is in the index".
@@ -119,11 +136,14 @@ def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
 
     Path(META_PATH).parent.mkdir(parents=True, exist_ok=True)
     Path(META_PATH).write_text(
-        json.dumps({"books": [str(jsonl_path)], "model": EMBEDDING_MODEL,
+        json.dumps({"books": [str(p) for p in jsonl_paths], "model": EMBEDDING_MODEL,
                     "count": collection.count()},
                    ensure_ascii=False, indent=1),
         encoding="utf-8")
 
 
 if __name__ == "__main__":
-    build_index()
+    import sys
+
+    # Paths from argv (multi-book), default = SRD alone.
+    build_index(sys.argv[1:] or "data/processed/srd51.jsonl")

@@ -1,7 +1,7 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --vec
+Options: --provider {gemini,groq} --k 5 --system dnd-5e --vec --jev
 """
 
 import argparse
@@ -21,11 +21,22 @@ def main() -> None:
     parser.add_argument("--provider", default="gemini", choices=sorted(PROVIDERS))
     parser.add_argument("--vec", action="store_true",
                         help="plain vector search instead of hybrid")
+    parser.add_argument("--jev", action="store_true",
+                        help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
     args = parser.parse_args()
+
+    import sys
 
     system = None if args.system == "all" else args.system
     search_fn = search if args.vec else hybrid_search
     hits = search_fn(args.query, k=args.k, system=system)
+    if args.jev:
+        from ragout.decide import gate, kept
+
+        gated = gate(args.query, hits)
+        kept_n = len([r for r in gated if r["route"] == "include"])
+        print(f"[jev gate: {kept_n}/{len(gated)} kept]", file=sys.stderr)
+        hits = kept(gated)
     print(answer(args.query, hits, PROVIDERS[args.provider]()))
 
 
