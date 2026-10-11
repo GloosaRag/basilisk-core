@@ -1,7 +1,7 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev --no-intent
+Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev --no-intent --content-only
 Intent routing (Jev) is ON unless --no-intent: list_all queries get
 k=15 vec-only + list-ALL prompt; anything else follows the flags below.
 out_of_scope/chitchat labels are detected but do NOT change behavior yet
@@ -35,6 +35,9 @@ def main() -> None:
                         help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
     parser.add_argument("--no-intent", action="store_true",
                         help="skip Jev intent routing (today's fixed path)")
+    parser.add_argument("--content-only", action="store_true",
+                        help="filter non-Content page types (opt-in: kills junk, "
+                             "may cost list recall — measured mixed)")
     args = parser.parse_args()
 
     import sys
@@ -64,14 +67,15 @@ def main() -> None:
     k = args.k if args.k is not None else (15 if intent == "list_all" else 5)
     if args.per_book:
         hits = per_book_search(args.query, k=k, system=system,
-                               sourcebooks=books)
+                               sourcebooks=books, content_only=co)
     elif args.vec or intent == "list_all":
         # list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9
         # vs hyb 3/9 — BM25 rewards the rare category word in monster lore).
-        hits = search(args.query, k=k, system=system, sourcebooks=books)
+        hits = search(args.query, k=k, system=system, sourcebooks=books,
+                      content_only=co)
     else:
         hits = hybrid_search(args.query, k=k, system=system,
-                             sourcebooks=books)
+                             sourcebooks=books, content_only=co)
     if args.jev:
         from ragout.decide import gate, kept
 

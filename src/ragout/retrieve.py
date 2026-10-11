@@ -59,7 +59,8 @@ def _content_words(query: str) -> str:
 
 
 def search(query: str, k: int = 5, system: str | None = "dnd-5e",
-           sourcebooks: list[str] | None = None) -> list[dict]:
+           sourcebooks: list[str] | None = None,
+           content_only: bool = False) -> list[dict]:
     """Find top-k chunks.
 
     Returns:
@@ -85,6 +86,11 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
         clauses.append({"system": system})
     if sourcebooks is not None:
         clauses.append({"sourcebook": {"$in": list(sourcebooks)}})
+    # Opt-in only (default OFF): measured mixed (junk->0 everywhere, but list
+    # recall 6/9->4/9 — TOC/index chunks carry race names). Revisit when list
+    # recall is fixed by other means (per-book depth, query understanding).
+    if content_only:
+        clauses.append({"page_type": "Content"})
     where = {"$and": clauses} if len(clauses) > 1 else (clauses[0] if clauses else None)
     # Deterministic serving: exact numpy cosine over the filtered vectors.
     # HNSW traversal proved entry-sensitive (adjacent query vectors stranded
@@ -114,11 +120,11 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
 
 def _tokenize(text: str) -> list[str]:
-    # Latin/number tokens only. The corpus is EN; a UA query contributes its
-    # EN proper nouns (Fireball, plate) + numbers (1500) — exactly the terms
-    # the vector half is blind to. UA words never match EN text; matching
-    # them is the vector half's job, not BM25's.
-    return re.findall(r"[a-z0-9]+", text.lower())
+    # Latin + Cyrillic + number tokens. The corpus is EN + RU; a query
+    # contributes exact terms in its own script (Fireball/1500, захват/8к6) —
+    # exactly the terms the vector half is blind to. Cross-script matches
+    # (UA query vs EN text) stay the vector half's job, not BM25's.
+    return re.findall(r"[a-z0-9\u0400-\u04ff]+", text.lower())
 
 
 def _index_books() -> list[str]:
@@ -137,18 +143,21 @@ def _index_books() -> list[str]:
     return [JSONL_PATH]
 
 
-def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None):
+def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
+                     content_only: bool = False):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
     from rank_bm25 import BM25Okapi
 
     from .index import load_chunks
 
-    key = (system, tuple(sourcebooks or ()))
+    key = (system, tuple(sourcebooks or ()), content_only)
     if key not in _BM25_CACHE:
         pool, pool_ids = [], []
         for book in _index_books():
             for i, c in enumerate(load_chunks(book)):
                 if system is not None and c.get("system") != system:
+                    continue
+                if content_only and c.get("page_type", "Content") != "Content":
                     continue
                 if sourcebooks is not None and c.get("sourcebook") not in sourcebooks:
                     continue
@@ -181,7 +190,8 @@ def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
 
 
 def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
-                  depth: int = 50, sourcebooks: list[str] | None = None) -> list[dict]:
+                  depth: int = 50, sourcebooks: list[str] | None = None,
+                  content_only: bool = False) -> list[dict]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
 
     RRF (Reciprocal Rank Fusion): score(doc) = sum over rankings of
@@ -190,8 +200,9 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     Docs outside both top-50s can't surface (fine at our scale).
     """
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
-    vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks)
-    bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks)
+    vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks,
+                      content_only=content_only)
+    bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
     q_tok = _tokenize(_content_words(query))
@@ -225,7 +236,8 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
 def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
                     per_book: int | None = None,
-                    sourcebooks: list[str] | None = None) -> list[dict]:
+                    sourcebooks: list[str] | None = None,
+                    content_only: bool = False) -> list[dict]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant
@@ -245,7 +257,8 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
         return []  # unknown book names: honest empty, answer() says Not found
     if len(books) < 2:
         return hybrid_search(query, k=k, system=system, sourcebooks=books)
-    ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb])
+    ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb],
+                          content_only=content_only)
               for sb in books]
     out = []
     for i in range(max(len(r) for r in ranked)):

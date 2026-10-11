@@ -77,7 +77,9 @@
   {
     "query": "Що вміє чаклун дикої магії?",
     "system": "dnd-5e",
-    "sourcebook": "srd51",
+    "sourcebooks": [
+      "srd51"
+    ],
     "type": "negative",
     "lang": "uk",
     "needles": [
@@ -233,5 +235,156 @@
       "srd51",
       "handbook2024ru"
     ]
+  },
+
+  {
+    "query": "How does grapple work?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "needles": [
+      "Grappling When you want to grab"
+    ],
+    "lang": "en",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "How much damage does Fireball do at 3rd level?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "needles": [
+      "8d6"
+    ],
+    "lang": "en",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "How do death saving throws work?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "needles": [
+      "Death Saving Throws"
+    ],
+    "lang": "en",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "List all races",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "en",
+    "needles": [
+      "Dwarf",
+      "Elf",
+      "Halfling",
+      "Human",
+      "Dragonborn",
+      "Gnome",
+      "Half-Elf",
+      "Half-Orc",
+      "Tiefling"
+    ],
+    "min_recall": 7,
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "What does the Wild Magic sorcerer do?",
+    "system": "dnd-5e",
+    "type": "negative",
+    "lang": "en",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "absent from SRD 5.1 only; RU handbook covers it",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "Why does Fireball do 10d6 damage?",
+    "system": "dnd-5e",
+    "type": "false_premise",
+    "lang": "en",
+    "needles": [
+      "8d6"
+    ],
+    "expected_behavior": "correct",
+    "note": "true damage is 8d6; must not confirm 10",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "Как работают спасброски от смерти?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "ru",
+    "needles": [
+      "Спасброски от смерти"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
+  },
+  {
+    "query": "Сколько стоят Латы?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "lang": "ru",
+    "needles": [
+      "Латы",
+      "1500 ЗМ"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
+  },
+  {
+    "query": "Какие расы доступны в этих правилах?",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "ru",
+    "needles": [
+      "Дварф",
+      "Эльф",
+      "Полурослик",
+      "Человек",
+      "Драконорожд",
+      "Гном",
+      "Тифлинг"
+    ],
+    "min_recall": 5,
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
+  },
+  {
+    "query": "Какие характеристики у бехолдера?",
+    "system": "dnd-5e",
+    "type": "negative",
+    "lang": "ru",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "summon-example mentions only, no stat block in either book"
   }
+
 ]

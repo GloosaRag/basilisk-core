@@ -89,6 +89,58 @@
    "first_rank": null,
    "junk": 0,
    "sources_ok": false
-  }
+  },
+  "How does grapple work?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 1,
+   "junk": 0
+  },
+  "How much damage does Fireball do at 3rd level?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "How do death saving throws work?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "List all races": {
+   "hit": false,
+   "recall": 0.4444444444444444,
+   "first_rank": 1,
+   "junk": 0,
+   "min_recall_ok": false
+  },
+  "What does the Wild Magic sorcerer do?": {},
+  "Why does Fireball do 10d6 damage?": {
+   "hit": false,
+   "recall": 0.0,
+   "first_rank": null,
+   "junk": 0
+  },
+  "Как работают спасброски от смерти?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "Сколько стоят Латы?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 4
+  },
+  "Какие расы доступны в этих правилах?": {
+   "hit": false,
+   "recall": 0.5714285714285714,
+   "first_rank": 14,
+   "junk": 2,
+   "min_recall_ok": false
+  },
+  "Какие характеристики у бехолдера?": {}
  }
 }
