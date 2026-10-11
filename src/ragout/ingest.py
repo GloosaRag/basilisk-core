@@ -23,15 +23,29 @@ def clean_block(raw_block: str) -> str:
     FLOW: raw block -> clean paragraph.
     A lone \\n may remain ONLY between bullets of a list;
     paragraph boundaries are produced by clean_page_blocks via \\n\\n.
-    - Important: normalize word separators (\\t, \\xa0) FIRST,
-      and ONLY THEN join \\n — otherwise spaces between words are lost.
+    - Important: normalize invisible separators FIRST, and ONLY THEN join
+      \\n — otherwise spaces between words are lost.
     """
-    # 0. SRD розділяє КОЖНЕ слово через \t\r \xa0 — гасимо їх першими.
-    text = raw_block.replace('\xa0', ' ').replace('\r', '\n').replace('\t', ' ')
+    # 0. Гасимо невидиме сміття верстки першим (доведене: SRD \t\r\xa0,
+    #    RU-книга \u202f \u200b \xad \ufeff; теоретичний запас того ж класу):
+    #    - переноси: \r\n, \r, юнікодні \u2028 \u2029 -> '\n' (межі мусять жити)
+    #    - "пробіли": \t \xa0 \u202f \u2000-\u200a \u205f \u3000 -> ' '
+    #      (\u2000-\u200a дає InDesign; \u202f бачили на кожному слові RU-книги)
+    #    - невидимий клей: \u200b \u200c \u200d \ufeff -> '' (стерти)
+    #    - C0-контроли (\x00-\x08 \x0b \x0c \x0e-\x1f \x7f) -> '' (крім \n)
+    text = raw_block.replace('\r\n', '\n').replace('\r', '\n')
+    text = text.replace('\u2028', '\n').replace('\u2029', '\n')
+    text = re.sub(r'[\t\xa0\u2000-\u200a\u202f\u205f\u3000]', ' ', text)
+    text = re.sub(r'[\u200b\u200c\u200d\ufeff]', '', text)
+    text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
 
-    # 1. Дефіс переносу: "sneak-\nattack" -> "sneakattack".
+    # 1. Дефіс переносу: "sneak-\nattack", "обла\xad\nдают" -> склеїти.
+    #    Клас дефісів: ASCII '-', soft hyphen \xad, юнікодні \u2010 \u2011.
     #    NOTE: справжній дефіс складних слів теж з'їдається (resourceconstrained).
-    text = re.sub(r'(\w)-\n(\w)', r'\1\2', text)
+    text = re.sub(r'(\w)[\-\xad\u2010\u2011]\n(\w)', r'\1\2', text)
+    #    Залишковий \xad всередині рядка (без переносу) — стерти: soft hyphen
+    #    рендериться в ніщо, в індексі йому нема чого робити.
+    text = text.replace('\xad', '')
 
     # 2. Одиночний \n всередині блока -> пробіл (меж абзаців тут нема,
     #    блок і є один абзац, тому сміливо клеїмо все).

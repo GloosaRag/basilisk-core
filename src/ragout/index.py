@@ -9,6 +9,7 @@ idempotent rebuild (delete + recreate COLLECTION_NAME).
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -16,6 +17,13 @@ import numpy as np
 EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 CHROMA_DIR = "data/index/chroma"
 COLLECTION_NAME = "ragout"
+# Manifest of what the index actually holds (written by build_index()).
+META_PATH = "data/index/meta.json"
+
+# Offline-first: models resolve from the local HF cache only. A missing
+# model fails loudly instead of silently downloading (or hanging on
+# rate limits). Override by exporting HF_HUB_OFFLINE=0.
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -104,6 +112,17 @@ def build_index(jsonl_path: str | Path = "data/processed/srd51.jsonl") -> None:
         ],
     )
     print(f"Indexed {collection.count()} chunks -> {CHROMA_DIR}")
+    # Manifest: the single source of truth for "what is in the index".
+    # retrieve.py builds its BM25 side from these files, so both halves of
+    # hybrid search can never disagree about the corpus again.
+    import json
+
+    Path(META_PATH).parent.mkdir(parents=True, exist_ok=True)
+    Path(META_PATH).write_text(
+        json.dumps({"books": [str(jsonl_path)], "model": EMBEDDING_MODEL,
+                    "count": collection.count()},
+                   ensure_ascii=False, indent=1),
+        encoding="utf-8")
 
 
 if __name__ == "__main__":

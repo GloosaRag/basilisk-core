@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import argparse
 import re
+from pathlib import Path
 
-from .index import CHROMA_DIR, COLLECTION_NAME
+from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH
 
-# Same JSONL build_index() eats — the BM25 side-index covers the same corpus.
+# Fallback corpus if the index has no manifest (built before manifests).
 JSONL_PATH = "data/processed/srd51.jsonl"
 # system filter -> (BM25Okapi, pool chunks, pool ids). Built once per process:
 # tokenizing 2533 docs costs ~1s and must not repeat on every query.
@@ -72,6 +73,22 @@ def _tokenize(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.lower())
 
 
+def _index_books() -> list[str]:
+    # Which JSONLs the Chroma index was built from (manifest written by
+    # build_index()). BM25 must cover exactly this corpus — a hardcoded path
+    # desyncs the two hybrid halves the moment a second book is indexed
+    # (observed: KeyError on handbook2024ru-* ids against an srd51 pool).
+    import json
+
+    try:
+        books = json.loads(Path(META_PATH).read_text(encoding="utf-8"))["books"]
+        if books:
+            return [str(b) for b in books]
+    except (OSError, ValueError, KeyError):
+        pass  # no/invalid manifest -> legacy default below
+    return [JSONL_PATH]
+
+
 def _bm25_for_system(system: str | None):
     """Build (once, cached) the BM25 side-index over system-filtered chunks."""
     from rank_bm25 import BM25Okapi
@@ -80,13 +97,14 @@ def _bm25_for_system(system: str | None):
 
     if system not in _BM25_CACHE:
         pool, pool_ids = [], []
-        for i, c in enumerate(load_chunks(JSONL_PATH)):
-            if system is None or c.get("system") == system:
-                pool.append(c)
-                # ids MUST equal build_index()'s (global enumerate over the full
-                # JSONL) — otherwise fusion joins the wrong docs. Silent
-                # corruption class: everything runs, ranks look sane, docs wrong.
-                pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+        for book in _index_books():
+            for i, c in enumerate(load_chunks(book)):
+                if system is None or c.get("system") == system:
+                    pool.append(c)
+                    # ids MUST equal build_index()'s (global enumerate over the
+                    # JSONL file) — otherwise fusion joins the wrong docs. Silent
+                    # corruption class: everything runs, ranks look sane, docs wrong.
+                    pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
         bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
         _BM25_CACHE[system] = (bm25, pool, pool_ids)
     return _BM25_CACHE[system]
