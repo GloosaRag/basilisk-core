@@ -46,10 +46,12 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     # loudly and tell you to run Step 3, not silently create an empty one.
     collection = client.get_collection(COLLECTION_NAME)
     # Filters combine with $and; each alone keeps the old single-clause shape.
+    # Explicit `is not None`: empty list means "match nothing" (honest empty),
+    # never "no filter" — unknown book names must fail visibly, not silently.
     clauses = []
     if system is not None:
         clauses.append({"system": system})
-    if sourcebooks:
+    if sourcebooks is not None:
         clauses.append({"sourcebook": {"$in": list(sourcebooks)}})
     where = {"$and": clauses} if len(clauses) > 1 else (clauses[0] if clauses else None)
     res = collection.query(
@@ -111,14 +113,19 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None):
             for i, c in enumerate(load_chunks(book)):
                 if system is not None and c.get("system") != system:
                     continue
-                if sourcebooks and c.get("sourcebook") not in sourcebooks:
+                if sourcebooks is not None and c.get("sourcebook") not in sourcebooks:
                     continue
                 pool.append(c)
                 # ids MUST equal build_index()'s (global enumerate over the
                 # JSONL file) — otherwise fusion joins the wrong docs. Silent
                 # corruption class: everything runs, ranks look sane, docs wrong.
                 pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
-        bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
+        # Empty pool (filter matched nothing): BM25Okapi([]) would
+        # ZeroDivisionError — store None, hybrid_search degrades to vec.
+        if not pool:
+            bm25 = None
+        else:
+            bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
         _BM25_CACHE[key] = (bm25, pool, pool_ids)
     return _BM25_CACHE[key]
 
@@ -148,7 +155,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
     vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks)
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks)
-    if not pool:
+    if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
     q_tok = _tokenize(query)
     scores = bm25.get_scores(q_tok)
@@ -180,7 +187,8 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
 
 def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
-                    per_book: int | None = None) -> list[dict]:
+                    per_book: int | None = None,
+                    sourcebooks: list[str] | None = None) -> list[dict]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant
@@ -190,12 +198,16 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     book's gold (measured: RU trademark boilerplate above SRD origins).
     Each book keeps its own internal order; scores are per-book hybrid
     scores, shown for transparency, not compared across books.
-    Single-book index degrades to plain hybrid.
+    sourcebooks limits which books participate (NotebookLM-style scope);
+    None = all books. Single book degrades to plain hybrid.
     """
     per_book = per_book or k
-    books = _sourcebooks(system)
+    books = [b for b in _sourcebooks(system)
+             if sourcebooks is None or b in sourcebooks]
+    if not books:
+        return []  # unknown book names: honest empty, answer() says Not found
     if len(books) < 2:
-        return hybrid_search(query, k=k, system=system)
+        return hybrid_search(query, k=k, system=system, sourcebooks=books)
     ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb])
               for sb in books]
     out = []

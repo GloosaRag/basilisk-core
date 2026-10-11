@@ -42,6 +42,9 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
     return rows
 
 
+_ENCODERS: dict[str, tuple] = {}  # model_name -> (encode_docs, encode_queries)
+
+
 def load_encoder(model_name: str = EMBEDDING_MODEL):
     """Return (encode_docs, encode_queries) -> normalized np matrices.
 
@@ -49,7 +52,10 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
     Single switch for index + query: both sides must share it, otherwise
     query and corpus live in different spaces and cosine is garbage.
     e5-family models need the query prefix on the query side only.
+    Cached per process: model weights load once (~20s), not per query.
     """
+    if model_name in _ENCODERS:
+        return _ENCODERS[model_name]
     if "minishlab" in model_name or "model2vec" in model_name:
         from model2vec import StaticModel
 
@@ -59,7 +65,8 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
             v = np.asarray(m.encode(texts), dtype=np.float32)
             return v / np.linalg.norm(v, axis=1, keepdims=True)
 
-        return encode, encode
+        _ENCODERS[model_name] = (encode, encode)
+        return _ENCODERS[model_name]
     from sentence_transformers import SentenceTransformer
 
     m = SentenceTransformer(model_name)
@@ -69,9 +76,11 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
                         normalize_embeddings=True)
 
     if "e5" in model_name.lower():
-        return encode_docs, lambda texts: encode_docs(
-            [E5_QUERY_PREFIX + t for t in texts])
-    return encode_docs, encode_docs
+        _ENCODERS[model_name] = (encode_docs, lambda texts: encode_docs(
+            [E5_QUERY_PREFIX + t for t in texts]))
+    else:
+        _ENCODERS[model_name] = (encode_docs, encode_docs)
+    return _ENCODERS[model_name]
 
 
 def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd51.jsonl") -> None:

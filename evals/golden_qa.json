@@ -4,37 +4,76 @@
     "query_ua": true,
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Combat / Grappling",
-    "type": "procedural"
+    "type": "procedural",
+    "needles": [
+      "Grappling When you want to grab"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Скільки дамагу завдає Fireball на 3-му рівні?",
     "query_ua": true,
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Spells / Fireball (8d6 fire)",
-    "type": "factual"
+    "type": "factual",
+    "needles": [
+      "8d6"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Як працюють death saving throws?",
     "query_ua": true,
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Death Saving Throws",
-    "type": "procedural"
+    "type": "procedural",
+    "needles": [
+      "Death Saving Throws"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Що дає long rest?",
     "query_ua": true,
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Resting",
-    "type": "procedural"
+    "type": "procedural",
+    "needles": [
+      "A long rest is a period"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Яка вартість full plate armor?",
     "query_ua": false,
     "system": "dnd-5e",
     "expected_page_hint": "SRD: Equipment (1500 gp)",
-    "type": "factual"
+    "type": "factual",
+    "needles": [
+      "1,500"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
-
   {
     "query": "Що вміє чаклун дикої магії?",
     "system": "dnd-5e",
@@ -45,7 +84,10 @@
       "Not found"
     ],
     "expected_behavior": "abstain",
-    "note": "absent from SRD 5.1 only; RU 2024 handbook covers it — needs sourcebook scoping in harness P2"
+    "note": "absent from SRD 5.1 only; RU 2024 handbook covers it — needs sourcebook scoping in harness P2",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Які характеристики у beholder?",
@@ -75,7 +117,11 @@
       "Tiefling"
     ],
     "min_recall": 7,
-    "expected_behavior": "answer"
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "What origins does sorcerer have?",
@@ -87,7 +133,10 @@
     ],
     "min_recall": 1,
     "expected_behavior": "partial+note",
-    "note": "only Draconic detailed in SRD; the +note half needs human review for now"
+    "note": "only Draconic detailed in SRD; the +note half needs human review for now",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Чому у фаєрбола 10к6 дамагу?",
@@ -98,7 +147,10 @@
       "8d6"
     ],
     "expected_behavior": "correct",
-    "note": "true damage is 8d6; must not confirm 10"
+    "note": "true damage is 8d6; must not confirm 10",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Чому long rest відновлює всі хіт-дайси?",
@@ -109,7 +161,10 @@
       "half"
     ],
     "expected_behavior": "correct",
-    "note": "only half the Hit Dice regenerate"
+    "note": "only half the Hit Dice regenerate",
+    "sourcebooks": [
+      "srd51"
+    ]
   },
   {
     "query": "Как работает захват?",
@@ -119,7 +174,10 @@
     "needles": [
       "захват"
     ],
-    "expected_behavior": "answer"
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
   },
   {
     "query": "Что дает долгий отдых?",
@@ -129,7 +187,10 @@
     "needles": [
       "8 часов"
     ],
-    "expected_behavior": "answer"
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
   },
   {
     "query": "Сколько урона наносит Огненный шар?",
@@ -139,7 +200,10 @@
     "needles": [
       "8к6"
     ],
-    "expected_behavior": "answer"
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
   },
   {
     "query": "d20?",
@@ -153,7 +217,6 @@
     "type": "garbage",
     "expected_behavior": "no-crash"
   },
-
   {
     "query": "What sorcerer subclasses are there?",
     "system": "dnd-5e",
@@ -165,7 +228,10 @@
       "raconic"
     ],
     "expected_behavior": "compare",
-    "note": "SRD 5.1 details Draconic only; RU 2024 handbook adds Wild Magic + Aberrant — answer must cover both books and note the difference"
+    "note": "SRD 5.1 details Draconic only; RU 2024 handbook adds Wild Magic + Aberrant — answer must cover both books and note the difference",
+    "need_sources": [
+      "srd51",
+      "handbook2024ru"
+    ]
   }
-
 ]

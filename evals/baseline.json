@@ -1,0 +1,94 @@
+{
+ "mode": "hyb",
+ "entries": {
+  "Як працює grapple в D&D 5e?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "Скільки дамагу завдає Fireball на 3-му рівні?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 4,
+   "junk": 0
+  },
+  "Як працюють death saving throws?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "Що дає long rest?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 1,
+   "junk": 0
+  },
+  "Яка вартість full plate armor?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 2,
+   "junk": 0
+  },
+  "Що вміє чаклун дикої магії?": {},
+  "Які характеристики у beholder?": {},
+  "Які раси доступні в цих правилах?": {
+   "hit": false,
+   "recall": 0.6666666666666666,
+   "first_rank": 5,
+   "junk": 1,
+   "min_recall_ok": false
+  },
+  "What origins does sorcerer have?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0,
+   "min_recall_ok": true
+  },
+  "Чому у фаєрбола 10к6 дамагу?": {
+   "hit": false,
+   "recall": 0.0,
+   "first_rank": null,
+   "junk": 0
+  },
+  "Чому long rest відновлює всі хіт-дайси?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 1,
+   "junk": 0
+  },
+  "Как работает захват?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "Что дает долгий отдых?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 0,
+   "junk": 0
+  },
+  "Сколько урона наносит Огненный шар?": {
+   "hit": true,
+   "recall": 1.0,
+   "first_rank": 1,
+   "junk": 0
+  },
+  "d20?": {
+   "completed": true
+  },
+  "???": {
+   "completed": true
+  },
+  "What sorcerer subclasses are there?": {
+   "hit": false,
+   "recall": 0.0,
+   "first_rank": null,
+   "junk": 0,
+   "sources_ok": false
+  }
+ }
+}
