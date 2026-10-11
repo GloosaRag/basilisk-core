@@ -24,6 +24,36 @@ JSONL_PATH = "data/processed/srd51.jsonl"
 # per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
 _BM25_CACHE: dict = {}
+# lang -> stopwordsiso set, lazy (keeps import light until first query).
+_STOP_SETS: dict[str, set] = {}
+# Words stopwordsiso eats but our evals need (EN list drops the long/short
+# rest and full/half plate contrasts). Measured, not guessed.
+_KEEP_WORDS = frozenset({"long", "full"})
+
+
+def _content_words(query: str) -> str:
+    """Strip stopwords for RETRIEVAL paths only (vector encode + BM25).
+
+    Never applied to the Jev gate, the answer prompt, or language ID inputs:
+    judges and generators need the raw query (a blind list would also eat
+    meaningful prepositions — 'під водою' -> 'водою'). Unknown language or
+    empty result -> raw query (fail-safe: search something, not nothing).
+    """
+    try:
+        from fast_langdetect import detect_language
+        import stopwordsiso as stopwords
+
+        lang = detect_language(query).lower()
+        if lang not in ("uk", "en", "ru"):
+            return query
+        if lang not in _STOP_SETS:
+            _STOP_SETS[lang] = stopwords.stopwords(lang)
+        stops = _STOP_SETS[lang]
+    except Exception:
+        return query
+    kept = [w for w in query.split()
+            if w.lower() not in stops or w.lower() in _KEEP_WORDS]
+    return " ".join(kept) if kept else query
 
 
 def search(query: str, k: int = 5, system: str | None = "dnd-5e",
@@ -40,7 +70,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     from .index import load_encoder
 
     _, encode_queries = load_encoder()
-    q_emb = encode_queries([query])
+    q_emb = encode_queries([_content_words(query)])
     client = chromadb.PersistentClient(path=CHROMA_DIR)
     # get_collection (not get_or_create): searching a missing index must fail
     # loudly and tell you to run Step 3, not silently create an empty one.
@@ -157,7 +187,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
-    q_tok = _tokenize(query)
+    q_tok = _tokenize(_content_words(query))
     scores = bm25.get_scores(q_tok)
     if not q_tok or max(scores) == min(scores):
         # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,

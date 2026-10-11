@@ -20,6 +20,7 @@ dependencies = [
     "google-genai>=2.29.0",
     "fast-langdetect>=1.0.1",
     "typesafe-sdk>=0.7.4",
+    "stopwordsiso>=0.7.1",
 ]
 
 [project.scripts]
