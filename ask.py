@@ -33,6 +33,10 @@ def main() -> None:
                         help="top-k from EACH book, round-robin (cross-book coverage)")
     parser.add_argument("--jev", action="store_true",
                         help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
+    parser.add_argument("--gate-k", type=int, default=None,
+                        help="chunks retrieved for the Jev gate to judge "
+                             "(default: 20 for list queries, 10 otherwise; "
+                             "kept few go to the answer)")
     parser.add_argument("--no-intent", action="store_true",
                         help="skip Jev intent routing (today's fixed path)")
     parser.add_argument("--content-only", action="store_true",
@@ -63,18 +67,29 @@ def main() -> None:
 
     system = None if args.system == "all" else args.system
     books = None if args.books == "all" else args.books.split(",")
+    co = args.content_only
     # Explicit --k always wins; otherwise intent decides the width.
     k = args.k if args.k is not None else (15 if intent == "list_all" else 5)
+    # Gate judges breadth; the answer gets only kept.
+    # Gate width follows intent (lists need recall breadth, others need a
+    # safety margin over k=5 — fireball sat at rank ~6-10): 20 for lists,
+    # 10 otherwise. Explicit --gate-k always wins. Without --jev the gate
+    # width is irrelevant — retrieve exactly k.
+    if args.jev:
+        width = (args.gate_k if args.gate_k is not None
+                 else (20 if intent == "list_all" else 10))
+    else:
+        width = k
     if args.per_book:
-        hits = per_book_search(args.query, k=k, system=system,
+        hits = per_book_search(args.query, k=width, system=system,
                                sourcebooks=books, content_only=co)
     elif args.vec or intent == "list_all":
         # list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9
         # vs hyb 3/9 — BM25 rewards the rare category word in monster lore).
-        hits = search(args.query, k=k, system=system, sourcebooks=books,
+        hits = search(args.query, k=width, system=system, sourcebooks=books,
                       content_only=co)
     else:
-        hits = hybrid_search(args.query, k=k, system=system,
+        hits = hybrid_search(args.query, k=width, system=system,
                              sourcebooks=books, content_only=co)
     if args.jev:
         from ragout.decide import gate, kept

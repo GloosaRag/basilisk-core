@@ -87,14 +87,16 @@ def clean_page_blocks(page) -> str:
             parts.append(c)
     return '\n\n'.join(parts)
 
-def parse_pdf(path: str | Path, system: str, sourcebook: str) -> list[dict]:
+def parse_pdf(path: str | Path, system: str, sourcebook: str,
+              chunk_size: int = 800, chunk_overlap: int = 120) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
         path: path to a PDF in data/raw/
         system: system tag, e.g. "dnd-5e" (later "cyberpunk-red")
         sourcebook: short book name, e.g. "srd51"
-
+        chunk_size: max chars per chunk (RecursiveCharacterTextSplitter)
+        chunk_overlap: overlap chars between consecutive chunks
     Returns:
         List of dicts: {"text", "system", "sourcebook", "page", "page_type"}
     """
@@ -124,7 +126,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str) -> list[dict]:
         text = clean_page_blocks(page)
         if len(text) < 100: continue
         page_type = matter.get(n, {}).get("page_type", "Content")
-        for piece in chunk_text(text):
+        for piece in chunk_text(text, chunk_size, chunk_overlap):
             chunk = {
                 "text": piece,
                 "system": system,
