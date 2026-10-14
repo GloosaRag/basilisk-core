@@ -49,7 +49,19 @@ class TranslateCoreTest(unittest.TestCase):
         # Arrange: pair with no direct model in _MARIANMT_MODELS.
         # Act/Assert: raw query back, never raises.
         self.assertEqual(translate.translate("test", "de", "ar"), "test")
-        self.assertEqual(translate.translate("test", "en", "ru"), "test")
+        self.assertEqual(translate.translate("test", "uk", "de"), "test")
+
+    def test_model_map_covers_all_fanout_directions(self):
+        # Arrange/Act: every ordered pair between query/corpus langs.
+        # Assert: a direct model exists (same-lang needs none) -- a newly
+        # indexed book in uk/ru/en is covered with zero code changes.
+        langs = ["uk", "ru", "en"]
+        for src in langs:
+            for tgt in langs:
+                if src == tgt:
+                    continue
+                self.assertIn((src, tgt), translate._MARIANMT_MODELS,
+                              f"no direct model for {src}->{tgt}")
 
     def test_model_load_failure_falls_back_to_original(self):
         # Arrange: loader stubbed to fail.
@@ -88,33 +100,6 @@ class TranslatorProtocolTest(unittest.TestCase):
         out = t.translate("Які підкласи у жреця", "uk", "ru")
         self.assertIsInstance(out, str)
         self.assertIn("подкласс", out.lower())
-
-
-class GuessLangByScriptTest(unittest.TestCase):
-    def test_uk_markers_win(self):
-        self.assertEqual(translate.guess_lang_by_script("Які підкласи"), "uk")
-        self.assertEqual(translate.guess_lang_by_script("ЇЖАК"), "uk")
-        # Soft sign alone is no signal (shared by both languages).
-        self.assertIsNone(translate.guess_lang_by_script("ЖРЕЦЬ"))
-
-    def test_ru_markers(self):
-        self.assertEqual(translate.guess_lang_by_script("рыба"), "ru")
-        self.assertEqual(translate.guess_lang_by_script("объект"), "ru")
-
-    def test_no_markers_is_none(self):
-        self.assertIsNone(translate.guess_lang_by_script("??? 123"))
-        self.assertIsNone(translate.guess_lang_by_script(""))
-        self.assertIsNone(translate.guess_lang_by_script(None))
-        # Cyrillic without markers is undecidable (shared alphabet).
-        self.assertIsNone(translate.guess_lang_by_script("ЖРЕЦЬ"))
-
-    def test_latin_only_is_english(self):
-        self.assertEqual(translate.guess_lang_by_script("List all races"), "en")
-        self.assertEqual(translate.guess_lang_by_script("d20?"), "en")
-
-    def test_uk_marker_beats_ru_marker(self):
-        # Mixed text with an i-marker is UA (RU never uses i/ji/je).
-        self.assertEqual(translate.guess_lang_by_script("їжакъ"), "uk")
 
 
 class PairsForBookLangTest(unittest.TestCase):

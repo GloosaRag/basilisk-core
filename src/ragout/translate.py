@@ -30,13 +30,25 @@ log = logging.getLogger(__name__)
 
 # -- Direct MarianMT models --------------------------------------------------------
 
-# Model IDs for the two language pairs we care about.
+# Model IDs for every ordered pair we care about: all fan-out directions
+# between the query languages (uk/ru/en) and the corpus languages found in
+# loaded books. Driven by _FANOUT_QUERY_LANGS + LangMap -- a newly indexed
+# book in any of these languages is covered with zero code changes; only
+# a language outside this set needs a new entry here.
 # These are pure Helsinki-NLP MarianMT models with a direct word-by-word
 # dictionary -- no English pivot involved.
 _MARIANMT_MODELS: dict[tuple[str, str], str] = {
     ("uk", "ru"): "Helsinki-NLP/opus-mt-uk-ru",
     ("ru", "uk"): "Helsinki-NLP/opus-mt-ru-uk",
+    ("en", "ru"): "Helsinki-NLP/opus-mt-en-ru",
+    ("ru", "en"): "Helsinki-NLP/opus-mt-ru-en",
+    ("en", "uk"): "Helsinki-NLP/opus-mt-en-uk",
+    ("uk", "en"): "Helsinki-NLP/opus-mt-uk-en",
 }
+
+# The language set this map covers (same-lang pairs need no model).
+_SUPPORTED_LANGS = frozenset(
+    {lang for pair in _MARIANMT_MODELS for lang in pair})
 
 # Per-pair caches: (tokenizer, model) after first load, or None if the pair
 # is not supported (fallback path kicks in).
@@ -48,43 +60,6 @@ def _normalize_code(code: str | None) -> str:
     if not code or not isinstance(code, str):
         return ""
     return code.strip().lower()
-
-
-_UK_MARKERS = frozenset("іїєґІЇЄҐ")
-_RU_MARKERS = frozenset("ыэъёЫЭЪЁ")
-
-
-def _has_cyrillic(text: str) -> bool:
-    """Any Cyrillic codepoint (either language). Pure."""
-    return any("\u0400" <= ch <= "\u04FF" for ch in text)
-
-
-def _has_latin(text: str) -> bool:
-    """Any ASCII letter. Pure."""
-    return any("a" <= ch <= "z" or "A" <= ch <= "Z" for ch in text)
-
-
-def guess_lang_by_script(text: str) -> str | None:
-    """Script heuristic: 'uk' / 'ru' / 'en' / None. Pure, zero deps.
-
-    Safety net when the statistical detector is unavailable (e.g. broken
-    numpy/fasttext combo) or unsure on short queries. Cyrillic markers
-    decide uk vs ru (Ukrainian markers win on contact -- a RU text never
-    contains i/ji/je/ge); marker-less Latin-only text is 'en' (this corpus
-    is en/uk/ru, and fan-out treats unknown English pairs as raw-query
-    search, so a wrong 'en' is harmless); anything else is None and the
-    caller keeps today's raw path.
-    """
-    if not text or not isinstance(text, str):
-        return None
-    chars = set(text)
-    if chars & _UK_MARKERS:
-        return "uk"
-    if chars & _RU_MARKERS:
-        return "ru"
-    if not _has_cyrillic(text) and _has_latin(text):
-        return "en"
-    return None
 
 
 def _load_marianmt(src: str, tgt: str):

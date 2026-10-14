@@ -318,17 +318,8 @@ def detect_query_lang(query: str, detect_fn=None) -> str | None:
             from fast_langdetect import detect_language as detect_fn
         lang = detect_fn(query)
     except Exception:
-        lang = None
+        return None
     lang = str(lang).strip().lower() if lang else ""
-    if not lang:
-        # Safety net for short queries / broken detector installs:
-        # Cyrillic script markers decide uk vs ru, otherwise raw path.
-        from .translate import guess_lang_by_script
-
-        try:
-            lang = guess_lang_by_script(query) or ""
-        except Exception:
-            lang = ""
     return lang or None
 
 

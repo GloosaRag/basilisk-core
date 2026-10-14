@@ -90,25 +90,16 @@ def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
     """Book language from a chunk-text sample. Fail-safe -> 'unknown'.
 
     Default detector is the offline fast_langdetect import (lazy so the
-    module stays import-light; local model, no network). When it fails or
-    abstains (broken numpy/fasttext combo, empty sample), the Cyrillic
-    script heuristic is the safety net. Pure core with an injectable
-    boundary for tests.
+    module stays import-light; local model, no network). Pure core with
+    an injectable boundary for tests.
     """
     sample = sample_book_text(chunks)
-    lang = UNKNOWN_LANG
     if detect_fn is None:
         try:
             from fast_langdetect import detect_language as detect_fn
         except Exception:
-            detect_fn = None
-    if detect_fn is not None:
-        lang = detect_text_language(sample, detect_fn)
-    if lang == UNKNOWN_LANG:
-        from .translate import guess_lang_by_script
-
-        lang = guess_lang_by_script(sample) or UNKNOWN_LANG
-    return lang
+            return UNKNOWN_LANG
+    return detect_text_language(sample, detect_fn)
 
 
 def load_encoder(model_name: str = EMBEDDING_MODEL):

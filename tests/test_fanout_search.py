@@ -168,30 +168,12 @@ class DetectQueryLangTest(unittest.TestCase):
         # Arrange/Act/Assert (negative case): nothing to detect.
         self.assertIsNone(retrieve.detect_query_lang("   ", detect_fn=lambda q: "uk"))
 
-    def test_detector_failure_falls_back_to_script_heuristic(self):
-        # Arrange: detector raises; UA query carries i-markers.
-        def boom(q):
-            raise RuntimeError("detector down")
-        # Act/Assert: script heuristic rescues uk instead of raw path.
-        self.assertEqual(retrieve.detect_query_lang(UA_QUERY, detect_fn=boom),
-                         "uk")
-
-    def test_detector_failure_without_markers_is_none(self):
-        # Arrange: detector raises on marker-less non-Latin text.
+    def test_detector_failure_is_none(self):
+        # Arrange: detector raises.
         def boom(q):
             raise RuntimeError("detector down")
         # Act/Assert (negative case): raw path, never raises.
-        self.assertIsNone(retrieve.detect_query_lang("??? 123",
-                                                     detect_fn=boom))
-
-    def test_detector_failure_latin_only_is_english(self):
-        # Arrange: detector raises on plain English.
-        def boom(q):
-            raise RuntimeError("detector down")
-        # Act/Assert: script heuristic rescues en (harmless: en pairs
-        # fall back to the raw query inside translate()).
-        self.assertEqual(retrieve.detect_query_lang("test query",
-                                                    detect_fn=boom), "en")
+        self.assertIsNone(retrieve.detect_query_lang(UA_QUERY, detect_fn=boom))
 
 
 class LoadLangMapTest(unittest.TestCase):

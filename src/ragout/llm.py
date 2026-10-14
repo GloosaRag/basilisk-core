@@ -114,10 +114,9 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
     ctx = "\n\n---\n\n".join(
         f"{tag(c)}\n{c.get('text', '')}" for c in contexts
     )
-    extra = (" Enumerate EVERY matching item from the context, one per line."
-             " Go through ALL excerpts above one by one; for each, either"
-             " list what matches or skip it explicitly. End with the total"
-             " count. Do not stop after the first matches." if list_all else "")
+    extra = (" List every matching item from the context. Excerpts without"
+             " anything relevant can be skipped silently. End with the total"
+             " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query)}{extra}")
     return provider.complete(SYSTEM_PROMPT, user_prompt)
