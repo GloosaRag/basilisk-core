@@ -23,6 +23,15 @@ COLLECTION_NAME = "ragout"
 # Manifest of what the index actually holds (written by build_index()).
 META_PATH = "data/index/meta.json"
 
+# LangMap: book language ID for translation fan-out (Task query-translation-fanout).
+# Offline local detector (fast_langdetect); never a network call.
+UNKNOWN_LANG = "unknown"
+_LANG_SAMPLE_CHUNKS = 20
+_LANG_SAMPLE_CHARS = 8000
+# Query-side languages the fan-out in retrieve.py translates between
+# (retrieve._content_words stopword sets + fanout query detection: uk/ru/en).
+_FANOUT_QUERY_LANGS = ("uk", "ru", "en")
+
 # Offline-first: models resolve from the local HF cache only. A missing
 # model fails loudly instead of silently downloading (or hanging on
 # rate limits). Override by exporting HF_HUB_OFFLINE=0.
@@ -46,6 +55,60 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
 
 
 _ENCODERS: dict[str, tuple] = {}  # model_name -> (encode_docs, encode_queries)
+
+
+def sample_book_text(chunks: list[dict],
+                     max_chunks: int = _LANG_SAMPLE_CHUNKS,
+                     max_chars: int = _LANG_SAMPLE_CHARS) -> str:
+    """Join first N chunk texts (up to max_chars) for language ID. Pure."""
+    parts = [c.get("text", "") for c in chunks[:max_chunks] if c.get("text")]
+    return " ".join(parts)[:max_chars]
+
+
+def normalize_lang(code: str | None) -> str:
+    """Lowercase ISO code; empty/invalid -> 'unknown'. Pure."""
+    if not code or not isinstance(code, str):
+        return UNKNOWN_LANG
+    cleaned = code.strip().lower()
+    return cleaned if cleaned else UNKNOWN_LANG
+
+
+def detect_text_language(text: str, detect_fn) -> str:
+    """Detect ISO lang via injected detect_fn; empty/exception -> 'unknown'.
+
+    Pure given detect_fn (explicit dep for testability).
+    """
+    if not text or not text.strip():
+        return UNKNOWN_LANG
+    try:
+        return normalize_lang(detect_fn(text))
+    except Exception:
+        return UNKNOWN_LANG
+
+
+def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
+    """Book language from a chunk-text sample. Fail-safe -> 'unknown'.
+
+    Default detector is the offline fast_langdetect import (lazy so the
+    module stays import-light; local model, no network). When it fails or
+    abstains (broken numpy/fasttext combo, empty sample), the Cyrillic
+    script heuristic is the safety net. Pure core with an injectable
+    boundary for tests.
+    """
+    sample = sample_book_text(chunks)
+    lang = UNKNOWN_LANG
+    if detect_fn is None:
+        try:
+            from fast_langdetect import detect_language as detect_fn
+        except Exception:
+            detect_fn = None
+    if detect_fn is not None:
+        lang = detect_text_language(sample, detect_fn)
+    if lang == UNKNOWN_LANG:
+        from .translate import guess_lang_by_script
+
+        lang = guess_lang_by_script(sample) or UNKNOWN_LANG
+    return lang
 
 
 def load_encoder(model_name: str = EMBEDDING_MODEL):
@@ -106,17 +169,26 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     encode_docs, _ = load_encoder()
     all_ids, all_texts, all_metas = [], [], []
     all_embs = []
+    lang_map: dict[str, str] = {}
     for jp in jsonl_paths:
         chunks = load_chunks(jp)
+        # LangMap: one offline detection per book; exceptions -> 'unknown',
+        # never breaks the build (fail-safe for translation fan-out).
+        book_lang = detect_book_language(chunks)
+        for sb in {c.get("sourcebook") for c in chunks if c.get("sourcebook")}:
+            lang_map[sb] = book_lang
         texts = [c["text"] for c in chunks]
         all_embs.append(np.asarray(encode_docs(texts)))
         for i, c in enumerate(chunks):
             all_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
             all_texts.append(c["text"])
             # page_type defaults for JSONLs built before matter tagging.
+            # lang defaults per-book (detected above); Chroma where-filters
+            # need it flat for language-filtered retrieval.
             all_metas.append({"system": c["system"], "sourcebook": c["sourcebook"],
                               "page": c["page"],
-                              "page_type": c.get("page_type", "Content")})
+                              "page_type": c.get("page_type", "Content"),
+                              "lang": book_lang})
     embeddings = np.vstack(all_embs)
     # Encoder returns unit-length vectors, so cosine distance == dot product.
     # Must match the collection metric (hnsw:space=cosine in Part 2).
@@ -157,9 +229,71 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     Path(META_PATH).parent.mkdir(parents=True, exist_ok=True)
     Path(META_PATH).write_text(
         json.dumps({"books": [str(p) for p in jsonl_paths], "model": EMBEDDING_MODEL,
-                    "count": collection.count()},
+                    "count": collection.count(), "languages": lang_map},
                    ensure_ascii=False, indent=1),
         encoding="utf-8")
+
+    # PART 3: MarianMT model pre-warm — the user runs zero manual commands.
+    # Runs AFTER the collection + manifest writes, so a model download
+    # failure can never affect the index; retrieval falls back to the raw
+    # query. Models cache on first load (~70-80MB per direction).
+    try:
+        ensure_translation_packs(lang_map)
+    except Exception as exc:
+        log.warning("translation model pre-warm skipped: %s", exc)
+
+
+def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:
+    """(book->query) + (query->book) pairs fan-out needs. Pure.
+
+    Same-language pairs need no pack; 'unknown' books stay on the raw-query
+    path (retrieval never mistranslates them), so they yield no pairs.
+    """
+    lang = normalize_lang(book_lang)
+    if lang == UNKNOWN_LANG:
+        return []
+    return [(a, b) for q in _FANOUT_QUERY_LANGS
+            for (a, b) in ((lang, q), (q, lang)) if a != b]
+
+
+def ensure_translation_packs(lang_map: dict[str, str],
+                              ensure_fn=None) -> dict[tuple[str, str], bool]:
+    """Pre-warm MarianMT models for every fan-out pair. Never raises.
+
+    Returns {(src, tgt): usable}. MarianMT models download from HF Hub on
+    first use and cache locally — no pack manager, no pivot, no manual setup.
+    Each failure is only logged — the index build already succeeded, and
+    retrieval falls back to the raw query. Injectable ensure_fn keeps
+    tests offline.
+    """
+    from .translate import translate as _translate
+
+    def _default_ensure(src: str, tgt: str) -> bool:
+        try:
+            out = _translate("test", src, tgt)
+            return bool(out)
+        except Exception:
+            return False
+
+    ensure = ensure_fn or _default_ensure
+    wanted: list[tuple[str, str]] = []
+    for lang in dict.fromkeys(lang_map.values()):
+        wanted.extend(pairs_for_book_lang(lang))
+    outcomes: dict[tuple[str, str], bool] = {}
+    for src, tgt in dict.fromkeys(wanted):
+        try:
+            ok = bool(ensure(src, tgt))
+        except Exception as exc:
+            log.warning("translation model pre-warm failed for %s->%s: %s",
+                        src, tgt, exc)
+            ok = False
+        outcomes[(src, tgt)] = ok
+        if ok:
+            log.info("translation model ready: %s->%s", src, tgt)
+        else:
+            log.warning("translation model missing: %s->%s "
+                        "(retrieval falls back to raw query)", src, tgt)
+    return outcomes
 
 
 if __name__ == "__main__":

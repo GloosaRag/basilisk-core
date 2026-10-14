@@ -3493,6 +3493,7 @@ dependencies = [
     { name = "sentence-transformers" },
     { name = "stopwordsiso" },
     { name = "streamlit" },
+    { name = "transformers" },
     { name = "typesafe-sdk" },
 ]
 
@@ -3510,6 +3511,7 @@ requires-dist = [
     { name = "sentence-transformers", specifier = ">=3.0" },
     { name = "stopwordsiso", specifier = ">=0.7.1" },
     { name = "streamlit", specifier = ">=1.36" },
+    { name = "transformers", specifier = ">=4.40" },
     { name = "typesafe-sdk", specifier = ">=0.7.4" },
 ]
 

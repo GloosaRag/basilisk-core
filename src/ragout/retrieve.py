@@ -4,6 +4,9 @@ search(): same encoder as the index -> PersistentClient ->
 filtered get + exact numpy cosine -> [{"text","metadata","score","page"}].
 hybrid_search(): vector top-50 + BM25 top-50 fused by RRF (--hybrid flag).
 per_book_search(): top-k from EACH sourcebook, round-robin (--per-book flag).
+fanout_search(): query translated per book-language, equal-split fan-out
+(width-invariant: sum(per_lang_k) == k), round-robin merge. Translation is
+RETRIEVAL-only: the Jev gate and the answer prompt always get the raw query.
 Run: python -m ragout.retrieve "how does grapple work?" --k 5 [--hybrid]
 
 Status: 5/5 golden_qa queries in top-5 via hybrid (grapple/death/rest #0-1,
@@ -14,11 +17,13 @@ from __future__ import annotations
 
 import argparse
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
-from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH
+from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH, UNKNOWN_LANG
+from .translate import Translator, create_translator
 
 # Fallback corpus if the index has no manifest (built before manifests).
 JSONL_PATH = "data/processed/srd51.jsonl"
@@ -267,6 +272,164 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     } for d in top]
 
 
+def _round_robin(ranked: list[list[dict]], k: int) -> list[dict]:
+    """Merge per-pool rankings round-robin, capped at k. Pure.
+
+    Ranks from different pools are incomparable, so interleaving (not score
+    merging) guarantees each pool keeps its slots — one lexically dominant
+    pool can never starve the others. The cap makes the merge width-invariant:
+    output never exceeds k no matter how many pools participate.
+    """
+    out = []
+    for i in range(max((len(r) for r in ranked), default=0)):
+        for r in ranked:
+            if i < len(r) and len(out) < k:
+                out.append(r[i])
+    return out[:k]
+
+
+def load_lang_map(manifest_path: str = META_PATH) -> dict[str, str]:
+    """sourcebook -> language from the index manifest (LangMap, Step 02).
+
+    Missing/invalid manifest -> {} (fail-safe: fanout collapses to the raw
+    single-search path instead of failing the query).
+    """
+    import json
+
+    try:
+        langs = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        langs = langs.get("languages", {})
+        return {str(b): str(v).strip().lower()
+                for b, v in langs.items() if b and v}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def detect_query_lang(query: str, detect_fn=None) -> str | None:
+    """ISO language of the query; None when undetectable (raw path).
+
+    Same offline detector family as _content_words (fast_langdetect, lazy so
+    the module stays import-light). Any failure -> None, never an exception.
+    """
+    if not query or not query.strip():
+        return None
+    try:
+        if detect_fn is None:
+            from fast_langdetect import detect_language as detect_fn
+        lang = detect_fn(query)
+    except Exception:
+        lang = None
+    lang = str(lang).strip().lower() if lang else ""
+    if not lang:
+        # Safety net for short queries / broken detector installs:
+        # Cyrillic script markers decide uk vs ru, otherwise raw path.
+        from .translate import guess_lang_by_script
+
+        try:
+            lang = guess_lang_by_script(query) or ""
+        except Exception:
+            lang = ""
+    return lang or None
+
+
+def split_width(width: int, n: int) -> list[int]:
+    """Split width into n parts differing by at most 1, summing to width.
+
+    Equal-split fan-out: sum(split_width(w, n)) == w, so the candidate count
+    reaching the Jev gate never grows with the language count. Pure.
+    """
+    if n <= 0:
+        return []
+    base, rem = divmod(max(width, 0), n)
+    return [base + 1 if i < rem else base for i in range(n)]
+
+
+def books_by_language(books: list[str], lang_map: dict[str, str],
+                      query_lang: str) -> dict[str, list[str]]:
+    """Group books by their LangMap target language. Pure.
+
+    Unmapped (or 'unknown') books join the query-lang group: they are
+    searched with the RAW query via the multilingual encoder, never dropped
+    (dropping would silently lose coverage) and never mistranslated.
+    """
+    groups: dict[str, list[str]] = {}
+    unmapped = []
+    for b in books:
+        lang = lang_map.get(b, "")
+        if not lang or lang == UNKNOWN_LANG:
+            unmapped.append(b)
+        else:
+            groups.setdefault(lang, []).append(b)
+    if unmapped:
+        groups.setdefault(query_lang, []).extend(unmapped)
+    return groups
+
+
+def query_variants(query: str, query_lang: str, target_langs: list[str],
+                   translator: Translator) -> list[str]:
+    """One retrieval text per target lang, same order as target_langs. Pure
+    given translator (explicit dep: stub it in tests, MarianMT in production).
+
+    Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
+    query as one variant (short queries translate poorly), and any backend
+    failure falls back to the raw query — never an exception, never empty.
+    """
+    texts = []
+    for lang in target_langs:
+        try:
+            texts.append(translator.translate(query, query_lang, lang))
+        except Exception:
+            texts.append(query)
+    return [t if t else query for t in texts]
+
+
+def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+                  sourcebooks: list[str] | None = None,
+                  content_only: bool = False,
+                  search_fn: Callable | None = None,
+                  translator: Translator | None = None,
+                  lang_map: dict[str, str] | None = None,
+                  detect_fn=None) -> list[dict]:
+    """Translate-then-fan-out retrieval, width-invariant. Same hit format as
+    search() (api-design: consistent response shape across retrieval modes).
+
+    Selected books resolve to distinct langs via LangMap; each group is
+    searched with its translated query (filtered to its books) on an equal
+    share of k, merged round-robin. Single-lang selection -> one translation
+    + one search. Translation is RETRIEVAL-only: callers must still pass the
+    raw query to the Jev gate and the answer prompt.
+
+    Fail-safe collapses to today's single-search path when translation adds
+    nothing (undetectable query lang, missing LangMap, same-lang everywhere,
+    or every translation falling back to raw) — so model-less environments
+    behave exactly as before (no regression by construction).
+    """
+    search_fn = search_fn or hybrid_search
+    books = [b for b in _sourcebooks(system)
+             if sourcebooks is None or b in sourcebooks]
+    if not books:
+        return []  # unknown book names: honest empty, answer() says Not found
+    if lang_map is None:
+        lang_map = load_lang_map()
+    query_lang = detect_query_lang(query, detect_fn)
+    if query_lang is None:
+        return search_fn(query, k=k, system=system, sourcebooks=books,
+                         content_only=content_only)
+    groups = books_by_language(books, lang_map, query_lang)
+    targets = list(groups)
+    tr = translator or create_translator()
+    texts = query_variants(query, query_lang, targets, tr)
+    if all(t == query for t in texts):
+        return search_fn(query, k=k, system=system, sourcebooks=books,
+                         content_only=content_only)
+    shares = split_width(k, len(targets))
+    ranked = [search_fn(text, k=share, system=system,
+                        sourcebooks=groups[lang], content_only=content_only)
+              if share > 0 else []
+              for text, lang, share in zip(texts, targets, shares)]
+    return _round_robin(ranked, k)
+
+
 def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
@@ -293,12 +456,7 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb],
                           content_only=content_only)
               for sb in books]
-    out = []
-    for i in range(max(len(r) for r in ranked)):
-        for r in ranked:
-            if i < len(r) and len(out) < k:
-                out.append(r[i])
-    return out[:k]
+    return _round_robin(ranked, k)
 
 
 def main() -> None:

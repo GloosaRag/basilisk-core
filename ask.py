@@ -13,7 +13,7 @@ import logging
 import sys
 
 from ragout.llm import GeminiProvider, GroqProvider, answer
-from ragout.retrieve import hybrid_search, per_book_search, search
+from ragout.retrieve import fanout_search, hybrid_search, per_book_search, search
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
 log = logging.getLogger("ragout.ask")
@@ -95,17 +95,24 @@ def main() -> None:
                  else (20 if intent == "list_all" else 10))
     else:
         width = k
+    # Translation fan-out (RETRIEVAL only): selected books resolve to
+    # distinct langs via LangMap; each lang group is searched with its
+    # translated query on an equal share of width (width-invariant: the Jev
+    # gate below never sees more than width candidates). Fail-safe collapses
+    # to today's single-search path when translation adds nothing.
+    # The Jev gate and the answer prompt keep the RAW query — judges and
+    # generators must see what the user actually asked.
     if args.per_book:
-        hits = per_book_search(args.query, k=width, system=system,
-                               sourcebooks=books, content_only=co)
+        mode_fn = per_book_search
     elif args.vec or intent == "list_all":
         # list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9
         # vs hyb 3/9 — BM25 rewards the rare category word in monster lore).
-        hits = search(args.query, k=width, system=system, sourcebooks=books,
-                      content_only=co)
+        mode_fn = search
     else:
-        hits = hybrid_search(args.query, k=width, system=system,
-                             sourcebooks=books, content_only=co)
+        mode_fn = hybrid_search
+    hits = fanout_search(args.query, k=width, system=system,
+                         sourcebooks=books, content_only=co,
+                         search_fn=mode_fn)
     if args.jev:
         from ragout.decide import gate, kept
 
