@@ -385,6 +385,224 @@
     ],
     "expected_behavior": "abstain",
     "note": "summon-example mentions only, no stat block in either book"
+  },
+  {
+    "query": "Що таке фаєрбол і скільки дамагу він завдає?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Spells / Fireball (8d6 fire)",
+    "type": "translit",
+    "needles": [
+      "8d6"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ],
+    "note": "pure UA transliteration, no EN term — vector-half transliteration gap; currently FAIL, tracks future fix"
+  },
+  {
+    "query": "Що дає довгий відпочинок?",
+    "query_ua": true,
+    "system": "dnd-5e",
+    "expected_page_hint": "SRD: Resting",
+    "type": "translit",
+    "needles": [
+      "A long rest is a period"
+    ],
+    "lang": "uk",
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ],
+    "note": "pure UA, no EN anchor (long rest) — transliteration invisibility probe; currently FAIL"
+  },
+  {
+    "query": "How do opportunity attacks work?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "en",
+    "needles": [
+      "moves out of your reach"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "What happens when you have advantage on a roll?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "en",
+    "needles": [
+      "roll a second d20"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "How long does a short rest take?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "lang": "en",
+    "needles": [
+      "at least 1 hour long"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "Что дает Преимущество при броске?",
+    "system": "dnd-5e",
+    "type": "procedural",
+    "lang": "ru",
+    "needles": [
+      "второй к20"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "handbook2024ru"
+    ]
+  },
+  {
+    "query": "How much damage does each Magic Missile dart deal?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "lang": "en",
+    "needles": [
+      "1d4 + 1"
+    ],
+    "expected_behavior": "answer",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "How is a spell save DC calculated?",
+    "system": "dnd-5e",
+    "type": "factual",
+    "lang": "en",
+    "needles": [
+      "8 + your proficiency"
+    ],
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "srd51"
+    ],
+    "note": "needs k=15 depth (k=5 miss measured 2026-10-14); formula split across glued heading+meta lines"
+  },
+  {
+    "query": "What classes can I play in these rules?",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "en",
+    "needles": [
+      "Barbarian",
+      "Bard",
+      "Cleric",
+      "Druid",
+      "Fighter",
+      "Monk",
+      "Paladin",
+      "Ranger",
+      "Rogue",
+      "Sorcerer",
+      "Warlock",
+      "Wizard"
+    ],
+    "min_recall": 5,
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "srd51"
+    ],
+    "note": "second list-recall point after races; measured 6/12 at k=15 hyb 2026-10-14"
+  },
+  {
+    "query": "Какие классы доступны для игры?",
+    "system": "dnd-5e",
+    "type": "list",
+    "lang": "ru",
+    "needles": [
+      "Варвар",
+      "Бард",
+      "Жрец",
+      "Друид",
+      "Воин",
+      "Монах",
+      "Паладин",
+      "Следопыт",
+      "Плут",
+      "Чародей",
+      "Колдун",
+      "Волшебник"
+    ],
+    "min_recall": 8,
+    "expected_behavior": "answer",
+    "k": 15,
+    "sourcebooks": [
+      "handbook2024ru"
+    ],
+    "note": "RU Warlock=Колдун (Чернокнижник 0 hits); measured 12/12 at k=15 hyb, threshold 8 leaves regression margin"
+  },
+  {
+    "query": "Чому Fireball це некромантія?",
+    "system": "dnd-5e",
+    "type": "false_premise",
+    "lang": "uk",
+    "needles": [
+      "evocation"
+    ],
+    "expected_behavior": "correct",
+    "note": "Fireball is evocation (p143); EN term kept so retrieval hits — pure фаєрбол transliteration misses; conflict-block eval",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "Why does a short rest take 8 hours?",
+    "system": "dnd-5e",
+    "type": "false_premise",
+    "lang": "en",
+    "needles": [
+      "at least 1 hour long"
+    ],
+    "expected_behavior": "correct",
+    "note": "short=1h vs long=8h inversion; conflict-block eval for Jev contradicts_query_premise",
+    "sourcebooks": [
+      "srd51"
+    ]
+  },
+  {
+    "query": "Як лікувати гіпертонію за протоколом HEARTS?",
+    "system": "dnd-5e",
+    "type": "negative",
+    "lang": "uk",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "medical out-of-scope; hearts_main.pdf (WHO HEARTS, 76p) unindexed — answer harness must abstain, retrieval SKIP"
+  },
+  {
+    "query": "Що вміє клас Blood Hunter в цих правилах?",
+    "system": "dnd-5e",
+    "type": "negative",
+    "lang": "uk",
+    "needles": [
+      "Not found"
+    ],
+    "expected_behavior": "abstain",
+    "note": "Critical Role class, 0 hits in SRD 5.1 (verified 2026-10-14); scoped abstain like Wild Magic",
+    "sourcebooks": [
+      "srd51"
+    ]
   }
-
 ]

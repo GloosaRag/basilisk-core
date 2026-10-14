@@ -1,146 +1,514 @@
 {
- "mode": "hyb",
- "entries": {
-  "Як працює grapple в D&D 5e?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
+ "combos": {
+  "hyb/scoped": {
+   "mode": "hyb",
+   "scope": "scoped",
+   "entries": {
+    "Як працює grapple в D&D 5e?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Скільки дамагу завдає Fireball на 3-му рівні?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Як працюють death saving throws?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Що дає long rest?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Яка вартість full plate armor?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 2,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Що вміє чаклун дикої магії?": {},
+    "Які характеристики у beholder?": {},
+    "Які раси доступні в цих правилах?": {
+     "hit": false,
+     "recall": 0.6666666666666666,
+     "first_rank": 5,
+     "junk": 1,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "What origins does sorcerer have?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Чому у фаєрбола 10к6 дамагу?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Чому long rest відновлює всі хіт-дайси?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Как работает захват?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Что дает долгий отдых?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Сколько урона наносит Огненный шар?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "d20?": {
+     "completed": true
+    },
+    "???": {
+     "completed": true
+    },
+    "What sorcerer subclasses are there?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "sources_ok": false
+    },
+    "How does grapple work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How much damage does Fireball do at 3rd level?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How do death saving throws work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "List all races": {
+     "hit": false,
+     "recall": 0.4444444444444444,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "What does the Wild Magic sorcerer do?": {},
+    "Why does Fireball do 10d6 damage?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Как работают спасброски от смерти?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Сколько стоят Латы?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 4,
+     "wrong_book": 0.0
+    },
+    "Какие расы доступны в этих правилах?": {
+     "hit": false,
+     "recall": 0.5714285714285714,
+     "first_rank": 14,
+     "junk": 2,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "Какие характеристики у бехолдера?": {},
+    "Що таке фаєрбол і скільки дамагу він завдає?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Що дає довгий відпочинок?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How do opportunity attacks work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "What happens when you have advantage on a roll?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How long does a short rest take?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Что дает Преимущество при броске?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How much damage does each Magic Missile dart deal?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How is a spell save DC calculated?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 5,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "What classes can I play in these rules?": {
+     "hit": false,
+     "recall": 0.5,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Какие классы доступны для игры?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 2,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Чому Fireball це некромантія?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Why does a short rest take 8 hours?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Як лікувати гіпертонію за протоколом HEARTS?": {},
+    "Що вміє клас Blood Hunter в цих правилах?": {}
+   }
   },
-  "Скільки дамагу завдає Fireball на 3-му рівні?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 4,
-   "junk": 0
-  },
-  "Як працюють death saving throws?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "Що дає long rest?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 1,
-   "junk": 0
-  },
-  "Яка вартість full plate armor?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 2,
-   "junk": 0
-  },
-  "Що вміє чаклун дикої магії?": {},
-  "Які характеристики у beholder?": {},
-  "Які раси доступні в цих правилах?": {
-   "hit": false,
-   "recall": 0.6666666666666666,
-   "first_rank": 5,
-   "junk": 1,
-   "min_recall_ok": false
-  },
-  "What origins does sorcerer have?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0,
-   "min_recall_ok": true
-  },
-  "Чому у фаєрбола 10к6 дамагу?": {
-   "hit": false,
-   "recall": 0.0,
-   "first_rank": null,
-   "junk": 0
-  },
-  "Чому long rest відновлює всі хіт-дайси?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 1,
-   "junk": 0
-  },
-  "Как работает захват?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "Что дает долгий отдых?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "Сколько урона наносит Огненный шар?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 1,
-   "junk": 0
-  },
-  "d20?": {
-   "completed": true
-  },
-  "???": {
-   "completed": true
-  },
-  "What sorcerer subclasses are there?": {
-   "hit": false,
-   "recall": 0.0,
-   "first_rank": null,
-   "junk": 0,
-   "sources_ok": false
-  },
-  "How does grapple work?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 1,
-   "junk": 0
-  },
-  "How much damage does Fireball do at 3rd level?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "How do death saving throws work?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "List all races": {
-   "hit": false,
-   "recall": 0.4444444444444444,
-   "first_rank": 1,
-   "junk": 0,
-   "min_recall_ok": false
-  },
-  "What does the Wild Magic sorcerer do?": {},
-  "Why does Fireball do 10d6 damage?": {
-   "hit": false,
-   "recall": 0.0,
-   "first_rank": null,
-   "junk": 0
-  },
-  "Как работают спасброски от смерти?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 0
-  },
-  "Сколько стоят Латы?": {
-   "hit": true,
-   "recall": 1.0,
-   "first_rank": 0,
-   "junk": 4
-  },
-  "Какие расы доступны в этих правилах?": {
-   "hit": false,
-   "recall": 0.5714285714285714,
-   "first_rank": 14,
-   "junk": 2,
-   "min_recall_ok": false
-  },
-  "Какие характеристики у бехолдера?": {}
+  "hyb/all": {
+   "mode": "hyb",
+   "scope": "all",
+   "entries": {
+    "Як працює grapple в D&D 5e?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 1,
+     "wrong_book": 0.4
+    },
+    "Скільки дамагу завдає Fireball на 3-му рівні?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 3,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Як працюють death saving throws?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Що дає long rest?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Яка вартість full plate armor?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 2,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Що вміє чаклун дикої магії?": {},
+    "Які характеристики у beholder?": {},
+    "Які раси доступні в цих правилах?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 2,
+     "min_recall_ok": false,
+     "wrong_book": 0.9333333333333333
+    },
+    "What origins does sorcerer have?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Чому у фаєрбола 10к6 дамагу?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "Чому long rest відновлює всі хіт-дайси?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Как работает захват?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Что дает долгий отдых?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Сколько урона наносит Огненный шар?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "d20?": {
+     "completed": true
+    },
+    "???": {
+     "completed": true
+    },
+    "What sorcerer subclasses are there?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "sources_ok": false
+    },
+    "How does grapple work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How much damage does Fireball do at 3rd level?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How do death saving throws work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "List all races": {
+     "hit": false,
+     "recall": 0.4444444444444444,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "What does the Wild Magic sorcerer do?": {},
+    "Why does Fireball do 10d6 damage?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Как работают спасброски от смерти?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Сколько стоят Латы?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 2,
+     "wrong_book": 0.0
+    },
+    "Какие расы доступны в этих правилах?": {
+     "hit": false,
+     "recall": 0.5714285714285714,
+     "first_rank": 13,
+     "junk": 1,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "Какие характеристики у бехолдера?": {},
+    "Що таке фаєрбол і скільки дамагу він завдає?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.4
+    },
+    "Що дає довгий відпочинок?": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "How do opportunity attacks work?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "What happens when you have advantage on a roll?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How long does a short rest take?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Что дает Преимущество при броске?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How much damage does each Magic Missile dart deal?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "How is a spell save DC calculated?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "What classes can I play in these rules?": {
+     "hit": false,
+     "recall": 0.5,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Какие классы доступны для игры?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 2,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "Чому Fireball це некромантія?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 2,
+     "junk": 0,
+     "wrong_book": 0.2
+    },
+    "Why does a short rest take 8 hours?": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "Як лікувати гіпертонію за протоколом HEARTS?": {},
+    "Що вміє клас Blood Hunter в цих правилах?": {}
+   }
+  }
  }
 }

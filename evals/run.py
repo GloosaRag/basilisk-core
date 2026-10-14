@@ -6,9 +6,23 @@ junk count (top-k hits with page_type != Content).
 Entries with expected_behavior abstain / no-crash are SKIP/PASS here
 (answer-harness territory, not retrieval).
 
+Two scope regimes (same dataset, different question):
+  scoped (default): per-entry `sourcebooks` respected — book-specific
+    quality in isolation (how well RAG works at all).
+  all (--scope all): per-entry `sourcebooks` ignored, everything runs
+    with scope=None — universal quality (how well RAG orients in the
+    full multi-book context; surfaces cross-book interference such as
+    one book lexically starving the other).
+In all-mode each scoped entry also reports `wrong_book` share (hits
+from outside its expected books) — diagnostic only, never verdict.
+
 Run: uv run python evals/run.py [--mode hyb|vec|per-book] [--k 5]
-       uv run python evals/run.py --write-baseline   # record last-green
-Reruns compare against evals/baseline.json: SAME / BETTER / REGRESSION.
+       [--scope scoped|all] [--quiet]
+       uv run python evals/run.py --write-baseline [--scope ...]
+Reruns compare against evals/baseline.json SAME / BETTER / REGRESSION
+within the same (mode, scope) combo. Baselines for all combos live in
+one file under `combos` (legacy single-combo files read as scoped).
+--quiet prints only the final summary line (no per-query table).
 Exit code is always 0 (human reads the table; gate-ready later).
 """
 
@@ -51,6 +65,14 @@ def check_entry(entry, hits):
     if 'need_sources' in entry:
         have = {h['metadata'].get('sourcebook') for h in hits}
         metrics['sources_ok'] = set(entry['need_sources']) <= have
+    # Diagnostic for universal runs: share of hits from outside the entry's
+    # expected books. Never part of the verdict (verdict stays identical in
+    # scoped and all regimes); tells whether a FAIL under --scope all is
+    # interference (high wrong_book) or a genuine miss (low wrong_book).
+    if entry.get('sourcebooks') and hits:
+        want = set(entry['sourcebooks'])
+        metrics['wrong_book'] = sum(
+            1 for h in hits if h['metadata'].get('sourcebook') not in want) / len(hits)
     # List entries are judged by recall, not by full hit: finding every
     # name in top-k is unrealistic (9 races = 9 distant chunks), so
     # min_recall REPLACES hit instead of stacking on top of it. Stacking
@@ -72,7 +94,7 @@ def compare(old, new):
         if k not in old or old[k] is None and v is None:
             continue
         o = old[k]
-        if k in ('junk', 'first_rank'):
+        if k in ('junk', 'first_rank', 'wrong_book'):
             if v is None and o is not None:
                 worse = True
             elif v is not None and (o is None or v < o):
@@ -98,6 +120,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description='RAG retrieval eval.')
     parser.add_argument('--mode', default='hyb', choices=['hyb', 'vec', 'per-book'])
     parser.add_argument('--k', type=int, default=5)
+    parser.add_argument('--scope', default='scoped', choices=['scoped', 'all'],
+                        help='scoped: respect per-entry sourcebooks; '
+                             'all: ignore them, search everything')
+    parser.add_argument('--quiet', action='store_true',
+                        help='print only the final summary, no per-query table')
     parser.add_argument('--write-baseline', action='store_true')
     args = parser.parse_args()
 
@@ -106,43 +133,75 @@ def main() -> None:
     fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search}
     fn = fns[args.mode]
     dataset = json.loads(DATASET.read_text(encoding='utf-8'))
+    # Baselines are keyed by (mode, scope): combos live in one file.
+    # Legacy files without `combos` read as "<mode>/scoped".
+    combo = f'{args.mode}/{args.scope}'
     stored = json.loads(BASELINE.read_text(encoding='utf-8')) if (
-        BASELINE.exists() and not args.write_baseline) else {}
-    # Baseline is mode-specific (vec/hyb/per-book rank differently).
-    baseline, base_mode = stored.get('entries', {}), stored.get('mode')
-    if base_mode and base_mode != args.mode:
-        print(f'(baseline recorded under mode={base_mode}, '
-              f'comparing anyway)\n')
-        baseline = {}
+        BASELINE.exists()) else {}
+    combos = dict(stored.get('combos', {}))
+    if 'entries' in stored and 'combos' not in stored:
+        combos.setdefault(f"{stored.get('mode', 'hyb')}/scoped", {
+            'mode': stored.get('mode', 'hyb'), 'scope': 'scoped',
+            'entries': stored.get('entries', {})})
+    baseline = combos.get(combo, {}).get('entries', {})
+    if not args.write_baseline and not baseline and combos:
+        known = ', '.join(sorted(combos)) or 'none'
+        print(f'(no baseline for combo {combo} '
+              f'(known: {known}), comparing anyway)\n')
 
     results = {}
-    print(f"mode={args.mode} entries={len(dataset)}\n"
-          f"{'query [scope]':42s} | verdict  compare   recall junk")
+    counts = {'PASS': 0, 'FAIL': 0, 'SKIP': 0}
+    cmps = {'SAME': 0, 'BETTER': 0, 'REGRESSION': 0, 'new': 0}
+    if not args.quiet:
+        print(f"mode={args.mode} scope={args.scope} entries={len(dataset)}\n"
+              f"{'query [scope]':42s} | verdict  compare   recall junk wb")
     for e in dataset:
         k = e.get('k', args.k)
-        scope = e.get('sourcebooks')  # None = all books (NotebookLM-style)
+        # scoped = book-specific isolation; all = universal context.
+        # In all-mode the entry's own sourcebooks stay the expectation
+        # for the wrong_book diagnostic inside check_entry.
+        scope = None if args.scope == 'all' else e.get('sourcebooks')
         hits = fn(e['query'], k=k, system=e.get('system', 'dnd-5e'),
                   sourcebooks=scope)
         verdict, metrics = check_entry(e, hits)
         results[e['query']] = metrics
+        counts[verdict] += 1
         cmp = ''
         if e['query'] in baseline and verdict not in ('SKIP',):
             cmp = compare(baseline[e['query']], metrics)
+            cmps[cmp] += 1
+        elif verdict not in ('SKIP',):
+            cmps['new'] += 1
+        if args.quiet:
+            continue
         vtag = {'PASS': 'PASS', 'FAIL': 'FAIL', 'SKIP': 'SKIP'}[verdict]
         rec = metrics.get('recall', '-')
         if isinstance(rec, float):
             rec = f'{rec:.2f}'
+        wb = metrics.get('wrong_book', '-')
+        if isinstance(wb, float):
+            wb = f'{wb:.2f}'
+        eff = scope  # effective scope actually searched
         tag = e['query'][:32] + (' [' + ','.join(
-            s.replace('handbook2024ru', 'ru') for s in scope) + ']'
-            if scope else ' [all]')
+            s.replace('handbook2024ru', 'ru') for s in eff) + ']'
+            if eff else ' [all]')
         print(f"{tag:42s} | {vtag:6s} {cmp:8s} {rec:>5s} "
-              f"{metrics.get('junk', '-')}")
+              f"{metrics.get('junk', '-'):>4} {wb:>5}")
+    decided = counts['PASS'] + counts['FAIL']
+    rate = counts['PASS'] / decided if decided else 0.0
+    print(f"\nsummary [{args.mode}/{args.scope}]: "
+          f"PASS {counts['PASS']} FAIL {counts['FAIL']} SKIP {counts['SKIP']} "
+          f"| success {counts['PASS']}/{decided} = {rate:.1%} "
+          f"| SAME {cmps['SAME']} BETTER {cmps['BETTER']} "
+          f"REGRESSION {cmps['REGRESSION']} new {cmps['new']}")
     if args.write_baseline:
+        combos[combo] = {'mode': args.mode, 'scope': args.scope,
+                         'entries': results}
         BASELINE.write_text(json.dumps(
-            {'mode': args.mode, 'entries': results},
-            ensure_ascii=False, indent=1), encoding='utf-8')
+            {'combos': combos}, ensure_ascii=False, indent=1),
+            encoding='utf-8')
         print(f'\nbaseline written: {BASELINE} '
-              f'(mode={args.mode}, {len(results)} entries)')
+              f'(combo={combo}, {len(results)} entries)')
     elif not baseline:
         print('\n(no baseline to compare — first run, use --write-baseline)')
 
