@@ -51,8 +51,16 @@ def check_entry(entry, hits):
     if 'need_sources' in entry:
         have = {h['metadata'].get('sourcebook') for h in hits}
         metrics['sources_ok'] = set(entry['need_sources']) <= have
-    checks = [v for k, v in metrics.items()
-              if k in ('hit', 'min_recall_ok', 'sources_ok')]
+    # List entries are judged by recall, not by full hit: finding every
+    # name in top-k is unrealistic (9 races = 9 distant chunks), so
+    # min_recall REPLACES hit instead of stacking on top of it. Stacking
+    # made min_recall dead weight (hit=True implies it, hit=False fails
+    # regardless of it). need_sources stays additive: cross-book entries
+    # need both their needles and every book represented.
+    checks = [metrics['min_recall_ok'] if 'min_recall_ok' in metrics
+              else metrics['hit']]
+    if 'sources_ok' in metrics:
+        checks.append(metrics['sources_ok'])
     verdict = 'PASS' if all(checks) else 'FAIL'
     return verdict, metrics
 
