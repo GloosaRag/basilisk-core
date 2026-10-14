@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=1.26,<2",  # fasttext 0.9.3 uses np.array(copy=False): breaks on numpy 2
     "transformers>=4.40",
     "sentencepiece>=0.2",  # MarianMT tokenizers (translation backend)
+    "sacremoses>=0.0.43",  # Moses normalization for Marian tokenizers
     "typesafe-sdk>=0.7.4",
     "stopwordsiso>=0.7.1",
 ]
