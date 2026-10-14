@@ -3,13 +3,15 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout.decide import THRESHOLDS, route
+from ragout.decide import THRESHOLDS, _call, route
+from typesafe_sdk import TypeSafeNotFoundError, TypeSafeRateLimitError
 
 
 def answers(**overrides):
@@ -58,6 +60,27 @@ class RouteTest(unittest.TestCase):
         hit = answers(is_relevant=0.8, contains_answer_evidence=0.9)
         strict = dict(THRESHOLDS, evidence_min=0.99)
         self.assertEqual(route(hit, thresholds=strict), "exclude")
+
+
+class CallFallbackTest(unittest.TestCase):
+    def test_retired_version_falls_back_once(self):
+        client = MagicMock()
+        sentinel = object()
+        client.system_one.side_effect = [
+            TypeSafeNotFoundError(404, "model gone", {}), sentinel]
+        resp, used = _call(client, {"q": 1}, {"a": 2}, "jev-1.13.0")
+        self.assertIs(resp, sentinel)
+        self.assertEqual(used, "server-default")
+        first, second = client.system_one.call_args_list
+        self.assertEqual(first.kwargs["model"], "jev-1.13.0")
+        self.assertNotIn("model", second.kwargs)
+
+    def test_rate_limit_propagates_without_retry(self):
+        client = MagicMock()
+        client.system_one.side_effect = TypeSafeRateLimitError(429, "slow", {})
+        with self.assertRaises(TypeSafeRateLimitError):
+            _call(client, {"q": 1}, {"a": 2}, "jev-1.13.0")
+        self.assertEqual(client.system_one.call_count, 1)
 
 
 if __name__ == "__main__":

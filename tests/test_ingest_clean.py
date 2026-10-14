@@ -61,6 +61,10 @@ class GlueHeadingsTest(unittest.TestCase):
         text = "Long rule text here with terminal dot.\n\nAnother rule here."
         self.assertEqual(_glue_headings(text), text)
 
+    def test_empty_input_never_crashes(self):
+        self.assertEqual(_glue_headings(""), "")
+        self.assertEqual(_glue_headings("\n\n"), "")
+
 
 class ParsePdfClosesDocTest(unittest.TestCase):
     def _fake_doc(self):

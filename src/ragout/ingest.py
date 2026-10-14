@@ -13,8 +13,11 @@ Running headers are NOT stripped (see KNOWN_ISSUES.md #1).
 from __future__ import annotations
 
 from pathlib import Path
+import logging
 import pymupdf
 import re
+
+log = logging.getLogger(__name__)
 
 
 def clean_block(raw_block: str) -> str:
@@ -115,9 +118,10 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             counts: dict[str, int] = {}
             for v in matter.values():
                 counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
-            print(f"matter scan ({sourcebook}): {counts}")
+            log.info("matter scan (%s): %s", sourcebook, counts)
         except Exception as e:
-            print(f"matter scan skipped ({type(e).__name__}); all pages default Content")
+            log.warning("matter scan skipped (%s); all pages default Content",
+                        type(e).__name__)
             matter = {}
 
         chunks: list[dict] = []
@@ -159,7 +163,9 @@ def _glue_headings(page_text: str) -> str:
     paras = [p.strip() for p in page_text.split("\n\n") if p.strip()]
 
     def is_heading(p: str) -> bool:
-        return len(p) < 80 and not p.startswith("•") and p[-1] not in ".?!"
+        # bool(p) first: p[-1] below must never see an empty string,
+        # whatever upstream filtering does in the future.
+        return bool(p) and len(p) < 80 and not p.startswith("•") and p[-1] not in ".?!"
 
     glued = []
     i = 0
@@ -211,7 +217,7 @@ def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
     with out.open("w", encoding="utf-8") as f:
         for ch in chunks:
             f.write(json.dumps(ch, ensure_ascii=False) + "\n")
-    print(f"Saved {len(chunks)} chunks -> {out}")
+    log.info("Saved %d chunks -> %s", len(chunks), out)
 
 
 if __name__ == "__main__":

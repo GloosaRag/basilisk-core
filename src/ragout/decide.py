@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -75,17 +76,28 @@ def _client():
     return TypeSafeClient(api_key=api_key, timeout=120.0)
 
 
+_LOG_LOCK = threading.Lock()
+
+
 def _log(record: dict) -> None:
-    Path(DECISION_LOG).parent.mkdir(parents=True, exist_ok=True)
-    with Path(DECISION_LOG).open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    with _LOG_LOCK:
+        Path(DECISION_LOG).parent.mkdir(parents=True, exist_ok=True)
+        with Path(DECISION_LOG).open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def _call(client, state: dict, questions: dict, model: str):
-    """One system_one call with pinned-version fallback. Returns (resp, model_used)."""
+    """One system_one call with pinned-version fallback. Returns (resp, model_used).
+
+    Only unknown/retired model versions fall back (404/400): auth,
+    rate-limit, timeouts and server errors propagate to the caller's
+    fail-safe (intent skip, all-Content default, ungated hits in ask.py).
+    """
+    from typesafe_sdk import TypeSafeBadRequestError, TypeSafeNotFoundError
+
     try:
         return client.system_one(state=state, questions=questions, model=model), model
-    except Exception:
+    except (TypeSafeNotFoundError, TypeSafeBadRequestError):
         # Pinned version may retire (seen twice already with LLM models);
         # one fallback to the server default, then fail loudly.
         return client.system_one(state=state, questions=questions), "server-default"

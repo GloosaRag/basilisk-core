@@ -9,17 +9,36 @@ out_of_scope/chitchat labels are detected but do NOT change behavior yet
 """
 
 import argparse
+import logging
+import sys
 
 from ragout.llm import GeminiProvider, GroqProvider, answer
 from ragout.retrieve import hybrid_search, per_book_search, search
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
+log = logging.getLogger("ragout.ask")
+
+
+def parse_books_arg(value: str) -> list[str] | None:
+    """'all' -> None (no filter); otherwise stripped non-empty book names."""
+    if value.strip().lower() == "all":
+        return None
+    return [b.strip() for b in value.split(",") if b.strip()]
+
+
+def _positive_int(value: str) -> int:
+    iv = int(value)
+    if iv < 1:
+        raise argparse.ArgumentTypeError(f"must be >= 1, got {iv}")
+    return iv
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr,
+                        format="%(message)s")
     parser = argparse.ArgumentParser(description="Ask the ragout RAG.")
     parser.add_argument("query", help="Question (any language)")
-    parser.add_argument("--k", type=int, default=None,
+    parser.add_argument("--k", type=_positive_int, default=None,
                         help="top-k chunks (default: 15 for list queries, 5 otherwise)")
     parser.add_argument("--system", default="dnd-5e",
                         help='"dnd-5e" or "all" to search everywhere')
@@ -33,7 +52,7 @@ def main() -> None:
                         help="top-k from EACH book, round-robin (cross-book coverage)")
     parser.add_argument("--jev", action="store_true",
                         help="Jev passage gate before generation (needs TYPESAFE_API_KEY)")
-    parser.add_argument("--gate-k", type=int, default=None,
+    parser.add_argument("--gate-k", type=_positive_int, default=None,
                         help="chunks retrieved for the Jev gate to judge "
                              "(default: 20 for list queries, 10 otherwise; "
                              "kept few go to the answer)")
@@ -43,8 +62,6 @@ def main() -> None:
                         help="filter non-Content page types (opt-in: kills junk, "
                              "may cost list recall — measured mixed)")
     args = parser.parse_args()
-
-    import sys
 
     # Intent routing: list_all -> wide vec-only + list-ALL prompt.
     # Anything else (incl. low-confidence and out_of_scope/chitchat labels)
@@ -56,17 +73,15 @@ def main() -> None:
             from ragout.decide import INTENT_CONFIDENCE_MIN, detect_intent
 
             det = detect_intent(args.query)
-            print(f"[intent: {det['intent']} {det['confidence']:.2f}]",
-                  file=sys.stderr)
+            log.info("[intent: %s %.2f]", det['intent'], det['confidence'])
             if (det["intent"] == "list_all"
                     and det["confidence"] >= INTENT_CONFIDENCE_MIN):
                 intent, list_all = "list_all", True
         except Exception as e:
-            print(f"[intent routing skipped ({type(e).__name__})]",
-                  file=sys.stderr)
+            log.warning("[intent routing skipped (%s)]", type(e).__name__)
 
     system = None if args.system == "all" else args.system
-    books = None if args.books == "all" else args.books.split(",")
+    books = parse_books_arg(args.books)
     co = args.content_only
     # Explicit --k always wins; otherwise intent decides the width.
     k = args.k if args.k is not None else (15 if intent == "list_all" else 5)
@@ -94,10 +109,16 @@ def main() -> None:
     if args.jev:
         from ragout.decide import gate, kept
 
-        gated = gate(args.query, hits)
-        kept_n = len([r for r in gated if r["route"] == "include"])
-        print(f"[jev gate: {kept_n}/{len(gated)} kept]", file=sys.stderr)
-        hits = kept(gated)
+        try:
+            gated = gate(args.query, hits)
+            kept_n = len([r for r in gated if r["route"] == "include"])
+            log.info("[jev gate: %d/%d kept]", kept_n, len(gated))
+            hits = kept(gated)
+        except Exception as e:
+            # Fail-safe: transient Jev errors must not kill the answer —
+            # ungated hits are today's default path.
+            log.warning("[jev gate failed (%s); using ungated hits]",
+                        type(e).__name__)
     print(answer(args.query, hits, PROVIDERS[args.provider](),
                  list_all=list_all))
 

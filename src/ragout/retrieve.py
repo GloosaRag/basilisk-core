@@ -31,6 +31,9 @@ _STOP_SETS: dict[str, set] = {}
 # Words stopwordsiso eats but our evals need (EN list drops the long/short
 # rest and full/half plate contrasts). Measured, not guessed.
 _KEEP_WORDS = frozenset({"long", "full"})
+# One Chroma get() page: bounded fetches instead of a single unbounded call.
+# Exact ranking over pages stays deterministic; growth never OOMs one call.
+_SEARCH_PAGE_SIZE = 5_000
 
 
 def _content_words(query: str) -> str:
@@ -97,21 +100,39 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     # in wrong clusters on three measured occasions); at our scale exact
     # search costs milliseconds. Revisit ANN when the corpus grows 10-50x.
     # Chroma stays as store + metadata filter + persistence, not as ranker.
-    got = collection.get(where=where, limit=100_000,
-                         include=["embeddings", "metadatas", "documents"])
-    if not got["ids"]:
+    # Bounded pages instead of one giant get(): at 5k vectors a single
+    # fetch is fine, but the corpus grows — one unbounded call is an OOM
+    # cliff. Exact ranking over pages stays deterministic.
+    ids_all: list = []
+    emb_all: list = []
+    meta_all: list = []
+    doc_all: list = []
+    offset = 0
+    while True:
+        got = collection.get(where=where, limit=_SEARCH_PAGE_SIZE, offset=offset,
+                             include=["embeddings", "metadatas", "documents"])
+        if not got["ids"]:
+            break
+        ids_all.extend(got["ids"])
+        emb_all.extend(got["embeddings"])
+        meta_all.extend(got["metadatas"])
+        doc_all.extend(got["documents"])
+        offset += len(got["ids"])
+        if len(got["ids"]) < _SEARCH_PAGE_SIZE:
+            break
+    if not ids_all:
         return []
-    sims = (np.asarray(got["embeddings"], dtype=np.float32)
+    sims = (np.asarray(emb_all, dtype=np.float32)
             @ np.asarray(q_emb, dtype=np.float32).reshape(-1))
     order = np.argsort(-sims, kind="stable")[:k]
     # Score = cosine similarity (unit vectors), same 0..1 scale as before.
     hits = []
     for j in order:
         j = int(j)
-        meta = got["metadatas"][j]
+        meta = meta_all[j]
         hits.append({
-            "id": got["ids"][j],  # join key for hybrid fusion (main() ignores it)
-            "text": got["documents"][j],
+            "id": ids_all[j],  # join key for hybrid fusion (main() ignores it)
+            "text": doc_all[j],
             "metadata": meta,
             "score": float(sims[j]),
             "page": meta.get("page"),
@@ -143,6 +164,18 @@ def _index_books() -> list[str]:
     return [JSONL_PATH]
 
 
+def _manifest_mtime() -> int | None:
+    """mtime of the index manifest, or None if unreadable.
+
+    Part of the BM25 cache key: after a rebuild the JSONLs may hold
+    different chunks, and a stale side-index would fuse wrong docs.
+    """
+    try:
+        return Path(META_PATH).stat().st_mtime_ns
+    except OSError:
+        return None
+
+
 def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
                      content_only: bool = False):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
@@ -150,7 +183,7 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
 
     from .index import load_chunks
 
-    key = (system, tuple(sourcebooks or ()), content_only)
+    key = (system, tuple(sourcebooks or ()), content_only, _manifest_mtime())
     if key not in _BM25_CACHE:
         pool, pool_ids = [], []
         for book in _index_books():

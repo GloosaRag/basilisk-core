@@ -24,3 +24,6 @@ scratch/
 # Personal notes (local only, never committed)
 TODO.md
 ARCHITECTURE.md
+
+# OpenCode environment
+.opencode

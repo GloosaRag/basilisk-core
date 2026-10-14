@@ -9,10 +9,13 @@ idempotent rebuild (delete + recreate COLLECTION_NAME).
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger(__name__)
 
 EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
 CHROMA_DIR = "data/index/chroma"
@@ -117,8 +120,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     embeddings = np.vstack(all_embs)
     # Encoder returns unit-length vectors, so cosine distance == dot product.
     # Must match the collection metric (hnsw:space=cosine in Part 2).
-    print(f"Encoded {len(all_texts)} chunks from {len(jsonl_paths)} book(s) "
-          f"-> matrix {embeddings.shape}")
+    log.info("Encoded %d chunks from %d book(s) -> matrix %s",
+             len(all_texts), len(jsonl_paths), embeddings.shape)
 
     # PART 2: matrix + metadata -> Chroma on disk.
     client = chromadb.PersistentClient(path=CHROMA_DIR)
@@ -145,7 +148,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
         documents=all_texts,
         metadatas=all_metas,
     )
-    print(f"Indexed {collection.count()} chunks -> {CHROMA_DIR}")
+    log.info("Indexed %d chunks -> %s", collection.count(), CHROMA_DIR)
     # Manifest: the single source of truth for "what is in the index".
     # retrieve.py builds its BM25 side from these files, so both halves of
     # hybrid search can never disagree about the corpus again.
