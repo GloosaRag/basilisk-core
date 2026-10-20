@@ -55,3 +55,25 @@ demo scope (SRD 5.1 + RU handbook, native-digital PDFs, answers in the query lan
    never instructions; the Jev `contains_prompt_injection` gate drops hostile
    passages when `--jev` is on. The gate stays opt-in (cost/latency per
    query) — revisit if uploads come from untrusted sources.
+
+9. **Debug panel is hungry (web).**
+   `answer_payload()` doesn't return `query_lang`, `intent_confidence`, or
+   `gated` records (even though `QueryResult.gated` exists in the pipeline),
+   so the per-message debug panel shows `—` for language/confidence/gate.
+   Impact: cosmetic only — answers and sources are complete.
+   Planned: extend `answer_payload()` with the three fields (~5 lines backend).
+
+10. **Translation pre-warm invisible in server stdout (web).**
+    Lifespan pre-warm provably runs (6 model loads + `/health: ready`, all
+    pairs true), but `_timed_ensure`'s per-pair log lines go nowhere under
+    uvicorn's default logging config (only `uvicorn.*` loggers have handlers).
+    Impact: on a fresh machine the boot pause has no visible progress.
+    Planned: add a logging handler / `logging.basicConfig`, or surface
+    per-pair fetched-vs-cached + durations inside the `/health` prewarm payload
+    (which the UI banner already reads).
+
+11. **Task criterion names pytest, repo runs unittest.**
+    Subtask 08's acceptance criterion says `uv run pytest`, but pytest isn't
+    installed and the established runner is `unittest` (184 green).
+    Impact: wording only.
+    Planned: align criterion wording with the repo runner.

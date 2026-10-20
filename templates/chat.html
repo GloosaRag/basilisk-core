@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>РАГОУТ — чат за книгами</title>
+  <meta name="description" content="Запитання-відповіді за настільними RPG-книгами (D&D 5e). Стрімінг відповідей, BYOK-ключі, Jev-гейт.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: 'oklch(0.6489 0.2370 26.9728)',
+            ink: 'oklch(0.25 0.03 260)',
+            parchment: 'oklch(0.97 0.015 90)',
+            card: 'oklch(1 0 0)',
+            muted: 'oklch(0.93 0.01 260)',
+            accent: 'oklch(0.5635 0.2408 260.8178)',
+            success: 'oklch(0.7323 0.2492 142.4953)',
+          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+        }
+      }
+    };
+  </script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@alpinejs/persist@3.x.x/dist/cdn.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <style>
+    :root {
+      --primary: oklch(0.6489 0.2370 26.9728);
+      --accent: oklch(0.5635 0.2408 260.8178);
+      --muted: oklch(0.93 0.01 260);
+    }
+    body { font-family: 'Inter', system-ui, sans-serif !important; }
+    button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    /* Message entrance: userMsg 400ms ease-out [Y+20→0, X+10→0, S0.9→1] */
+    .message-user { animation: slideInRight 400ms ease-out; }
+    @keyframes slideInRight {
+      from { transform: translateX(10px) translateY(20px); opacity: 0; scale: 0.9; }
+      to { transform: translateX(0) translateY(0); opacity: 1; scale: 1; }
+    }
+    /* aiMsg 600ms bounce [Y+15→0, S0.95→1] +200ms (capped: no delay on stream start) */
+    .message-ai { animation: slideInLeft 400ms ease-out; }
+    @keyframes slideInLeft {
+      from { transform: translateY(15px); opacity: 0; scale: 0.95; }
+      to { transform: translateY(0); opacity: 1; scale: 1; }
+    }
+    .message { transition: transform 200ms ease-out, box-shadow 200ms ease-out; }
+    .message:hover { transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    /* typing: 1400ms ∞ [Y±8, α0.4→1] stagger+200ms */
+    .typing-indicator span {
+      display: inline-block; width: 8px; height: 8px; border-radius: 9999px;
+      background: currentColor; animation: typingDot 1400ms infinite;
+    }
+    .typing-indicator span:nth-child(2) { animation-delay: 200ms; }
+    .typing-indicator span:nth-child(3) { animation-delay: 400ms; }
+    @keyframes typingDot {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+      30% { transform: translateY(-8px); opacity: 1; }
+    }
+    /* skeleton: 2000ms ∞ [bg: muted↔accent] */
+    .skeleton {
+      animation: shimmer 2000ms infinite;
+      background: linear-gradient(90deg, var(--muted) 0%, oklch(0.85 0.05 260) 50%, var(--muted) 100%);
+      background-size: 200% 100%;
+    }
+    @keyframes shimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+    /* spinner: 1000ms ∞ linear [R360°] */
+    .spinner { animation: spin 1000ms linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    /* status: 2000ms ∞ [α1→0.6→1, S1→1.05→1] */
+    .status-pulse { animation: statusPulse 2000ms infinite; }
+    @keyframes statusPulse {
+      0%, 100% { opacity: 1; scale: 1; }
+      50% { opacity: 0.6; scale: 1.05; }
+    }
+    .answer-text { white-space: pre-line; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body class="bg-parchment text-ink min-h-screen" x-data="chatApp()" x-init="init()">
+
+  <header class="sticky top-0 z-20 bg-ink text-white shadow">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3">
+      <button class="md:hidden p-2 -ml-2 min-w-[44px] min-h-[44px]" aria-label="Відкрити налаштування"
+              @click="sidebarOpen = !sidebarOpen">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <div class="text-2xl" aria-hidden="true">🎲</div>
+      <div class="flex-1 min-w-0">
+        <h1 class="text-lg font-bold leading-tight truncate">РАГОУТ — чат за книгами</h1>
+        <p class="text-xs text-white/70 truncate">D&D 5e · стрімінг відповідей · ключі лишаються у вас</p>
+      </div>
+      <!-- Pre-warm / health badge (from GET /health) -->
+      <div class="hidden sm:flex items-center gap-2 text-xs bg-white/10 rounded-full px-3 py-1.5"
+           role="status" aria-live="polite" :title="prewarmDetail">
+        <span class="w-2 h-2 rounded-full"
+              :class="prewarmOk ? 'bg-green-400' : 'bg-amber-400 status-pulse'"></span>
+        <span x-text="prewarmLabel">Перевірка сервера…</span>
+      </div>
+    </div>
+    <!-- Mobile pre-warm line -->
+    <div class="sm:hidden px-4 pb-2 text-xs text-white/70" role="status" aria-live="polite">
+      <span x-text="prewarmLabel">Перевірка сервера…</span>
+    </div>
+  </header>
+
+  <div class="max-w-7xl mx-auto flex flex-col md:flex-row gap-0 md:gap-6 px-0 md:px-4 pb-6">
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside aria-label="Налаштування запиту"
+           class="w-full md:w-80 shrink-0 md:sticky md:top-[68px] md:self-start md:max-h-[calc(100vh-84px)] md:overflow-y-auto"
+           :class="sidebarOpen ? 'block' : 'hidden md:block'">
+      <div class="bg-card md:rounded-xl shadow p-4 md:mt-4 space-y-5">
+
+        <!-- Retrieval settings -->
+        <section aria-labelledby="h-retrieval">
+          <h2 id="h-retrieval" class="text-sm font-semibold uppercase tracking-wide text-ink/60 mb-3">Пошук</h2>
+          <div class="space-y-3">
+            <div>
+              <label for="system" class="block text-sm font-medium mb-1">Система</label>
+              <select id="system" x-model="settings.system"
+                      class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+                <option value="dnd-5e">dnd-5e</option>
+                <option value="all">всі системи</option>
+              </select>
+            </div>
+            <div>
+              <label for="books" class="block text-sm font-medium mb-1">Книги <span class="font-normal text-ink/50">(через кому або «all»)</span></label>
+              <input id="books" type="text" x-model="settings.books" placeholder="all"
+                     class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+            </div>
+            <div>
+              <label for="k" class="block text-sm font-medium mb-1">Глибина k: <span x-text="settings.k"></span></label>
+              <input id="k" type="range" min="1" max="15" step="1" x-model.number="settings.k"
+                     class="w-full accent-[#a33b00] min-h-[44px]" aria-valuemin="1" aria-valuemax="15"
+                     :aria-valuenow="settings.k">
+            </div>
+            <div>
+              <label for="provider" class="block text-sm font-medium mb-1">Провайдер LLM</label>
+              <select id="provider" x-model="settings.provider"
+                      class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+                <option value="gemini">gemini</option>
+                <option value="groq">groq</option>
+              </select>
+            </div>
+            <div>
+              <label for="primaryLang" class="block text-sm font-medium mb-1">Основна мова запитів</label>
+              <select id="primaryLang" x-model="settings.primary_lang"
+                      class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+                <option value="auto">авто (як зараз)</option>
+                <option value="uk">українська</option>
+                <option value="ru">російська</option>
+                <option value="en">англійська</option>
+              </select>
+              <p class="text-xs text-ink/50 mt-1">Керує парами перекладу (мова запиту ↔ мова книг).</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Toggles (mirror CLI flags) -->
+        <section aria-labelledby="h-flags">
+          <h2 id="h-flags" class="text-sm font-semibold uppercase tracking-wide text-ink/60 mb-3">Прапорці</h2>
+          <div class="space-y-2">
+            <label class="flex items-center justify-between gap-3 py-1 cursor-pointer min-h-[44px]">
+              <span class="text-sm">Jev-гейт чанків <span class="text-ink/50">(--jev)</span></span>
+              <input type="checkbox" x-model="settings.jev" class="w-5 h-5 accent-[#a33b00]">
+            </label>
+            <label class="flex items-center justify-between gap-3 py-1 cursor-pointer min-h-[44px]">
+              <span class="text-sm">Без інтент-роутингу <span class="text-ink/50">(--no-intent)</span></span>
+              <input type="checkbox" x-model="settings.no_intent" class="w-5 h-5 accent-[#a33b00]">
+            </label>
+            <label class="flex items-center justify-between gap-3 py-1 cursor-pointer min-h-[44px]">
+              <span class="text-sm">Тільки контент <span class="text-ink/50">(--content-only)</span></span>
+              <input type="checkbox" x-model="settings.content_only" class="w-5 h-5 accent-[#a33b00]">
+            </label>
+          </div>
+        </section>
+
+        <!-- Debug panel master toggle (6.5: lang, intent, gate per message) -->
+        <section aria-labelledby="h-debug">
+          <h2 id="h-debug" class="text-sm font-semibold uppercase tracking-wide text-ink/60 mb-3">Налагодження</h2>
+          <label class="flex items-center justify-between gap-3 py-1 cursor-pointer min-h-[44px]">
+            <span class="text-sm">Панель налагодження <span class="text-ink/50">(мова, інтент, гейт)</span></span>
+            <input type="checkbox" x-model="settings.show_debug" class="w-5 h-5 accent-[#a33b00]">
+          </label>
+          <p class="text-xs text-ink/50 mt-1">Деталі пайплайна під кожною відповіддю, згорнуті за замовчуванням. Ключі тут ніколи не відображаються.</p>
+        </section>
+
+        <!-- BYOK keys: localStorage only, sent as headers, never logged -->
+        <section aria-labelledby="h-keys">
+          <h2 id="h-keys" class="text-sm font-semibold uppercase tracking-wide text-ink/60 mb-3">Мої ключі (BYOK)</h2>
+          <div class="space-y-3">
+            <div>
+              <label for="key-gemini" class="block text-sm font-medium mb-1">Gemini</label>
+              <input id="key-gemini" type="password" autocomplete="off" x-model="keys.gemini"
+                     placeholder="порожньо = серверний .env"
+                     class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+            </div>
+            <div>
+              <label for="key-groq" class="block text-sm font-medium mb-1">Groq</label>
+              <input id="key-groq" type="password" autocomplete="off" x-model="keys.groq"
+                     placeholder="порожньо = серверний .env"
+                     class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+            </div>
+            <div>
+              <label for="key-typesafe" class="block text-sm font-medium mb-1">TypeSafe (Jev)</label>
+              <input id="key-typesafe" type="password" autocomplete="off" x-model="keys.typesafe"
+                     placeholder="потрібен лише для --jev"
+                     class="w-full px-3 py-2 border rounded-lg bg-white min-h-[44px]">
+            </div>
+            <p class="text-xs text-ink/50">Ключі зберігаються лише у localStorage вашого браузера і надсилаються заголовками. У логи та журнал чату вони ніколи не потрапляють.</p>
+            <button @click="clearKeys()" class="text-xs text-accent underline underline-offset-2 min-h-[44px]">
+              Очистити ключі з браузера
+            </button>
+          </div>
+        </section>
+
+        <!-- Pre-warm details -->
+        <section aria-labelledby="h-models">
+          <h2 id="h-models" class="text-sm font-semibold uppercase tracking-wide text-ink/60 mb-3">Моделі перекладу</h2>
+          <p class="text-sm" x-text="prewarmLabel">…</p>
+          <template x-if="prewarmPairs.length">
+            <ul class="mt-2 space-y-1 text-xs text-ink/70">
+              <template x-for="p in prewarmPairs" :key="p.name">
+                <li class="flex justify-between gap-2"><span x-text="p.name"></span><span x-text="p.ok ? 'готово' : 'немає'"></span></li>
+              </template>
+            </ul>
+          </template>
+        </section>
+
+        <button @click="clearChat()"
+                class="w-full border-2 border-ink/20 rounded-lg px-4 py-2 text-sm font-medium hover:bg-muted transition-colors min-h-[44px]">
+          Очистити чат
+        </button>
+      </div>
+    </aside>
+
+    <!-- ============ MAIN CHAT ============ -->
+    <main class="flex-1 min-w-0 flex flex-col md:py-4" aria-label="Чат">
+      <div id="messages" class="flex-1 space-y-4 px-4 md:px-0 py-4 min-h-[40vh]" aria-live="polite">
+
+        <!-- Empty state -->
+        <template x-if="!messages.length">
+          <div class="bg-card rounded-xl shadow p-6 text-center">
+            <div class="text-4xl mb-2" aria-hidden="true">🐉</div>
+            <h2 class="text-xl font-semibold mb-1">Запитайте про правила</h2>
+            <p class="text-sm text-ink/60">Наприклад: «Що дає довгий відпочинок?» або «Які підкласи є у жерця?»</p>
+          </div>
+        </template>
+
+        <!-- Messages -->
+        <template x-for="(m, i) in messages" :key="m.id">
+          <div>
+            <!-- User bubble -->
+            <div class="message message-user flex justify-end mb-2">
+              <div class="max-w-[85%] md:max-w-[75%] bg-ink text-white rounded-2xl rounded-br-md px-4 py-2.5">
+                <p class="answer-text text-[16px]" x-text="m.query"></p>
+              </div>
+            </div>
+            <!-- AI bubble -->
+            <div class="message message-ai flex justify-start">
+              <div class="max-w-[92%] md:max-w-[85%] bg-card rounded-2xl rounded-bl-md shadow px-4 py-3 w-full">
+                <!-- Streaming / pending state: spinner + typing dots + skeletons -->
+                <template x-if="m.pending">
+                  <div aria-label="Відповідь генерується">
+                    <div class="flex items-center gap-2 text-sm text-ink/60 mb-3">
+                      <svg class="spinner w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>
+                      <span>Шукаю в книгах…</span>
+                      <span class="typing-indicator inline-flex gap-1 ml-1" aria-hidden="true"><span></span><span></span><span></span></span>
+                    </div>
+                    <div class="space-y-2" aria-hidden="true">
+                      <div class="skeleton h-4 rounded w-full"></div>
+                      <div class="skeleton h-4 rounded w-11/12"></div>
+                      <div class="skeleton h-4 rounded w-4/6"></div>
+                    </div>
+                    <p class="answer-text text-[16px] mt-3" x-text="m.answer"></p>
+                  </div>
+                </template>
+                <!-- Error state -->
+                <template x-if="m.error">
+                  <div class="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2" role="alert">
+                    <span class="font-medium">Помилка:</span> <span x-text="m.error"></span>
+                  </div>
+                </template>
+                <!-- Final answer -->
+                <template x-if="!m.pending && !m.error">
+                  <div>
+                    <p class="answer-text text-[16px]" x-text="m.answer"></p>
+                    <!-- Sources -->
+                    <template x-if="m.sources && m.sources.length">
+                      <div class="mt-3 pt-2 border-t border-ink/10">
+                        <p class="text-xs font-semibold text-ink/60 mb-1">Джерела:</p>
+                        <ul class="flex flex-wrap gap-1.5">
+                          <template x-for="(s, si) in m.sources" :key="si">
+                            <li class="text-xs bg-muted rounded-full px-2.5 py-1"
+                                x-text="s.sourcebook + ', с. ' + s.page"></li>
+                          </template>
+                        </ul>
+                      </div>
+                    </template>
+                    <!-- Debug line (6.5 fields available per message) -->
+                    <p class="mt-2 text-xs text-ink/45" x-text="debugLine(m)"></p>
+                    <!-- Debug panel 6.5: harness metrics per message, collapsed by default.
+                         Reads the done-event payload (/chat shape); fields the backend
+                         doesn't return yet render as '—' (see footnote). Never keys. -->
+                    <template x-if="settings.show_debug">
+                      <div class="mt-2">
+                        <button @click="m.showDebug = !m.showDebug"
+                                class="text-xs font-medium text-accent underline underline-offset-2 min-h-[44px] px-1"
+                                :aria-expanded="m.showDebug ? 'true' : 'false'"
+                                :aria-controls="'debug-' + m.id">
+                          <span x-text="m.showDebug ? 'Сховати налагодження' : 'Налагодження'"></span>
+                        </button>
+                        <template x-if="m.showDebug">
+                          <div>
+                            <dl :id="'debug-' + m.id" class="mt-1 text-xs bg-parchment border border-ink/10 rounded-lg px-3 py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+                              <dt class="font-semibold text-ink/60">Мова запиту</dt>
+                              <dd x-text="m.query_lang || '—'"></dd>
+                              <dt class="font-semibold text-ink/60">Інтент</dt>
+                              <dd x-text="intentLine(m)"></dd>
+                              <dt class="font-semibold text-ink/60">Jev-гейт</dt>
+                              <dd x-text="gateLine(m)"></dd>
+                              <dt class="font-semibold text-ink/60">Чанки</dt>
+                              <dd x-text="chunkLine(m)"></dd>
+                              <dt class="font-semibold text-ink/60">Ширина / k</dt>
+                              <dd x-text="(m.width !== undefined ? m.width : '—') + ' / ' + (m.k !== undefined ? m.k : '—')"></dd>
+                              <dt class="font-semibold text-ink/60">Затримка</dt>
+                              <dd x-text="m.latency_ms !== undefined ? m.latency_ms + ' мс' : '—'"></dd>
+                              <dt class="font-semibold text-ink/60">Провайдер</dt>
+                              <dd x-text="m.provider || '—'"></dd>
+                            </dl>
+                            <p class="mt-1 text-[11px] text-ink/45">«—» — бекенд поки не повертає це поле (follow-up: query_lang, intent_confidence, gate). Ключі тут ніколи не показуються.</p>
+                          </div>
+                        </template>
+                      </div>
+                    </template>
+                    <!-- Show chunks expander (POST /search) -->
+                    <div class="mt-2">
+                      <button @click="toggleChunks(m)" :disabled="m.chunksLoading"
+                              class="text-xs font-medium text-accent underline underline-offset-2 min-h-[44px] px-1 disabled:opacity-50"
+                              :aria-expanded="m.showChunks ? 'true' : 'false'">
+                        <span x-text="m.showChunks ? 'Сховати знайдені чанки' : (m.chunks ? 'Показати знайдені чанки (' + m.chunks.length + ')' : 'Показати знайдені чанки')"></span>
+                        <span x-show="m.chunksLoading">…</span>
+                      </button>
+                      <template x-if="m.showChunks">
+                        <div class="mt-2 space-y-2 max-h-72 overflow-y-auto pr-1">
+                          <template x-for="(c, ci) in m.chunks" :key="ci">
+                            <details class="text-xs bg-parchment border border-ink/10 rounded-lg px-3 py-2">
+                              <summary class="cursor-pointer font-medium min-h-[32px]"
+                                       x-text="(c.metadata ? (c.metadata.sourcebook + ' с.' + c.metadata.page) : 'чанк') + ' — ' + (c.score !== undefined ? Math.round(c.score * 100) / 100 : '')"></summary>
+                              <p class="mt-1 whitespace-pre-line text-ink/80" x-text="c.text || ''"></p>
+                            </details>
+                          </template>
+                          <template x-if="m.chunksError">
+                            <p class="text-xs text-red-700" x-text="m.chunksError"></p>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </div>
+        </template>
+      </div>
+
+      <!-- Composer -->
+      <form @submit.prevent="send()" class="sticky bottom-0 bg-parchment/95 backdrop-blur px-4 md:px-0 pt-2 pb-4">
+        <div class="flex gap-2">
+          <label for="composer" class="sr-only">Ваше запитання</label>
+          <textarea id="composer" rows="1" x-model="input" :disabled="busy"
+                    placeholder="Що дає довгий відпочинок?"
+                    @keydown.enter.exact.prevent="send()"
+                    class="flex-1 resize-none px-4 py-3 border rounded-xl bg-card shadow text-[16px] min-h-[48px] max-h-40 disabled:opacity-60"></textarea>
+          <button type="submit" :disabled="busy || !input.trim()"
+                  class="shrink-0 bg-primary text-white font-semibold rounded-xl px-5 min-w-[56px] min-h-[48px] hover:opacity-90 transition-opacity disabled:opacity-40 flex items-center justify-center"
+                  aria-label="Надіслати запитання">
+            <svg x-show="!busy" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+            <svg x-show="busy" class="spinner w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.56"/></svg>
+          </button>
+        </div>
+        <p class="text-xs text-ink/45 mt-1.5 px-1">
+          Enter — надіслати · нове запитання зупиняє попередній стрім
+        </p>
+      </form>
+    </main>
+  </div>
+
+<script>
+/* Parse one SSE buffer chunk into complete events.
+ * Pure helper (no DOM): split on blank line, read `event:` / `data:` lines.
+ * Returns {events, rest} where rest is the incomplete tail to prepend next time. */
+function splitSse(buffer) {
+  const events = [];
+  const parts = buffer.split('\n\n');
+  const rest = parts.pop();
+  for (const part of parts) {
+    let name = 'message', data = '';
+    for (const line of part.split('\n')) {
+      if (line.startsWith('event:')) name = line.slice(6).trim();
+      else if (line.startsWith('data:')) data += line.slice(5).trim();
+    }
+    if (data) events.push({ event: name, data });
+  }
+  return { events, rest };
+}
+
+function chatApp() {
+  return {
+    sidebarOpen: false,
+    settings: {
+      system: Alpine.$persist('dnd-5e').as('ragout.system'),
+      books: Alpine.$persist('all').as('ragout.books'),
+      k: Alpine.$persist(5).as('ragout.k'),
+      provider: Alpine.$persist('gemini').as('ragout.provider'),
+      jev: Alpine.$persist(false).as('ragout.jev'),
+      no_intent: Alpine.$persist(false).as('ragout.no_intent'),
+      content_only: Alpine.$persist(false).as('ragout.content_only'),
+      primary_lang: Alpine.$persist('auto').as('ragout.primary_lang'),
+      show_debug: Alpine.$persist(true).as('ragout.show_debug'),
+    },
+    // BYOK keys: localStorage only, sent as X-*-api-key headers, never logged.
+    keys: {
+      gemini: Alpine.$persist('').as('ragout.key.gemini'),
+      groq: Alpine.$persist('').as('ragout.key.groq'),
+      typesafe: Alpine.$persist('').as('ragout.key.typesafe'),
+    },
+    messages: [],
+    input: '',
+    busy: false,
+    nextId: 1,
+    aborter: null,
+    prewarmLabel: 'Перевірка сервера…',
+    prewarmDetail: '',
+    prewarmOk: false,
+    prewarmPairs: [],
+
+    init() { this.checkHealth(); },
+
+    async checkHealth() {
+      try {
+        const r = await fetch('/health');
+        const body = await r.json();
+        const pre = (body.data && body.data.prewarm) || {};
+        const status = pre.status || 'unknown';
+        const pairs = pre.pairs || {};
+        this.prewarmPairs = Object.entries(pairs).map(([name, ok]) => ({ name, ok: !!ok }));
+        const ready = Object.values(pairs).filter(Boolean).length;
+        const total = Object.keys(pairs).length;
+        if (status === 'ready') {
+          this.prewarmOk = true;
+          this.prewarmLabel = 'Сервер готовий · переклади: ' + ready + '/' + total;
+        } else if (status === 'partial') {
+          this.prewarmOk = false;
+          this.prewarmLabel = 'Сервер готовий · переклади частково: ' + ready + '/' + total;
+        } else {
+          this.prewarmOk = false;
+          this.prewarmLabel = 'Сервер готовий · переклади: ' + status;
+        }
+        this.prewarmDetail = JSON.stringify(pre);
+      } catch (e) {
+        this.prewarmOk = false;
+        this.prewarmLabel = 'Сервер недоступний';
+        this.prewarmDetail = String(e);
+      }
+    },
+
+    /* Request body per ARCHITECTURE.md §5 (all optional, sensible defaults).
+     * primary_lang is a frontend setting (forward-compat: backend ignores
+     * unknown fields); books/system/k/provider/jev/no_intent/content_only
+     * map exactly onto the CLI flags. */
+    requestBody(query) {
+      return {
+        query,
+        system: this.settings.system,
+        k: Number(this.settings.k) || 5,
+        provider: this.settings.provider,
+        books: this.settings.books || 'all',
+        jev: !!this.settings.jev,
+        no_intent: !!this.settings.no_intent,
+        content_only: !!this.settings.content_only,
+        primary_lang: this.settings.primary_lang,
+        api_keys: {},
+      };
+    },
+
+    /* BYOK headers: only non-empty keys are sent (presence only, values are
+     * never logged anywhere — server logs key names at most). */
+    keyHeaders() {
+      const h = {};
+      if (this.keys.gemini) h['X-Gemini-Api-Key'] = this.keys.gemini;
+      if (this.keys.groq) h['X-Groq-Api-Key'] = this.keys.groq;
+      if (this.keys.typesafe) h['X-Typesafe-Api-Key'] = this.keys.typesafe;
+      return h;
+    },
+
+    clearKeys() {
+      this.keys.gemini = ''; this.keys.groq = ''; this.keys.typesafe = '';
+    },
+
+    clearChat() {
+      if (this.aborter) this.aborter.abort();
+      this.aborter = null;
+      this.messages = [];
+      this.busy = false;
+    },
+
+    debugLine(m) {
+      const bits = [];
+      if (m.intent) bits.push('інтент: ' + m.intent);
+      if (m.k !== undefined) bits.push('k=' + m.k + ' (ширина ' + m.width + ')');
+      if (m.provider) bits.push(m.provider);
+      if (m.latency_ms !== undefined) bits.push(m.latency_ms + ' мс');
+      return bits.join(' · ');
+    },
+
+    /* 6.5 helpers: render what the done payload carries, '—' otherwise.
+     * No backend change: query_lang / intent_confidence / gate are absent
+     * from answer_payload() today (follow-up), so each degrades gracefully.
+     * Key values are never read here — only presence ever leaves the browser
+     * as headers (see keyHeaders). */
+    intentLine(m) {
+      if (!m.intent) return '—';
+      const c = m.intent_confidence;
+      return m.intent + ((c !== undefined && c !== null && c !== '') ? ' (' + c + ')' : '');
+    },
+
+    gateLine(m) {
+      const g = m.gate;
+      if (g === null || g === undefined) return 'вимкнено / немає даних';
+      const recs = Array.isArray(g) ? g : (Array.isArray(g.records) ? g.records : null);
+      if (recs) {
+        const byRoute = {};
+        for (const r of recs) {
+          const k = (r && r.route) || '?';
+          byRoute[k] = (byRoute[k] || 0) + 1;
+        }
+        const routes = Object.entries(byRoute).map(([k, v]) => k + ': ' + v).join(', ');
+        return ((byRoute.include || 0) + '/' + recs.length + ' kept'
+                + (routes ? ' (' + routes + ')' : ''));
+      }
+      if (typeof g === 'object') {
+        const kept = (g.kept !== undefined ? g.kept : '?');
+        const total = (g.total !== undefined ? g.total : '?');
+        return kept + '/' + total + ' kept';
+      }
+      return String(g);
+    },
+
+    chunkLine(m) {
+      if (m.chunks) return String(m.chunks.length) + ' retrieved';
+      if (m.chunk_count !== undefined) return String(m.chunk_count) + ' retrieved';
+      return '—';
+    },
+
+    scrollDown() {
+      requestAnimationFrame(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }));
+    },
+
+    /* Streaming send: POST + JSON over fetch, SSE events parsed manually
+     * (EventSource is GET-only, so raw fetch is the POST+JSON equivalent —
+     * token append, close on done/error, abort on new question). */
+    async send() {
+      const query = (this.input || '').trim();
+      if (!query || this.busy) return;
+      if (this.aborter) this.aborter.abort();  // new question cancels the old stream
+      this.aborter = new AbortController();
+      const signal = this.aborter.signal;
+      this.input = '';
+      this.busy = true;
+
+      let msg = {
+        id: this.nextId++, query, answer: '', pending: true, error: '',
+        sources: [], chunks: null, showChunks: false, chunksLoading: false,
+        chunksError: '', intent: '', k: undefined, width: undefined,
+        provider: '', latency_ms: undefined,
+        // 6.5 debug fields (from the done payload when present; '—' otherwise)
+        showDebug: false, query_lang: '', intent_confidence: undefined,
+        gate: null, chunk_count: undefined, list_all: false,
+      };
+      this.messages.push(msg);
+      // Rebind through Alpine's reactive proxy: mutating the raw object
+      // bypasses reactivity (push renders, later sets stay invisible).
+      msg = this.messages[this.messages.length - 1];
+      this.scrollDown();
+
+      let resp;
+      try {
+        resp = await fetch('/chat/stream', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json', 'Accept': 'text/event-stream' }, this.keyHeaders()),
+          body: JSON.stringify(this.requestBody(query)),
+          signal,
+        });
+      } catch (e) {
+        msg.pending = false;
+        msg.error = (e && e.name === 'AbortError') ? 'Стрім зупинено.' : 'Немає з’єднання із сервером.';
+        this.busy = false;
+        return;
+      }
+      if (!resp.ok || !resp.body) {
+        msg.pending = false;
+        msg.error = 'Сервер повернув ' + resp.status + '.';
+        this.busy = false;
+        return;
+      }
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let finished = false;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const { events, rest } = splitSse(buf);
+          buf = rest;
+          for (const ev of events) {
+            let payload = null;
+            try { payload = JSON.parse(ev.data); } catch (e) { continue; }
+            if (ev.event === 'token') {
+              msg.answer += (msg.answer ? ' ' : '') + (payload.text || '');
+              this.scrollDown();
+            } else if (ev.event === 'done') {
+              // done carries the same shape as POST /chat: answer+sources+chunks
+              // + debug fields when the backend provides them (forward-compat:
+              // missing fields stay at their '—' defaults, no backend change).
+              msg.answer = payload.answer || msg.answer;
+              msg.sources = payload.sources || [];
+              msg.chunks = payload.chunks || null;
+              msg.intent = payload.intent || '';
+              msg.k = payload.k; msg.width = payload.width;
+              msg.provider = payload.provider || '';
+              msg.latency_ms = payload.latency_ms;
+              msg.query_lang = payload.query_lang || payload.lang || '';
+              msg.intent_confidence = (payload.intent_confidence !== undefined
+                ? payload.intent_confidence : payload.confidence);
+              msg.gate = (payload.gate !== undefined ? payload.gate
+                : (payload.gated !== undefined ? payload.gated : null));
+              if (payload.chunk_count !== undefined) msg.chunk_count = payload.chunk_count;
+              msg.list_all = !!payload.list_all;
+              msg.pending = false;
+              finished = true;
+            } else if (ev.event === 'error') {
+              msg.pending = false;
+              msg.error = (payload && payload.message) || 'Невідома помилка стріму.';
+              finished = true;
+            }
+          }
+          if (finished) break;
+        }
+      } catch (e) {
+        if (e && e.name !== 'AbortError') {
+          msg.pending = false;
+          msg.error = 'Стрім обірвано: ' + e.message;
+        }
+      } finally {
+        try { reader.cancel(); } catch (e) { /* noop */ }
+      }
+      if (msg.pending && !signal.aborted) {
+        msg.pending = false;
+        msg.error = msg.answer ? '' : 'Порожня відповідь сервера.';
+        if (msg.answer) msg.pending = false;
+      }
+      this.busy = false;
+      this.scrollDown();
+    },
+
+    /* "Show chunks" expander: POST /search with the same settings, swap in. */
+    async toggleChunks(msg) {
+      msg.showChunks = !msg.showChunks;
+      if (!msg.showChunks || msg.chunks || msg.chunksLoading) return;
+      msg.chunksLoading = true;
+      msg.chunksError = '';
+      try {
+        const resp = await fetch('/search', {
+          method: 'POST',
+          headers: Object.assign({ 'Content-Type': 'application/json' }, this.keyHeaders()),
+          body: JSON.stringify(this.requestBody(msg.query)),
+        });
+        const body = await resp.json();
+        if (!resp.ok) throw new Error((body.error && body.error.message) || ('HTTP ' + resp.status));
+        const d = (body.data) || {};
+        msg.chunks = d.chunks || [];
+        // /search reuses the same harness metrics — fill debug gaps it covers.
+        if (!msg.intent && d.intent) msg.intent = d.intent;
+        if (msg.k === undefined && d.k !== undefined) msg.k = d.k;
+        if (msg.width === undefined && d.width !== undefined) msg.width = d.width;
+      } catch (e) {
+        msg.chunksError = 'Не вдалося завантажити чанки: ' + e.message;
+      } finally {
+        msg.chunksLoading = false;
+      }
+    },
+  };
+}
+</script>
+</body>
+</html>
