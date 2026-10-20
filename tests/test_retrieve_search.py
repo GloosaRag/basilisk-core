@@ -78,5 +78,91 @@ class ManifestMtimeTest(unittest.TestCase):
             self.assertEqual(BM25.call_count, 2)
 
 
+class HybridRRFTest(unittest.TestCase):
+    def test_fused_order_and_scores(self):
+        vec_hits = [
+            {"id": "x", "text": "vec x", "metadata": {}, "score": 0.9,
+             "page": 0},
+            {"id": "y", "text": "vec y", "metadata": {}, "score": 0.8,
+             "page": 1},
+        ]
+        # Production invariant: vec ids come from the same index as the
+        # BM25 pool, so every vec id exists in pool_ids. A vec-only id
+        # outside the pool would KeyError in the join below.
+        pool = [
+            {"text": "bm25 x", "system": "dnd-5e", "sourcebook": "s",
+             "page": 0},
+            {"text": "bm25 y", "system": "dnd-5e", "sourcebook": "s",
+             "page": 1},
+            {"text": "bm25 z", "system": "dnd-5e", "sourcebook": "s",
+             "page": 2},
+        ]
+        pool_ids = ["x", "y", "z"]
+        bm25 = MagicMock()
+        # y rank 0, z rank 1, x rank 2 on the BM25 side.
+        bm25.get_scores.return_value = [0.5, 3.0, 1.0]
+        with patch.object(retrieve, "search", return_value=vec_hits), \
+             patch.object(retrieve, "_bm25_for_system",
+                          return_value=(bm25, pool, pool_ids)), \
+             patch.object(retrieve, "_content_words", return_value="query"):
+            hits = retrieve.hybrid_search("query", k=3, depth=3)
+        # RRF(60): vec x=1/61, y=1/62; bm25 y+=1/61, z=1/62, x+=1/63.
+        # y (both sides) > x (both sides) > z (bm25-only).
+        self.assertEqual([h["id"] for h in hits], ["y", "x", "z"])
+        self.assertAlmostEqual(hits[0]["score"], 1.0 / 62 + 1.0 / 61)
+        self.assertAlmostEqual(hits[1]["score"], 1.0 / 61 + 1.0 / 63)
+        self.assertAlmostEqual(hits[2]["score"], 1.0 / 62)
+        self.assertEqual(hits[2]["text"], "bm25 z")
+
+    def test_bm25_none_degrades_to_vector(self):
+        vec_hits = [
+            {"id": f"v{i}", "text": f"t{i}", "metadata": {}, "score": 0.9,
+             "page": i} for i in range(3)
+        ]
+        with patch.object(retrieve, "search", return_value=vec_hits), \
+             patch.object(retrieve, "_bm25_for_system",
+                          return_value=(None, [], [])):
+            hits = retrieve.hybrid_search("query", k=2, depth=3)
+        self.assertEqual(hits, vec_hits[:2])
+
+
+class PerBookSearchTest(unittest.TestCase):
+    def test_round_robin_interleaves_and_caps(self):
+        def fake_hybrid(query, k=5, system="dnd-5e", sourcebooks=None,
+                        content_only=False):
+            book = sourcebooks[0]
+            return [{"id": f"{book}-{i}", "text": f"t {book} {i}",
+                     "metadata": {"sourcebook": book, "page": i},
+                     "score": 0.9 - 0.1 * i, "page": i}
+                    for i in range(k)]
+
+        with patch.object(retrieve, "_sourcebooks",
+                          return_value=["b1", "b2"]), \
+             patch.object(retrieve, "hybrid_search",
+                          side_effect=fake_hybrid):
+            hits = retrieve.per_book_search("q", k=3)
+        self.assertEqual([h["id"] for h in hits],
+                         ["b1-0", "b2-0", "b1-1"])
+
+    def test_unknown_books_returns_empty_without_search(self):
+        with patch.object(retrieve, "_sourcebooks",
+                          return_value=["b1", "b2"]), \
+             patch.object(retrieve, "hybrid_search") as hyb:
+            hits = retrieve.per_book_search("q", k=3,
+                                            sourcebooks=["nope"])
+        self.assertEqual(hits, [])
+        hyb.assert_not_called()
+
+
+class BoundaryValidationTest(unittest.TestCase):
+    def test_search_k_zero_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            retrieve.search("q", k=0)
+
+    def test_hybrid_depth_zero_raises_value_error(self):
+        with self.assertRaises(ValueError):
+            retrieve.hybrid_search("q", k=5, depth=0)
+
+
 if __name__ == "__main__":
     unittest.main()

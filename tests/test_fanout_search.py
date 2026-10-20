@@ -417,5 +417,31 @@ class JevWidthTest(unittest.TestCase):
         self.assertEqual(len(hits), 0)
 
 
+class ZeroShareWarningTest(unittest.TestCase):
+    def test_warns_when_k_fewer_than_langs(self):
+        # Arrange: three langs but width 1 -> two groups get zero share.
+        lang_map = {"b1": "en", "b2": "ru", "b3": "de"}
+        books = list(lang_map)
+        pool = {frozenset([b]): [make_hit(f"{lang}0", book=b)]
+                for b, lang in lang_map.items()}
+        fn, calls = make_recorder(pool)
+        mapping = {("uk", "en"): "EN QUERY", ("uk", "ru"): RU_QUERY,
+                   ("uk", "de"): "DE QUERY"}
+        tr = StubTranslator(mapping=dict(mapping))
+        # Act.
+        with patch.object(retrieve, "_sourcebooks", return_value=books):
+            with self.assertLogs("ragout.retrieve",
+                                 level="WARNING") as logs:
+                hits = retrieve.fanout_search(
+                    UA_QUERY, k=1, sourcebooks=None,
+                    search_fn=fn, translator=tr, lang_map=dict(lang_map),
+                    detect_fn=lambda q: "uk")
+        # Assert (negative case): warning names the starved langs,
+        # only the funded group is searched, width kept.
+        self.assertTrue(any("no search for" in m for m in logs.output))
+        self.assertEqual(len(calls), 1)
+        self.assertLessEqual(len(hits), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

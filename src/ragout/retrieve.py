@@ -16,6 +16,7 @@ fireball #3, plate #2). If it regresses — tune chunk_size/k, not the LLM.
 from __future__ import annotations
 
 import argparse
+import logging
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -25,12 +26,18 @@ import numpy as np
 from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH, UNKNOWN_LANG
 from .translate import Translator, create_translator
 
+log = logging.getLogger(__name__)
+
 # Fallback corpus if the index has no manifest (built before manifests).
 JSONL_PATH = "data/processed/srd51.jsonl"
 # (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
 # per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
 _BM25_CACHE: dict = {}
+# (system, manifest mtime) -> distinct sourcebooks. Same invalidation signal
+# as _BM25_CACHE: a rebuild changes META_PATH's mtime, so stale lists
+# refresh automatically instead of persisting for the process lifetime.
+_SOURCEBOOKS_CACHE: dict = {}
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
 _STOP_SETS: dict[str, set] = {}
 # Words stopwordsiso eats but our evals need (EN list drops the long/short
@@ -39,6 +46,18 @@ _KEEP_WORDS = frozenset({"long", "full"})
 # One Chroma get() page: bounded fetches instead of a single unbounded call.
 # Exact ranking over pages stays deterministic; growth never OOMs one call.
 _SEARCH_PAGE_SIZE = 5_000
+
+
+def _validate_k(k: int) -> None:
+    """Boundary guard: retrieval needs at least one slot. Pure."""
+    if k < 1:
+        raise ValueError(f"k must be >= 1, got {k}")
+
+
+def _validate_depth(depth: int) -> None:
+    """Boundary guard: fusion depth needs at least one candidate. Pure."""
+    if depth < 1:
+        raise ValueError(f"depth must be >= 1, got {depth}")
 
 
 def _content_words(query: str) -> str:
@@ -74,6 +93,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     Returns:
         List of {"text", "metadata", "score", "page"}
     """
+    _validate_k(k)
     import chromadb
 
     # Same encoder as build_index() via the shared switch in .index:
@@ -215,16 +235,25 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
 
 
 def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
-    """Distinct sourcebooks in the index (system-filtered), manifest order."""
+    """Distinct sourcebooks in the index (system-filtered), manifest order.
+
+    Cached per (system, manifest mtime): scanning every JSONL costs a full
+    read per retrieval call (fanout + per-book call this repeatedly), and
+    the manifest mtime refreshes the entry after each rebuild.
+    """
     from .index import load_chunks
 
+    key = (system, _manifest_mtime())
+    if key in _SOURCEBOOKS_CACHE:
+        return list(_SOURCEBOOKS_CACHE[key])
     seen = []
     for book in _index_books():
         for c in load_chunks(book):
             sb = c.get("sourcebook")
             if (system is None or c.get("system") == system) and sb not in seen:
                 seen.append(sb)
-    return seen
+    _SOURCEBOOKS_CACHE[key] = seen
+    return list(seen)
 
 
 def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
@@ -237,6 +266,8 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     of cosine similarity and BM25 never meet directly — no weight tuning.
     Docs outside both top-50s can't surface (fine at our scale).
     """
+    _validate_k(k)
+    _validate_depth(depth)
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
     vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks,
                       content_only=content_only)
@@ -395,6 +426,7 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     or every translation falling back to raw) — so model-less environments
     behave exactly as before (no regression by construction).
     """
+    _validate_k(k)
     search_fn = search_fn or hybrid_search
     books = [b for b in _sourcebooks(system)
              if sourcebooks is None or b in sourcebooks]
@@ -414,6 +446,14 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
         return search_fn(query, k=k, system=system, sourcebooks=books,
                          content_only=content_only)
     shares = split_width(k, len(targets))
+    # Visibility: k < n_langs starves trailing groups by construction
+    # (split_width yields 0 shares). Warn — don't silently skip languages.
+    zero_share = [lang for lang, share in zip(targets, shares) if share == 0]
+    if zero_share:
+        log.warning(
+            "fanout_search: k=%d < n_langs=%d; no search for: %s",
+            k, len(targets), ", ".join(zero_share),
+        )
     ranked = [search_fn(text, k=share, system=system,
                         sourcebooks=groups[lang], content_only=content_only)
               if share > 0 else []
@@ -437,6 +477,7 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     sourcebooks limits which books participate (NotebookLM-style scope);
     None = all books. Single book degrades to plain hybrid.
     """
+    _validate_k(k)
     per_book = per_book or k
     books = [b for b in _sourcebooks(system)
              if sourcebooks is None or b in sourcebooks]

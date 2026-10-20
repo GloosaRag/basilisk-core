@@ -60,5 +60,31 @@ class LanguageInstructionTest(unittest.TestCase):
         self.assertIn("English", llm._language_instruction("???"))
 
 
+class FixedProvider(llm.LLMProvider):
+    """Returns a fixed completion (None/blank simulates LLM failure)."""
+
+    def __init__(self, text):
+        self.text = text
+
+    def complete(self, system_prompt: str, user_prompt: str):
+        return self.text
+
+
+class AnswerEdgeCaseTest(unittest.TestCase):
+    def test_empty_contexts_still_calls_provider(self):
+        p = StubProvider()
+        result = llm.answer("q", [], p)
+        self.assertEqual(result, "canned")
+        self.assertIn("CONTEXT:", p.user)
+
+    def test_none_content_raises_runtime_error(self):
+        with self.assertRaises(RuntimeError):
+            llm.answer("q", CTX, FixedProvider(None))
+
+    def test_blank_content_raises_runtime_error(self):
+        with self.assertRaises(RuntimeError):
+            llm.answer("q", CTX, FixedProvider("   "))
+
+
 if __name__ == "__main__":
     unittest.main()

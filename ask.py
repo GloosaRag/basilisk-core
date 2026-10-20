@@ -33,6 +33,23 @@ def _positive_int(value: str) -> int:
     return iv
 
 
+def _emit_answer(query: str, hits: list[dict], provider, list_all: bool) -> int:
+    """Print the final answer to stdout; on LLM error report to stderr.
+
+    Returns a process exit code (0 ok, 1 error) — never leaks tracebacks.
+    """
+    try:
+        print(answer(query, hits, provider, list_all=list_all))
+    except RuntimeError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:
+        print(f"Error: answer generation failed ({type(e).__name__})",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(message)s")
@@ -126,8 +143,9 @@ def main() -> None:
             # ungated hits are today's default path.
             log.warning("[jev gate failed (%s); using ungated hits]",
                         type(e).__name__)
-    print(answer(args.query, hits, PROVIDERS[args.provider](),
-                 list_all=list_all))
+    if _emit_answer(args.query, hits, PROVIDERS[args.provider](),
+                     list_all=list_all):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -95,7 +95,9 @@ def _load_marianmt(src: str, tgt: str):
         return cache_entry
     except Exception as exc:
         log.warning("MarianMT load failed for %s->%s: %s", src, tgt, exc)
-        _marianmt_cache[pair] = None
+        # Transient failure (download/model error) -- do NOT cache as None,
+        # so the next call retries the load. Only unsupported pairs
+        # (model_id is None above) are cached as None.
         return None
 
 
@@ -141,8 +143,9 @@ def translate(text: str, src: str, tgt: str,
          is raised.
 
     Fail-safe: empty text, identical languages, unknown codes, or any
-    unexpected error returns the original text unchanged. Zero optional
-    dependencies.
+    unexpected error returns the original text unchanged. Needs
+    transformers+torch for the MarianMT path (hard deps, see
+    pyproject.toml); the backend parameter stays injectable for tests.
     """
     if not text:
         return text

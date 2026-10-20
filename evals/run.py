@@ -16,7 +16,7 @@ Two scope regimes (same dataset, different question):
 In all-mode each scoped entry also reports `wrong_book` share (hits
 from outside its expected books) — diagnostic only, never verdict.
 
-Run: uv run python evals/run.py [--mode hyb|vec|per-book] [--k 5]
+Run: uv run python evals/run.py [--mode hyb|vec|per-book|fanout] [--k 5]
        [--scope scoped|all] [--quiet]
        uv run python evals/run.py --write-baseline [--scope ...]
 Reruns compare against evals/baseline.json SAME / BETTER / REGRESSION
@@ -118,7 +118,7 @@ def compare(old, new):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='RAG retrieval eval.')
-    parser.add_argument('--mode', default='hyb', choices=['hyb', 'vec', 'per-book'])
+    parser.add_argument('--mode', default='hyb', choices=['hyb', 'vec', 'per-book', 'fanout'])
     parser.add_argument('--k', type=int, default=5)
     parser.add_argument('--scope', default='scoped', choices=['scoped', 'all'],
                         help='scoped: respect per-entry sourcebooks; '
@@ -128,9 +128,13 @@ def main() -> None:
     parser.add_argument('--write-baseline', action='store_true')
     args = parser.parse_args()
 
-    from ragout.retrieve import hybrid_search, per_book_search, search
+    if args.k < 1:
+        parser.error(f"--k must be >= 1, got {args.k}")
 
-    fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search}
+    from ragout.retrieve import fanout_search, hybrid_search, per_book_search, search
+
+    fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search,
+           'fanout': fanout_search}
     fn = fns[args.mode]
     dataset = json.loads(DATASET.read_text(encoding='utf-8'))
     # Baselines are keyed by (mode, scope): combos live in one file.

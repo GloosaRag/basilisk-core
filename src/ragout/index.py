@@ -140,6 +140,40 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
     return _ENCODERS[model_name]
 
 
+# Chunk schema build_index() requires (Step 2 contract). Validated per chunk
+# so a malformed JSONL fails with file+index context, not a raw KeyError.
+_REQUIRED_CHUNK_KEYS = ("text", "system", "sourcebook", "page")
+
+
+def _normalize_jsonl_paths(jsonl_paths) -> list:
+    """Single path -> [path]; empty list -> ValueError. Pure."""
+    if isinstance(jsonl_paths, (str, Path)):
+        return [jsonl_paths]
+    paths = list(jsonl_paths)
+    if not paths:
+        raise ValueError(
+            "build_index: jsonl_paths is empty — provide at least one "
+            "JSONL chunk file (e.g. 'data/processed/srd51.jsonl')"
+        )
+    return paths
+
+
+def _validate_chunk(chunk: dict, source, index: int) -> None:
+    """Require text/system/sourcebook/page keys. Pure (raises ValueError)."""
+    missing = [k for k in _REQUIRED_CHUNK_KEYS if k not in chunk]
+    if missing:
+        raise ValueError(
+            f"build_index: chunk {index} in '{source}' is missing required "
+            f"keys {missing} (required: {list(_REQUIRED_CHUNK_KEYS)}) — "
+            "re-run Step 2 for this file"
+        )
+
+
+def _chunk_doc_id(chunk: dict, index: int) -> str:
+    """Deterministic per-file id (same scheme the BM25 side uses). Pure."""
+    return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
+
+
 def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd51.jsonl") -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
 
@@ -150,9 +184,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     """
     import chromadb
 
-    # Single path still works (backward compatible) — normalize to a list.
-    if isinstance(jsonl_paths, (str, Path)):
-        jsonl_paths = [jsonl_paths]
+    jsonl_paths = _normalize_jsonl_paths(jsonl_paths)
 
     # PART 1: texts -> embedding matrix, file by file.
     # Multilingual encoder: UA query and EN chunk land in the same
@@ -160,9 +192,12 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     encode_docs, _ = load_encoder()
     all_ids, all_texts, all_metas = [], [], []
     all_embs = []
+    seen_ids: set[str] = set()
     lang_map: dict[str, str] = {}
     for jp in jsonl_paths:
         chunks = load_chunks(jp)
+        for n, c in enumerate(chunks):
+            _validate_chunk(c, jp, n)
         # LangMap: one offline detection per book; exceptions -> 'unknown',
         # never breaks the build (fail-safe for translation fan-out).
         book_lang = detect_book_language(chunks)
@@ -171,7 +206,16 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
         texts = [c["text"] for c in chunks]
         all_embs.append(np.asarray(encode_docs(texts)))
         for i, c in enumerate(chunks):
-            all_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+            doc_id = _chunk_doc_id(c, i)
+            if doc_id in seen_ids:
+                raise ValueError(
+                    f"build_index: duplicate chunk id '{doc_id}' "
+                    f"(file '{jp}', chunk {i}) — chunk ids must be unique "
+                    "across all input files; check for a repeated input path "
+                    "or overlapping sourcebook/page ranges"
+                )
+            seen_ids.add(doc_id)
+            all_ids.append(doc_id)
             all_texts.append(c["text"])
             # page_type defaults for JSONLs built before matter tagging.
             # lang defaults per-book (detected above); Chroma where-filters
