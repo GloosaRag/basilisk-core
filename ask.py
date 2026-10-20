@@ -13,10 +13,9 @@ import logging
 import sys
 
 from ragout.llm import GeminiProvider, GroqProvider, answer
-from ragout.retrieve import fanout_search, hybrid_search, per_book_search, search
+from ragout.pipeline import QueryOptions, retrieve
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
-log = logging.getLogger("ragout.ask")
 
 
 def parse_books_arg(value: str) -> list[str] | None:
@@ -80,71 +79,22 @@ def main() -> None:
                              "may cost list recall — measured mixed)")
     args = parser.parse_args()
 
-    # Intent routing: list_all -> wide vec-only + list-ALL prompt.
-    # Anything else (incl. low-confidence and out_of_scope/chitchat labels)
-    # follows the flags below unchanged — abstain behavior stays OFF until
-    # the labels earn it (probe: valid questions misrouted at 0.68-0.70).
-    intent, list_all = "default", False
-    if not args.no_intent:
-        try:
-            from ragout.decide import INTENT_CONFIDENCE_MIN, detect_intent
-
-            det = detect_intent(args.query)
-            log.info("[intent: %s %.2f]", det['intent'], det['confidence'])
-            if (det["intent"] == "list_all"
-                    and det["confidence"] >= INTENT_CONFIDENCE_MIN):
-                intent, list_all = "list_all", True
-        except Exception as e:
-            log.warning("[intent routing skipped (%s)]", type(e).__name__)
-
-    system = None if args.system == "all" else args.system
-    books = parse_books_arg(args.books)
-    co = args.content_only
-    # Explicit --k always wins; otherwise intent decides the width.
-    k = args.k if args.k is not None else (15 if intent == "list_all" else 5)
-    # Gate judges breadth; the answer gets only kept.
-    # Gate width follows intent (lists need recall breadth, others need a
-    # safety margin over k=5 — fireball sat at rank ~6-10): 20 for lists,
-    # 10 otherwise. Explicit --gate-k always wins. Without --jev the gate
-    # width is irrelevant — retrieve exactly k.
-    if args.jev:
-        width = (args.gate_k if args.gate_k is not None
-                 else (20 if intent == "list_all" else 10))
-    else:
-        width = k
-    # Translation fan-out (RETRIEVAL only): selected books resolve to
-    # distinct langs via LangMap; each lang group is searched with its
-    # translated query on an equal share of width (width-invariant: the Jev
-    # gate below never sees more than width candidates). Fail-safe collapses
-    # to today's single-search path when translation adds nothing.
-    # The Jev gate and the answer prompt keep the RAW query — judges and
-    # generators must see what the user actually asked.
-    if args.per_book:
-        mode_fn = per_book_search
-    elif args.vec or intent == "list_all":
-        # list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9
-        # vs hyb 3/9 — BM25 rewards the rare category word in monster lore).
-        mode_fn = search
-    else:
-        mode_fn = hybrid_search
-    hits = fanout_search(args.query, k=width, system=system,
-                         sourcebooks=books, content_only=co,
-                         search_fn=mode_fn)
-    if args.jev:
-        from ragout.decide import gate, kept
-
-        try:
-            gated = gate(args.query, hits)
-            kept_n = len([r for r in gated if r["route"] == "include"])
-            log.info("[jev gate: %d/%d kept]", kept_n, len(gated))
-            hits = kept(gated)
-        except Exception as e:
-            # Fail-safe: transient Jev errors must not kill the answer —
-            # ungated hits are today's default path.
-            log.warning("[jev gate failed (%s); using ungated hits]",
-                        type(e).__name__)
-    if _emit_answer(args.query, hits, PROVIDERS[args.provider](),
-                     list_all=list_all):
+    # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
+    # gate) lives in ragout.pipeline and is shared with the web server.
+    opts = QueryOptions(
+        k=args.k,
+        gate_k=args.gate_k,
+        system=None if args.system == "all" else args.system,
+        sourcebooks=parse_books_arg(args.books),
+        use_vec=args.vec,
+        use_per_book=args.per_book,
+        use_gate=args.jev,
+        use_intent=not args.no_intent,
+        content_only=args.content_only,
+    )
+    res = retrieve(args.query, opts)
+    if _emit_answer(args.query, res.hits, PROVIDERS[args.provider](),
+                    list_all=res.list_all):
         raise SystemExit(1)
 
 

@@ -1,0 +1,190 @@
+"""Step 6 — Shared Q&A pipeline (CLI + web server).
+
+ask.py's pipeline extracted verbatim: intent -> width ->
+fanout_search(mode_fn) -> gate -> answer. Zero behavior change:
+width-invariant + fail-safe rules live here once; ask.py is a thin CLI
+wrapper and server.py reuses run_query().
+
+Core retrieve/llm/decide are called, never duplicated. Pure where possible:
+width/mode resolution are pure; intent/gate stages keep their fail-safe
+ fail-safe silenced (never raise); only retrieval + answer errors propagate.
+Dependencies (provider, translator, detectors) are explicit and injectable
+for tests — pass fakes via QueryOptions.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .llm import LLMProvider, answer
+from .retrieve import fanout_search, hybrid_search, per_book_search, search
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class QueryOptions:
+    """Retrieval flags (mirror ask.py CLI) + injectable deps for tests.
+
+    None means "production default" (real detector/gate/translator).
+    Fakes keep unit tests offline: no index, no API keys.
+    """
+
+    k: int | None = None
+    gate_k: int | None = None
+    system: str | None = "dnd-5e"
+    sourcebooks: list[str] | None = None
+    use_vec: bool = False
+    use_per_book: bool = False
+    use_gate: bool = False
+    use_intent: bool = True
+    content_only: bool = False
+    # Injectable deps (all optional, default to production behavior).
+    detect_fn: Callable | None = None
+    gate_fn: Callable | None = None
+    kept_fn: Callable | None = None
+    fanout_fn: Callable | None = None
+    translator: Any | None = None
+    lang_map: dict[str, str] | None = None
+    query_lang_detect_fn: Callable | None = None
+
+
+@dataclass(frozen=True)
+class Retrieval:
+    """Answer-ready retrieval: hits + everything answer() needs."""
+
+    hits: list[dict] = field(default_factory=list)
+    gated: list[dict] | None = None  # raw gate records; None when gate off/failed
+    intent: str = "default"
+    list_all: bool = False
+    k: int = 5
+    width: int = 5
+
+
+@dataclass(frozen=True)
+class QueryResult:
+    """Full pipeline output: retrieval fields + generated answer."""
+
+    query: str = ""
+    answer: str = ""
+    hits: list[dict] = field(default_factory=list)
+    gated: list[dict] | None = None
+    intent: str = "default"
+    list_all: bool = False
+    k: int = 5
+    width: int = 5
+
+
+def resolve_intent(query: str, *, use_intent: bool = True,
+                   detect_fn: Callable | None = None) -> tuple[str, bool]:
+    """Intent label -> (intent, list_all). Fail-safe: any error -> default.
+
+    list_all needs confidence >= INTENT_CONFIDENCE_MIN; out_of_scope/chitchat
+    labels are detected but do NOT change behavior (measured false positives
+    would refuse valid questions). Pure given detect_fn.
+    """
+    if not use_intent:
+        return "default", False
+    try:
+        from .decide import INTENT_CONFIDENCE_MIN, detect_intent
+
+        det = (detect_fn or detect_intent)(query)
+        log.info("[intent: %s %.2f]", det["intent"], det["confidence"])
+        if (det["intent"] == "list_all"
+                and det["confidence"] >= INTENT_CONFIDENCE_MIN):
+            return "list_all", True
+    except Exception as e:
+        log.warning("[intent routing skipped (%s)]", type(e).__name__)
+    return "default", False
+
+
+def resolve_width(intent: str, *, k: int | None = None,
+                  gate_k: int | None = None,
+                  use_gate: bool = False) -> tuple[int, int]:
+    """(k, width): explicit flags win; otherwise intent decides. Pure.
+
+    Gate judges breadth (20 list / 10 otherwise — fireball sat at rank
+    ~6-10); without the gate width is irrelevant, retrieve exactly k.
+    """
+    resolved_k = k if k is not None else (15 if intent == "list_all" else 5)
+    if use_gate:
+        width = (gate_k if gate_k is not None
+                 else (20 if intent == "list_all" else 10))
+    else:
+        width = resolved_k
+    return resolved_k, width
+
+
+def resolve_mode_fn(*, per_book: bool = False, vec: bool = False,
+                    list_all: bool = False) -> Callable:
+    """Retrieval mode: per-book coverage > vec-only > hybrid default. Pure.
+
+    list_all goes vec-only: measured hybrid HURTS lists (vec 6-7/9 vs hyb
+    3/9 — BM25 rewards the rare category word in monster lore).
+    """
+    if per_book:
+        return per_book_search
+    if vec or list_all:
+        return search
+    return hybrid_search
+
+
+def apply_gate(query: str, hits: list[dict], *, use_gate: bool = False,
+               gate_fn: Callable | None = None,
+               kept_fn: Callable | None = None) -> tuple[list[dict], list[dict] | None]:
+    """Jev gate before generation. Fail-safe: errors -> ungated hits."""
+    if not use_gate:
+        return hits, None
+    try:
+        from .decide import gate, kept
+
+        gated = (gate_fn or gate)(query, hits)
+        kept_n = len([r for r in gated if r["route"] == "include"])
+        log.info("[jev gate: %d/%d kept]", kept_n, len(gated))
+        return (kept_fn or kept)(gated), gated
+    except Exception as e:
+        # Transient Jev errors must not kill the answer — ungated hits are
+        # today's default path.
+        log.warning("[jev gate failed (%s); using ungated hits]",
+                    type(e).__name__)
+        return hits, None
+
+
+def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
+    """Intent -> width -> fanout_search(mode_fn) -> gate. No generation.
+
+    Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
+    query. Width-invariant: the gate never sees more than width candidates.
+    """
+    intent, list_all = resolve_intent(query, use_intent=opts.use_intent,
+                                      detect_fn=opts.detect_fn)
+    resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
+                                      use_gate=opts.use_gate)
+    mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
+                              list_all=list_all)
+    fanout = opts.fanout_fn or fanout_search
+    hits = fanout(query, k=width, system=opts.system,
+                  sourcebooks=opts.sourcebooks, content_only=opts.content_only,
+                  search_fn=mode_fn, translator=opts.translator,
+                  lang_map=opts.lang_map, detect_fn=opts.query_lang_detect_fn)
+    hits, gated = apply_gate(query, hits, use_gate=opts.use_gate,
+                             gate_fn=opts.gate_fn, kept_fn=opts.kept_fn)
+    return Retrieval(hits=hits, gated=gated, intent=intent,
+                     list_all=list_all, k=resolved_k, width=width)
+
+
+def run_query(query: str, provider: LLMProvider,
+              opts: QueryOptions = QueryOptions()) -> QueryResult:
+    """Full pipeline: retrieve() then answer() with the RAW query.
+
+    Answer errors propagate (CLI prints exit 1, server returns an error
+    envelope) — only intent/gate stages are fail-safe silenced.
+    """
+    res = retrieve(query, opts)
+    text = answer(query, res.hits, provider, list_all=res.list_all)
+    return QueryResult(query=query, answer=text, hits=res.hits,
+                       gated=res.gated, intent=res.intent,
+                       list_all=res.list_all, k=res.k, width=res.width)
