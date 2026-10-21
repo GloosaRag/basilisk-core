@@ -70,16 +70,17 @@ from commits and docs keep pointing at the right entry.
    passages when `--jev` is on. The gate stays opt-in (cost/latency per
    query) — revisit if uploads come from untrusted sources.
 
-9. **Debug panel is hungry (web) (fixed 2026-10-21).**
-   `answer_payload()` and `/search` now return `query_lang`,
-   `intent_confidence` and compact gate records (`gate_summary`); each is
-   `null` when its stage is off or failed and renders as `—`.
+9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
+   The core side stays here: `QueryResult` carries `query_lang` and
+   `intent_confidence` (`null` when the stage is off/failed). The HTTP side
+   (`answer_payload()`, `/search`, `gate_summary`) left with `server.py` —
+   port it into `ragout-server` (see git history of `fix/known-issues`).
 
-10. **Translation pre-warm invisible in server stdout (web) (fixed 2026-10-21).**
-    `configure_logging()` gives `ragout.*` loggers a stderr handler under
-    uvicorn, so per-pair `pre-warm src->tgt: ready (Ns, fetched|cached)`
-    lines print at boot; `/health` -> `prewarm.details` carries the same
-    per-pair seconds + source, shown in the sidebar.
+10. **Translation pre-warm invisible in server stdout (web) (fixed
+    2026-10-21, moved).** The fix (`configure_logging()` + `/health`
+    `prewarm.details`) lived in `server.py` and must be ported into
+    `ragout-server`; the core still logs per-pair pre-warm lines via
+    `ragout.*` loggers.
 
 11. **Task criterion names pytest, repo runs unittest (closed).**
     The criterion lived in the maintainer's local `.opencode/` task files,
@@ -105,6 +106,6 @@ from commits and docs keep pointing at the right entry.
 
 14. **Default eval mode does not measure the production path.**
     `evals/run.py` defaults to `--mode hyb` (hybrid on the raw query, no
-    translation), while CLI and server go through `fanout_search`.
+    translation), while the CLI and `ragout-server` go through `fanout_search`.
     Translation-side changes (e.g. #12) are only visible with
     `--mode fanout`. Run both for retrieval changes.

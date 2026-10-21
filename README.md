@@ -4,7 +4,7 @@ Local multilingual **RAG core engine** with domain adaptations on top. The core 
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline + web chat working. Retrieval core is measured and stable (41 eval queries, 225 unit tests, zero-regression harness). Web UI works but is visually unfinished.
+Status: core pipeline working (web app: `ragout-server` + `ragout-client`). Retrieval core is measured and stable (41 eval queries, 178 unit tests, zero-regression harness).
 
 ## Why a core, not another chatbot
 
@@ -51,12 +51,6 @@ uv run python -m ragout.index data/processed/yourbook.jsonl
 uv run python ask.py "Які підкласи є у жерця?"
 ```
 
-Or open the web chat:
-
-```bash
-uv run python -m ragout.server   # http://127.0.0.1:8000 (pre-warms translation models at boot, ~30s first time)
-```
-
 ## Usage
 
 CLI (full pipeline, best for evals):
@@ -68,7 +62,8 @@ uv run python ask.py "..." --vec        # vector-only (lists) | --hybrid via fan
 uv run python ask.py "..." --no-intent --content-only --gate-k 10 --k 5
 ```
 
-Web: `uv run python -m ragout.server` — chat + chunks expander + debug panel (detected language, intent, gate decisions); keys via sidebar (localStorage) or server `.env`.
+Web: this repo is the core only. The web app lives in separate repos —
+`ragout-server` (FastAPI backend, imports `run_query`) and `ragout-client` (React UI).
 
 Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--hybrid]`.
 
@@ -77,22 +72,21 @@ Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
-- `uv run python -m unittest discover -s tests` — **225 tests**, must stay green. Rule: fix nothing silently — report failures first.
+- `uv run python -m unittest discover -s tests` — **178 tests**, must stay green. Rule: fix nothing silently — report failures first.
 
 ## Project layout
 
 - `ask.py` — CLI (thin wrapper over the pipeline)
-- `src/ragout/pipeline.py` — shared pipeline (CLI + server reuse it, behavior identical)
+- `src/ragout/pipeline.py` — shared pipeline: `run_query` is the one entry point for the CLI and `ragout-server`
 - `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → Chroma · `retrieve.py` — search/hybrid/fan-out
 - `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol
 - `src/ragout/decide.py` — Jev intent + passage gate + matter scan
-- `src/ragout/llm.py` — Gemini/Groq providers · `server.py` — FastAPI + SSE · `chatlog.py` — JSONL chat artifact
-- `templates/chat.html` — single-template UI (htmx/Alpine, Tailwind CDN)
+- `src/ragout/llm.py` — Gemini/Groq providers
 - `TODO.md` — roadmap (done steps + next) · `ARCHITECTURE.md` — decisions with numbers · `KNOWN_ISSUES.md` — honest limits
 
 ## Roadmap: core → domain packs
 
-- **Now:** core hardening (web UX, uploads flow, answer harness) on the D&D adapter.
+- **Now:** core hardening (uploads flow, answer harness) on the D&D adapter.
 - **Next adapters:** medical (STRICT grounding: supported-claim checks, abstain-first), legal/contracts, project docs. Each reuses the core; each brings its own books, chunking rules, grounding policy, and golden evals.
 - **Later:** domain-pack distribution (install a pack, get pipeline + evals + prompts), second-system adapters.
 

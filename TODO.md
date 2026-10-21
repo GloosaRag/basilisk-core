@@ -156,42 +156,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
   revisit when list recall is fixed by other means)
 - `TODO` | Stopwords follow-up: shipped stopwordsiso+keep-list, harness
   verdict neutral — keep on ~zero cost/risk, kill criterion stays armed
-- `TODO` | **Step 6 — Web site (FastAPI + htmx/Alpine.js)** — real website, not Streamlit demo
-  - `TODO` | 6.1 FastAPI backend (`src/ragout/server.py`):
-    - `TODO` | Translation model pre-warm at server startup:
-      `ensure_translation_packs()` from LangMap (same call as build_index),
-      log fetched-vs-cached per pair so the UI can show download status;
-      first query must never stall 40-60s mid-request on a fresh machine
-    - `TODO` | SSE endpoint `/chat/stream` for token-by-token streaming (perceived speed)
-    - `TODO` | REST endpoint `/chat` for non-streaming fallback
-    - `TODO` | `/search` endpoint for debugging retrieved chunks (mirrors retrieve.py CLI)
-    - `TODO` | `/health` endpoint for monitoring
-    - `TODO` | Reuse `retrieve.py`, `llm.py`, `decide.py` unchanged — settings via request body
-    - `TODO` | Request model: query, system, k, provider, books, jev, no_intent, content_only, api_keys (optional override)
-    - `TODO` | CORS middleware for frontend
-    - `TODO` | Entry point: `uv run python -m ragout.server` + `ragout-server` script
-  - `TODO` | 6.2 htmx/Alpine.js frontend (`templates/chat.html` single template):
-    - `TODO` | Chat UI with streaming bubbles (Alpine.js state + SSE EventSource)
-    - `TODO` | Sidebar: system picker [dnd-5e], k slider, provider [gemini/groq]
-    - `TODO` | API key inputs (gemini/groq/typesafe) stored in localStorage (user BYOK)
-    - `TODO` | Book scope selector (comma-separated or "all", default all)
-    - `TODO` | Jev gate toggle, intent routing toggle, content-only filter
-    - `TODO` | "Show retrieved chunks" expander per message (htmx swap from /search)
-    - `TODO` | Loading skeletons/spinners during streaming (incl. translation
-      model download status from the startup pre-warm log)
-    - `TODO` | Primary-language setting (sidebar dropdown, default auto):
-      drives translation pairs as (user_lang <-> book_lang) instead of the
-      fixed uk/ru/en query set; auto = today's detector path
-  - `TODO` | 6.3 Configuration:
-    - `TODO` | `.env.example` with GEMINI_API_KEY, GROQ_API_KEY, TYPESAFE_API_KEY
-    - `TODO` | Frontend prefers localStorage keys; falls back to server .env
-    - `TODO` | pyproject.toml: add fastapi, uvicorn, jinja2, python-multipart
-  - `TODO` | 6.4 Chat log artifact (JSONL: query → chunks → answer →
-    sources → latency, one line per chat; same format feeds the UI debug
-    panel AND the answer harness; human promotes mined queries to golden,
-    never auto-add)
-  - `TODO` | 6.5 Debug panel fields: show wrong_book, junk, detected
-    language, intent + gate decisions per message (harness metrics reuse)
+- `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
+  backend in `ragout-server`, UI in `ragout-client` (ADR-0001). The core
+  only guarantees `run_query` as their entry point.
 - `TODO` | **Step 7 — Answer harness L1 (deterministic, $0)** — against the
   shared core fn (serves CLI + server): answer-language match (fasttext),
   needles-in-answer, honest `Sources:`, abstain contains refusal,
@@ -209,7 +176,6 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Backlog (after MVP)
 
-- FastAPI + SSE migration (replace `app.py`, reuse core untouched)
 - Conflict evidence block in prompt (false-premise retrieval evals DONE:
   5 entries 2026-10-14; prompt block + answer-harness correction check
   still TODO)

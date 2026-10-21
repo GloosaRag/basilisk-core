@@ -57,7 +57,7 @@ Restrict the *capability*, not just the intent.
 - Size: one service/module per call. "Explore everything" with an unbounded
   budget is where agents slide from researching into doing.
 - Every subagent prompt for this repo says: navigate with the codegraph CLI,
-  never print secrets, never run ingest/index or start the server.
+  never print secrets, never run ingest/index.
 
 ## C4. Permissions and settings
 
