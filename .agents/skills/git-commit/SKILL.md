@@ -7,8 +7,9 @@ allowed-tools: Bash
 
 # Git Commit with Conventional Commits (ragout)
 
-Commit only when the user asked for it (AGENTS.md rule 1). Never on `main`:
-if the current branch is `main`, create a feature branch first.
+Commit only when the user asked for it (AGENTS.md rule 1). Never on `main`
+or `development`: create a topic branch from `main` first
+(`git switch -c feature/<slug> origin/main`; see docs/branching.md).
 
 ## Format
 

@@ -276,7 +276,8 @@ Calibrate by size:
 - ❌ Keep dead code "just in case" (commented-out, `legacy_*`) — delete it;
   git history keeps it.
 - ❌ Run `codegraph install` (wires MCP) — this repo uses the CLI only.
-- ❌ Push, open PRs, or commit to `main` without being asked; work on a
+- ❌ Branch from `development` or open a PR `development → main`.
+- ❌ Push, open PRs, or commit to `main`/`development` without being asked; work on a
   feature branch.
 
 ---
@@ -297,7 +298,14 @@ Calibrate by size:
 
 ---
 
-## 11. PRs
+## 11. Branches and PRs
+
+Branching model: `docs/branching.md`. Topic branches
+`feature|fix|chore|hotfix|ci/<slug>` start from `main` and merge into
+`development`; only `release/prod-vX.Y.Z` and `hotfix/<slug>` merge into
+`main`. The `promotion-policy` check rejects other directions — never open
+`development → main`.
+
 
 Branch per feature. PR description: what changed + unittest count + eval
 numbers (`evals/run.py` summary) + which docs were updated. Review with the
