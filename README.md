@@ -1,41 +1,17 @@
 # Ragoût (ragout)
 
-Local multilingual RAG over tabletop RPG rulebooks. Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian books. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
+Local multilingual **RAG core engine** with domain adaptations on top. The core handles the hard parts once — ingestion, indexing, cross-language retrieval, passage gating, grounded generation — and each domain (tabletop RPGs, medicine, law, docs) plugs in as an adapter: its books, its chunking rules, its grounding policy, its evals.
 
-Status: working CLI + web chat. Retrieval core is measured and stable (41 eval queries, 184 unit tests, zero-regression harness). Web UI works but is visually unfinished.
+**Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-## Why this exists
+Status: core pipeline + web chat working. Retrieval core is measured and stable (41 eval queries, 184 unit tests, zero-regression harness). Web UI works but is visually unfinished.
 
-Rulebooks live in one language, questions come in another. A Ukrainian player asks «Які підкласи є у жерця?» against a Russian handbook — a plain multilingual encoder misses it (measured: 0/4 recall). This project fixes that with query translation fan-out: the query is translated into each book's language before embedding retrieval, with equal candidate split and round-robin merge. Measured result: UA cleric-subclass recall **0/4 → 4/4**, no regressions on the golden set.
+## Why a core, not another chatbot
 
-Doctrine: *translation is precision, multilingual embeddings are the recall floor.* Chunks stay native-language in one mixed index, so the encoder stays multilingual.
+Every domain RAG rebuilds the same plumbing: chunking, embeddings, hybrid search, language mismatch, hallucinating generators. Ragoût builds it once, with two properties most setups lack:
 
-## Quickstart (first answer in ~10 minutes)
-
-Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).
-
-```bash
-uv sync
-cp .env.example .env   # paste GEMINI_API_KEY (aistudio.google.com) and/or GROQ_API_KEY (console.groq.com); TYPESAFE_API_KEY (typesafe.ai) only for --jev
-```
-
-Books are **not** in the repo (copyright). Get them yourself and build the index:
-
-```bash
-# 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
-# 2. PDF -> JSONL chunks
-uv run python -m ragout.ingest data/raw/YourBook.pdf
-# 3. JSONL -> embeddings -> Chroma (few minutes; translation models pre-warm on first use)
-uv run python -m ragout.index data/processed/yourbook.jsonl
-# 4. Ask
-uv run python ask.py "Які підкласи є у жерця?"
-```
-
-Or open the web chat:
-
-```bash
-uv run python -m ragout.server   # http://127.0.0.1:8000 (pre-warms translation models at boot, ~30s first time)
-```
+1. **Cross-language retrieval that actually works.** A Ukrainian question against a Russian book («Які підкласи є у жерця?») missed everything with a plain multilingual encoder (measured: 0/4 recall). Query translation fan-out — translate the query into each book's language before embedding, equal candidate split, round-robin merge — brought it to **4/4** with no regressions. Doctrine: *translation is precision, multilingual embeddings are the recall floor.*
+2. **Grounded by construction.** Exact (not approximate) vector serving, optional Jev passage gate, temperature-0 generation with `Sources: [book, p.N]`, honest `Not found` instead of invented answers. Fail-safe everywhere: missing model, dead detector, gate error → raw-query path. The system degrades, never crashes.
 
 ## How it works
 
@@ -52,8 +28,34 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
 - **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50); at 5k vectors exact search costs milliseconds. Chroma stays as store + filter + persistence.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
-- **Fail-safe everywhere.** Missing translation model, dead detector, gate error → raw-query path. The system degrades, never crashes.
 - **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§6. Don't retry blindly.
+
+## Quickstart (first answer in ~10 minutes)
+
+Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).
+
+```bash
+uv sync
+cp .env.example .env   # paste GEMINI_API_KEY (aistudio.google.com) and/or GROQ_API_KEY (console.groq.com); TYPESAFE_API_KEY (typesafe.ai) only for --jev
+```
+
+Books are **not** in the repo (copyright). For the D&D adapter, get them yourself and build the index:
+
+```bash
+# 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
+# 2. PDF -> JSONL chunks
+uv run python -m ragout.ingest data/raw/YourBook.pdf
+# 3. JSONL -> embeddings -> Chroma (few minutes; translation models pre-warm on first use)
+uv run python -m ragout.index data/processed/yourbook.jsonl
+# 4. Ask
+uv run python ask.py "Які підкласи є у жерця?"
+```
+
+Or open the web chat:
+
+```bash
+uv run python -m ragout.server   # http://127.0.0.1:8000 (pre-warms translation models at boot, ~30s first time)
+```
 
 ## Usage
 
@@ -87,6 +89,12 @@ Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--
 - `src/ragout/llm.py` — Gemini/Groq providers · `server.py` — FastAPI + SSE · `chatlog.py` — JSONL chat artifact
 - `templates/chat.html` — single-template UI (htmx/Alpine, Tailwind CDN)
 - `TODO.md` — roadmap (done steps + next) · `ARCHITECTURE.md` — decisions with numbers · `KNOWN_ISSUES.md` — honest limits
+
+## Roadmap: core → domain packs
+
+- **Now:** core hardening (web UX, uploads flow, answer harness) on the D&D adapter.
+- **Next adapters:** medical (STRICT grounding: supported-claim checks, abstain-first), legal/contracts, project docs. Each reuses the core; each brings its own books, chunking rules, grounding policy, and golden evals.
+- **Later:** domain-pack distribution (install a pack, get pipeline + evals + prompts), second-system adapters.
 
 ## Known issues
 
