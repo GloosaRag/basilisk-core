@@ -21,9 +21,8 @@ data/index/
 # Scratch playground (one-off probes, never committed)
 scratch/
 
-# Personal notes (local only, never committed)
-TODO.md
-ARCHITECTURE.md
+# Ragout roadmap + design notes (shared, committed)
+# (Personal scratch stays out: use scratch/ or local notes)
 
 # OpenCode environment
 .opencode

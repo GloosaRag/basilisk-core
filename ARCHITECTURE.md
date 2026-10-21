@@ -1,0 +1,407 @@
+# ARCHITECTURE (shared design notes — committed)
+
+Home for architectural ideas and improvement plans: speed strategy,
+Jev integration, and any future structural decisions.
+Concrete build steps live in `TODO.md`; user-facing limits in `KNOWN_ISSUES.md`.
+
+---
+
+## 1. Speed strategy ("maximally fast RAG")
+
+Measured baseline (cold process, 2026-10-10):
+
+| Segment | Time |
+|---|---|
+| bge-m3 model load | 17.7s (once per process) |
+| Query encode, CPU (live path) | 2906ms |
+| Chroma open | 338ms (once per process) |
+| Chroma search (top-5) | 32ms |
+| Bulk encode 2533 chunks, CPU | ~12 min (once per book) |
+
+Conclusion: Chroma is NOT slow. The bottlenecks are embeddings on CPU
+(bulk = one-time cost, query encode = live tax). So the strategy is not
+"speed up Chroma" — it is "keep heavy work out of the request path".
+
+Encoder decision (measured 2026-10, `scratch/benchmark_models.py`,
+brute-force cosine over 2690 chunks, 5 golden queries):
+
+| Model | Dim | Bulk | Query | Top-1 | Top-5 |
+|---|---|---|---|---|---|
+| BAAI/bge-m3 (567M) | 1024 | ~12–40 min CPU | 2906ms | 3/5 | 3/5 |
+| paraphrase-multilingual-MiniLM-L12-v2 | 384 | 20s | 44ms | 2/5 | 3/5 |
+| minishlab/potion-multilingual-128M (static) | 256 | ~0s | ~0ms | 0/5 | 2/5 |
+| intfloat/multilingual-e5-small (118M) | 384 | 84s | 189ms | 2/5 | 4/5 |
+| intfloat/multilingual-e5-base (278M) | 768 | 114s | 288ms | 2/5 | 5/5 |
+
+Shipped: **multilingual-e5-small** — keeps the flagship grapple top-1,
+best recall (4/5 top-5), 15x faster queries, ~10–30x faster rebuilds.
+Evaluated and rejected: e5-base (same top-1, 5/5 top-5 — one more query
+in reach, but +52% query latency, 2x dims/storage, ~1GB download; the
+remaining misses are structural — tables, transliteration — which no
+encoder fixes; revisit only on a measured top-1 precision gap).
+Killed: potion (no score separation, grapple miss — static embeddings
+can't do our UA/code-switched queries); MiniLM (grapple regression:
+0.39 flat scores — thinner UA multilinguality); all-MiniLM-L6-v2 and
+other EN-only models (excluded untested — UA queries would collapse,
+mechanism is certain). e5 needs the `query: ` prefix on the query side
+only (`E5_QUERY_PREFIX` in `index.py`) — dropping it costs top-1 hits.
+Final hybrid (e5 + BM25 RRF) top-5: original 5 golden queries all PASS
+(grapple #0, death #0, rest #0, fireball #3, plate #2); full 27-entry
+scoreboard lives in `evals/run.py` output vs `evals/baseline.json`
+(current: 17/6/4 — the 6 FAILs are known structural gaps: list recall,
+transliteration invisibility, cross-book vocabulary).
+
+Principles (priority order):
+
+1. **Prebuild, never encode the corpus at runtime.** The SRD index is built
+   once by us and shipped as `data/index/chroma/`. Users never encode on
+   install. Uploads (`123.pdf`) are indexed as background jobs with a
+   progress bar (FastAPI BackgroundTasks / RQ), never blocking a request.
+2. **Cheapen the query encode — the only heavy piece of the live path.**
+   Done via e5-small (118M, 189ms/query CPU — that WAS the validation the
+   old text asked for). Remaining, cheap first: keep the model warm in the
+   server process (kills load time); GPU on the server (10–50x, $/month —
+   MVP overkill); quantization/ONNX later.
+   Target live path: encode (~100ms) + search (32ms) + generation.
+3. **Perceived speed > real speed.** Stream the answer over SSE (first token
+   in ~1s instead of waiting for the full answer); skeletons/spinners in UI;
+   prepare the prompt while searching.
+4. **Chroma vs Qdrant is not about speed at our scale.** Thousands of chunks,
+   single user: 32ms is noise. Migrate only if scale demands it —
+   thousands of books, multi-user writes, vector quantization, replication.
+   Serving is exact numpy cosine now, not ANN traversal: on defaults, HNSW
+   serving went blind three times (true 0.83-cosine neighbors absent even
+   from top-50 while exact numpy ranked them #0; data verified perfect
+   first: no NaN, unit norms, stored==fresh). The `hnsw:*` params at
+   collection creation are vestigial until ANN returns (revisit when the
+   corpus grows 10-50x). Lesson kept: when ANN looks wrong, first compare
+   exact vs served ranking; data/code theories only after serving
+   is exonerated.
+5. **Cache the obvious.** Exact repeats of popular queries
+   ("what does long rest give?") → `query → answer` cache for a day.
+   Zero encoding, zero LLM, milliseconds. Top-20 D&D questions will cover
+   a large share of traffic.
+
+## 2. Jev integration (core innovation bet)
+
+Facts (verified 2026-10-10): Jev (TypeSafe AI, ex-OpenAI RLHF team) is a
+hosted discriminative model — zero-shot classification over ≤255
+user-defined labels per question, multiple questions per round trip,
+typed output (key + per-option probabilities + confidence), ~70–500ms,
+~$0.001/decision. Calibration (RLCD) is the selling point, not raw
+accuracy (an LLM slightly beat it on raw accuracy in one public test).
+
+Reframe (accepted): Jev picks from FIXED labels — it does NOT extract
+open entities. All slots below use taxonomies (sections / intents /
+systems), never free-form entity extraction.
+
+### Slots (status 2026-10: A-intent and B-gate shipped, rest pending)
+
+- **A — Pre-router: intent via Jev Choice (`detect_intent()` in `decide.py`).**
+  System stays an explicit user choice (`--books`), language stays fasttext
+  (11/11, 0.01ms — Jev would be overkill), out_of_scope stays OFF
+  (false abstains at 0.68-0.70, no clean threshold). Only the `list_all`
+  row changes behavior (k=15 vec-only + list-ALL prompt); everything else
+  falls back to today's path. Adaptive `k` and provider pick remain future.
+  Risk stands: wrong route = certain failure — low confidence falls back
+  to the old path, `--no-intent` kills the whole layer.
+- **B — Chunk gate (after retrieval, before LLM, shipped behind `--jev`).**
+  N yes/no questions in one round trip: `(query, chunk) relevant?` → smaller
+  context → cheaper/faster generation + fewer hallucinations. Measured:
+  zero false drops on 7 queries, distractors cut on 4/5 golden. The realistic
+  version of "1–2 precise chunks instead of 8–10".
+- **C — Answer verifier (after generate).** `(query, context, draft)
+  supported?` → low confidence rolls back to "not found". Costs a
+  post-generation hop: trust, not speed. Core of the future Medical STRICT.
+- **D — Upload classifier (on book upload).** `(filename + first pages) ->
+  system?/sourcebook?/language?` auto-tags. One call per document, zero
+  runtime risk. Can run parallel to anything.
+- **E — Offline eval assistant (outside runtime).** Auto-label hit/miss for
+  `golden_qa` runs → scales evals past 5 manual queries. Process
+  innovation, zero user risk.
+
+What Jev does NOT give: embedding replacement, guaranteed higher accuracy
+than LLM classifiers, offline use (hosted, proprietary, early access —
+an overload incident already happened), >255 options per question.
+
+### Structural change: confidence-gated graph
+
+The pipeline stops being linear (`search → answer`). Every Jev node gets
+two exits: high confidence → fast path, low confidence → fallback to the
+pre-Jev path. Jev never sits on the critical path without a safety net
+(System1 intuition with System2 veto). New components (minimal):
+`src/ragout/decide.py` (`gate()`, `detect_intent()`,
+`scan_matter_boundaries()`, shared `_call()` with pinned-version fallback),
+`DecisionLog` (every decision + confidence + outcome as
+JSONL — same visible-artifact philosophy, feeds
+threshold tuning and A/B), `--jev` / `--no-intent` flags (one switch back
+to baseline each).
+
+### Intent → config → prompt → answer (the core Jev bet)
+
+The categorization drives everything downstream: intent (with confidence)
+selects the pipeline config (k, retrieval path, prompt variant), and the
+prompt selects the answer shape. Intent is a variable — `detect_intent()`
+in `decide.py` is the only producer; downstream (`retrieve`, `answer`)
+never knows how the label was made. (No regex stage ever existed — the
+earlier "interim regex" plan was skipped straight to Jev Choice, measured
+20/30 with the misses documented below.)
+Per-intent status (measured 2026-10, probe `scratch/jev_intent_probe.py`):
+shipped ONLY the `list_all` row: k=15 vec-only + stronger enumerating
+prompt (walks all excerpts, explicit skip-marks; total count still dropped
+— small-model ceiling, not a routing bug). The `out_of_scope` row stays
+OFF — RU procedural and typo-short queries misrouted to abstain at
+0.68-0.70, and no threshold separates cleanly (wrong up to 0.90, right
+down to 0.44). `factual`/`procedural` swaps are same-config no-ops.
+
+Intent taxonomy (from measured needs, not armchair):
+`list_all | factual | procedural | out_of_scope | chitchat`
+(+ `system?`, `language?` in the same Jev round trip, amortizing one call).
+
+Per-intent config (each row measured or explicitly pending measurement):
+
+| intent (high conf) | k | retrieval path | prompt add-on | evidence |
+|---|---|---|---|---|
+| `list_all` | 12–15 | vec-only | "list ALL matches, don't stop at first" | race eval: vec 6–7/9 vs hyb 3/9 (hybrid HURTS lists — BM25 rewards the rare word in monster lore); generation dropped 6→2 without the prompt |
+| `factual` / `procedural` | 5 | hybrid | standard | 5/5 top-5 on golden_qa |
+| `out_of_scope` / `chitchat` | 0 | off | abstain, no retrieval, no LLM | saves seconds + full generation cost per hit |
+| any (low conf) | 5 | hybrid | standard | = today's path, the universal fallback |
+
+Notes:
+- k=15 alone does NOT fix lists (measured: same 2 races) — slots without
+  composition (vec-only) and without the list-ALL prompt change nothing.
+- Serving is now deterministic (exact numpy cosine in `search()`, HNSW
+  traversal dropped after three measured blindness episodes) — so intent
+  measurements above are reproducible, not lottery.
+- Eval: recall metric (names found / names total, see `scratch/race_eval.py`)
+  alongside existing hit/miss; each intent row needs its no-regression proof
+  on the other rows before it ships.
+
+### Pilot: passage gate on top-5 (evidence/drop now, conflict later)
+
+Pulled forward from Phase 3 (key arrived early): gate retrieved passages
+before generation, one Jev call per passage (gate width follows intent:
+20 for lists — recall breadth, 10 otherwise — safety margin over k=5;
+explicit --gate-k wins; measured: fireball spell sat at rank ~6-10).
+Four Noul questions per
+call, adapted from the official RAG-passages cookbook
+(docs.typesafe.ai/cookbooks/classifying_rag_passages):
+`is_relevant / contains_answer_evidence / contradicts_query_premise /
+contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
+
+- `route()` lives in code with a THRESHOLDS dict (cookbook starting values:
+  injection>0.70 exclude; contradicts>0.70 conflict-track;
+  relevant<0.45 exclude; evidence>0.55 include; else exclude). Policy =
+  constants: re-routing costs zero API calls.
+- DecisionLog JSONL (their JsonCache idea = our DecisionLog): every
+  decision + confidence + tokens + latency; replay/debug free.
+- Wire point: ask.py flow between `hybrid_search` and `answer()`,
+  behind `--jev`. Model version pinned (`jev-1.13.0`; 1.12 retired mid-pilot —
+  the fallback it forced is why pins exist).
+  Parallel fan-out, small pool (rate limits).
+- Cost: ~20 passages × ~400 tokens ≈ $0.0003/query at the official $0.042/M
+  (docs still print $0.42/M in places — a 10x discrepancy to recheck
+  on the bill). Measured total gate spend stays in thousandths of a cent.
+- Eval (done): golden_qa + 2 negatives before/after — zero false drops,
+  distractors cut on 4/5, stays. Conflict block needs false-premise evals
+  when its turn comes.
+- Deps: `typesafe_sdk` (verify package name at install; fallback: raw POST
+  to api.typesafe.ai/v1/systemone). Key: `TYPESAFE_API_KEY` (set).
+- Conflict block: explicitly NOT in the pilot. The call already asks
+  `contradicts_query_premise`; second iteration adds the separate conflict
+  evidence block + "report conflicts" prompt line + false-premise eval
+  queries. Deferred, not dropped.
+
+### Phased roadmap (each phase has a kill criterion)
+
+- Phase 0 (done): generate shipped, `golden_qa` baseline measured.
+- Phase 1 (shipped, scoped): intent detection only — Jev Choice behind
+  `--no-intent` escape hatch; out_of_scope behavior OFF. A/B on `golden_qa`
+  + robustness probe (typos/reversed/DE/FR) in `scratch/jev_intent_probe.py`.
+- Phase 2: slot D. Zero runtime risk, anytime.
+- Phase 3 (shipped): slot B gate behind `--jev`; KILL if no measured gain
+  (measured instead: zero false drops, distractors cut on 4/5 — stays).
+- Phase 4: slot C, only for Medical STRICT.
+- Resolved: early-access key (`TYPESAFE_API_KEY`) obtained mid-project.
+
+## 5. Web architecture (FastAPI + htmx/Alpine.js)
+
+Decision (2026-10): Build a real website, not a Streamlit demo.
+Backend: FastAPI — reuses core pipeline (`retrieve`, `llm`, `decide`) untouched.
+Frontend: htmx + Alpine.js — server-rendered HTML, minimal JS, SSE streaming.
+
+Rationale:
+- Streamlit is demo-grade; no auth, no SSE control, hard to style, session state tied to Python process.
+- FastAPI + htmx: single `templates/chat.html`, SSE via `EventSource`, Alpine for UI state (sidebar, streaming buffer).
+- Perceived speed: first token in ~1s via SSE while generation completes.
+- BYOK: API keys in localStorage (frontend) with server .env fallback — no server key storage.
+- Replaces `app.py` stub; entry point `uv run python -m ragout.server`.
+
+Endpoints:
+- `GET /` → serves `chat.html`
+- `POST /chat/stream` → SSE: yields tokens, final payload includes sources + retrieved chunks
+- `POST /chat` → non-streaming fallback (same response shape)
+- `POST /search` → returns retrieved chunks for "Show chunks" expander
+- `GET /health` → liveness/readiness
+
+Request body (all optional, sensible defaults):
+```json
+{
+  "query": "string",
+  "system": "dnd-5e",
+  "k": 5,
+  "provider": "gemini",
+  "books": "all",
+  "jev": false,
+  "no_intent": false,
+  "content_only": false,
+  "api_keys": {"gemini": "...", "groq": "...", "typesafe": "..."}
+}
+```
+
+Frontend flow:
+1. Load `chat.html` → Alpine initializes state from localStorage (keys, settings)
+2. User submits → `EventSource` to `/chat/stream` with JSON body
+3. Stream tokens → append to current message bubble
+4. On `event: done` → parse final JSON, render sources, enable "Show chunks" button
+5. "Show chunks" → `htmx.post('/search')` → swap into expander
+
+Dependencies to add: `fastapi`, `uvicorn`, `jinja2`, `python-multipart`.
+
+Problem: noisy queries dilute the embedding average and pull wrong
+neighborhoods (measured: `правилах/rules` anchor front-matter; lone `3`
+matches hundreds of chunks). Clean the query, never the chunks (chunk text
+goes to the LLM for humans to read).
+
+- **Baseline: stopwords.** Source: `stopwordsiso` (multilingual UA/RU/EN
+  out of the box — better than hand lists). Shipped WITHOUT the planned
+  domain tail; instead a minimal `_KEEP_WORDS = {"long", "full"}` guard,
+  because the EN list eats the long/short-rest and full/half-plate
+  contrasts (measured before wiring). Applied to the query only, before
+  both `encode()` and BM25 tokenize; fallback to the raw query if cleaning
+  empties it. Harness verdict: neutral (12/3/2, all SAME) — kept on ~zero
+  cost/risk, kill criterion stays armed.
+- **Known flaw of the layer.** Blind lists cut without context — classic
+  `to be or not to be` → empty. Prepositions carrying meaning
+  (`під водою`) die alongside junk. So stopwords are a first-line
+  heuristic, not the final answer.
+- **Replacement: Jev term-judging (needs `jv_live_*` key).**
+  Context-aware cleaning via dynamic yes/no questions over the query's own
+  words (labels are set at inference time, multi-question per round trip):
+  `Привіт! Підкажи, як працює заклинання під водою?` →
+  `правила заклинання під водою` (preposition survives — it matters).
+  Kill criterion: A/B vs stopwords on the same matrices; no gain → removed,
+  stopwords stay.
+- **Mandatory diagnostic before any cleaning layer:** the 2×2 matrix
+  (language × length) separating the language gap from the length effect —
+  so we never fix the wrong disease (length was acquitted this way).
+
+## 6. Query translation fan-out (language gap)
+
+Observed: query language strongly shifts recall (UA `Які підкласи є у жерця`
+vs RU `Какие подклассы у жреца` hit different vector neighborhoods).
+Mechanism: e5-small cross-lingual UA->RU weaker than RU->RU, and BM25
+flat-zeros on cross-script queries (see `hybrid_search()` degrade-to-vec),
+so untranslated queries lose both halves.
+
+Shipped: direct MarianMT (Helsinki-NLP `opus-mt-*`: all six ordered pairs
+between uk/ru/en, local CPU, no pivot). `LangMap` (`sourcebook->lang` in
+`meta.json` + `lang` in chunk metadata, via `fast_langdetect` at index) resolves
+`--books` selection to distinct langs; query fan-out translates to each lang,
+per-lang `k = width // N` (equal split, `sum(k)==width` so Jev cost never grows),
+round-robin merge (reuse `per_book_search()` pattern). Translation ONLY for
+retrieval — Jev gate + answer prompt keep the raw query. Fail-safe: model
+missing/unusable -> raw query path. Original query kept as one variant (short
+queries translate poorly). Models auto-download at index time
+(`ensure_translation_packs` pre-warm, `local_files_only=False` overriding the
+embedding-model `HF_HUB_OFFLINE=1` default) and cache after first load —
+zero manual commands.
+Doctrine (2026-10-14): translation is precision, multilingual-e5 is the
+recall floor. Chunks stay native-language in one mixed index, so the
+encoder must stay multilingual — translation covers only the query side.
+A monolingual encoder would need the corpus translated per language
+(or per-language indexes) and would zero-out every uncovered pair
+(e.g. tomorrow's German book); multilingual degrades gracefully instead.
+Revisit only if the corpus ever becomes monolingual.
+Measured 2026-10-14: UA cleric-subclass query `Які підкласи у жерця` ->
+`Какие подклассы у жреца` (correct game terms); fan-out recall UA 0/4 -> 4/4
+(p.105 #2 + p.107 #4, all needles; round-robin en/ru split visible).
+Killed: Argos Translate (pivot uk->en->ru produced garbage on
+short queries: `подклассы->рецепты`, `жерця->алтаре`; direct uk<->ru packs
+don't exist in its index at all — do not retry).
+Killed: NLLB-200-distilled-600M + CT2-int8 as primary backend (measured
+2026-10-14: `жерця->жертве`, `races->гонки` on domain terms; 599MB + ~250ms,
+no better than bilingual MarianMT — demolished, incl. `ct2-models/`).
+Future: user-declared primary language (frontend setting) drives the pair
+matrix as (user_lang <-> book_lang) instead of today's fixed uk/ru/en
+query set — same Translator interface, LangMap already provides the
+book side, map entries stay convention-based
+(`Helsinki-NLP/opus-mt-{src}-{tgt}`).
+Mental model (librarian): per query look at (prompt_lang, book_langs) —
+know both -> translate; model missing but existing -> download once to the
+HF shelf, reuse forever; language unknown entirely -> search raw, never
+break. Server startup pre-warms the shelf from LangMap (web stage TODO)
+so the first query never stalls mid-request on a fresh machine.
+
+Alternative (documented, not installed): CTranslate2 int8 serving of the same
+OPUS-MT weights for lower latency.
+Engine `ctranslate2>=4.1.0` (4.8.3 verified, macOS ARM64 wheels, Apple
+Accelerate, CPU-only on Mac — no mps backend), `compute_type="int8"` +
+`translate_batch(beam_size=1)` ≈ 10-20ms/short-query (to be measured).
+Models: `opus-mt-uk-en/en-uk/uk-ru/ru-uk` ~75MB int8 each; `opus-mt-ru-en/en-ru`
+~200MB int8 each; all six ≈ 700MB-1GB. Install: `pip install
+"ctranslate2>=4.1.0" transformers tokenizers sentencepiece huggingface_hub`,
+one-time online convert `ct2-transformers-converter --model
+Helsinki-NLP/opus-mt-XX --output_dir ./ct2-models/XX --quantization int8`,
+then offline via `HF_HUB_OFFLINE=1 + local_files_only=True`. `faster-translate
+1.0.2` skipped (Bengali-only) — use raw ctranslate2+transformers singleton.
+Details: `.tmp/external-context/ctranslate2/`,
+`.tmp/external-context/helsinki-nlp/`. Revisit when translation exceeds ~5% of
+p95 latency under concurrent load, or short-query quality complaints persist —
+35ms saved is ~1% of a 3-7s RAG pipeline today, while +1GB image/RAM is paid
+on every deploy (see web-architecture cost reasoning).
+
+## 4. Killed experiments (why, with numbers — do not retry blindly)
+
+- **HNSW ANN serving (killed 2026-10).** Three measured blindness episodes:
+  true 0.83-cosine neighbors absent even from top-50 while exact numpy
+  ranked them #0 (vectors/data verified perfect first: no NaN, unit norms,
+  stored==fresh). Same code+index served different results across rebuilds;
+  query micro-perturbations (`Як` dropped) flipped whole result sets.
+  Replaced with exact numpy cosine in `search()` (ms at 5k vectors; Chroma
+  kept as store + filter + persistence). Revisit ANN only when the corpus
+  grows 10-50x — with the exact-vs-served ritual as the acceptance gate.
+   Revisit 2026-10-20 (`scratch/ann_probe.py`, 9 queries, same embedding +
+   same where both arms): translation fixed the cross-language slice —
+   both cleric queries 10/10 overlap, zero blind chunks — but blindness
+   persists same-language (grapple 2/10, fireball 4/10, blind chunks absent
+   even from ANN top-50). So the disease is not language clusters; suspect
+   entry-point sensitivity / small search_ef on defaults / where-filter
+   interacting with traversal. Numpy stays; cause investigation pending.
+   Cause found 2026-10-20 (`scratch/ann_probe.py --deep`, where x fetch
+   matrix): where-filter innocent (nofilter_n50 identical to where_n50);
+   n200 fetch rescues everything (grapple 8/8, fireball 6/6) with or
+   without where. So the graph reaches the chunks fine — ANN approximate
+   ranking just pushes exact-top-10 down to ranks 50-200 on these queries
+   and n=50 truncates them. Fix direction if ANN ever returns: over-fetch
+   (n~200) + exact rerank top-k, not entry-point tuning.
+- **Section breadcrumbs in chunk text (killed 2026-10).** Idea: prefix every
+  chunk with its section path (`Races > Dwarf`) so sections travel together.
+  Result: net-negative on golden (fireball PASS→FAIL, ua-long hyb 2→0) with
+  only narrow wins (en-short hyb 3→5). Mechanisms: (1) two-column pages
+  interleave blocks across columns, so nearest-preceding headings misattribute
+  (Fireball entry labeled `Fire Shield`); (2) shared prefixes compress the
+  similarity margins that precise queries rely on. Code removed entirely
+  (git history preserves it); primary objective (list recall)   unmoved.
+  Revisit only with column-aware heading assignment, not before.
+- **Smaller chunks (measured 2026-10, kept 800/120).** In-memory A/B over
+  identical pipeline (same cleaning/glue/encoder/stopwords/BM25/RRF/depth 50,
+  `scratch/chunk_size_experiment.py`): 800/120 → 17/6 PASS/FAIL;
+  500/75 → 14/9; 400/60 → 13/10, strictly monotonic decay. Mechanism:
+  fragmentation breaks name↔fact co-location that glued 800-char chunks
+  preserve (heading separated from `8d6`, price separated from `Латы`).
+  Latency side: bulk ~flat (42–46s, batching), per-query ~35ms everywhere
+  (one query vector dominates) — the only real win would be ~2x smaller LLM
+  context, not worth precision loss on factoids. `parse_pdf` keeps
+  `chunk_size`/`chunk_overlap` params for future experiments; prod default
+  stays 800/120, no rebuild needed.
