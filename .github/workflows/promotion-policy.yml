@@ -1,0 +1,94 @@
+name: Promotion policy
+
+# Allowed merge directions (docs/branching.md). Required status check.
+#
+#   feature|fix|chore|hotfix|ci/<slug>  -> development   regular task
+#   dependabot/*                        -> development   dependency updates
+#   main                                -> development   back-merge after a release
+#   release/prod-vX.Y.Z                 -> main          planned production release
+#   hotfix/<slug>                       -> main          incident, no release branch
+#   release-please--*                   -> main          version bump + changelog
+#
+# `development` is a dead-end integration branch: it is never the head of a
+# PR. Releases are assembled in release/prod-vX.Y.Z cut from main, so an
+# unfinished task sitting in development never reaches production.
+
+on:
+  pull_request:
+    branches: [development, main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  promotion-policy:
+    # Do not rename: referenced as a required status check.
+    name: promotion-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate promotion path
+        shell: bash
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_REPOSITORY: ${{ github.event.pull_request.base.repo.full_name }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          TOPIC='^(feature|fix|chore|hotfix|ci)/[a-z0-9][a-z0-9._-]*$'
+          # Regex, not a glob: release/prod-v* would also accept release/prod-v.0.1.
+          RELEASE='^release/prod-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+
+          fail() {
+            echo "::error::Merge direction not allowed: $HEAD_REF -> $BASE_REF. $1"
+            {
+              echo "## ❌ Merge direction not allowed"
+              echo
+              echo "\`$HEAD_REF\` → \`$BASE_REF\`: $1"
+              echo
+              echo "| From | To | When |"
+              echo "| --- | --- | --- |"
+              echo "| \`feature\|fix\|chore\|hotfix\|ci/<slug>\` | \`development\` | regular task |"
+              echo "| \`dependabot/*\` | \`development\` | dependency update |"
+              echo "| \`main\` | \`development\` | back-merge after a release |"
+              echo "| \`release/prod-vX.Y.Z\` | \`main\` | planned release |"
+              echo "| \`hotfix/<slug>\` | \`main\` | incident |"
+              echo "| \`release-please--*\` | \`main\` | version bump |"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+          [[ "$HEAD_REPOSITORY" == "$BASE_REPOSITORY" ]] || fail "PRs must come from a branch of this repository, not a fork."
+
+          case "$BASE_REF" in
+            main)
+              if [[ "$HEAD_REF" =~ $RELEASE ]]; then
+                echo "Production release: $HEAD_REF -> main"
+              elif [[ "$HEAD_REF" =~ ^hotfix/ ]]; then
+                echo "::notice::Hotfix into main. After merging: back-merge main -> development, or the fix lives only in production."
+              elif [[ "$HEAD_REF" == release-please--* ]]; then
+                echo "Release PR: $HEAD_REF -> main"
+              elif [[ "$HEAD_REF" == "development" ]]; then
+                fail "development is a dead-end integration branch. Pick tasks into release/prod-vX.Y.Z (cut from main) and merge that."
+              elif [[ "$HEAD_REF" == release/prod-v* ]]; then
+                fail "Name does not match release/prod-vX.Y.Z. Use Actions -> Create governed branch."
+              else
+                fail "main accepts release/prod-vX.Y.Z, hotfix/<slug> or the release-please PR. Merge regular work into development."
+              fi
+              ;;
+            development)
+              if [[ "$HEAD_REF" =~ $TOPIC || "$HEAD_REF" == "main" || "$HEAD_REF" == dependabot/* ]]; then
+                echo "Accepted: $HEAD_REF -> development"
+              elif [[ "$HEAD_REF" == release/* ]]; then
+                fail "Release branches flow into main only."
+              else
+                fail "Branch name must match feature|fix|chore|hotfix|ci/<slug> (lowercase). Use Actions -> Create governed branch."
+              fi
+              ;;
+            *)
+              fail "This target branch is not part of the promotion model."
+              ;;
+          esac
+          echo "## ✅ \`$HEAD_REF\` → \`$BASE_REF\` allowed" >> "$GITHUB_STEP_SUMMARY"
