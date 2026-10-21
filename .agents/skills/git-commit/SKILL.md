@@ -25,7 +25,7 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`,
 `ci`, `chore`, `revert`. Breaking change: `feat!:` or a `BREAKING CHANGE:` footer.
 
 Scopes used in this repo: `ingest`, `index`, `retrieve`, `translate`,
-`decide`, `llm`, `pipeline`, `web` (server + templates), `evals`, `cli`,
+`decide`, `llm`, `pipeline`, `evals`, `cli`,
 `agents` (agent setup: CLAUDE.md/AGENTS.md/skills/hooks), `docs`.
 
 ## Workflow

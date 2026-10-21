@@ -39,7 +39,8 @@ will not be built, and anything vague here becomes a clarifying question later.
    - 7.1 UX / flows (CLI flags, web UI click-path, API shape)
    - 7.2 Key features — each with acceptance criteria
    - 7.3 Technology (only if relevant; name the module: `ingest`, `index`,
-     `retrieve`, `translate`, `decide`, `llm`, `pipeline`, `server`)
+     `retrieve`, `translate`, `decide`, `llm`, `pipeline`; web/API → the
+     `ragout-server` repo)
    - 7.4 Assumptions — what we believe but have not measured
    - 7.5 Fail-safe behavior — what happens when a model, detector, gate or
      provider fails (the raw-query path must keep working)

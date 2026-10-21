@@ -224,49 +224,21 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
 - Phase 4: slot C, only for Medical STRICT.
 - Resolved: early-access key (`TYPESAFE_API_KEY`) obtained mid-project.
 
-## 5. Web architecture (FastAPI + htmx/Alpine.js)
+## 5. Web architecture — moved out of the core
 
-Decision (2026-10): Build a real website, not a Streamlit demo.
-Backend: FastAPI — reuses core pipeline (`retrieve`, `llm`, `decide`) untouched.
-Frontend: htmx + Alpine.js — server-rendered HTML, minimal JS, SSE streaming.
-
-Rationale:
-- Streamlit is demo-grade; no auth, no SSE control, hard to style, session state tied to Python process.
-- FastAPI + htmx: single `templates/chat.html`, SSE via `EventSource`, Alpine for UI state (sidebar, streaming buffer).
-- Perceived speed: first token in ~1s via SSE while generation completes.
-- BYOK: API keys in localStorage (frontend) with server .env fallback — no server key storage.
-- Replaces `app.py` stub; entry point `uv run python -m ragout.server`.
-
-Endpoints:
-- `GET /` → serves `chat.html`
-- `POST /chat/stream` → SSE: yields tokens, final payload includes sources + retrieved chunks
-- `POST /chat` → non-streaming fallback (same response shape)
-- `POST /search` → returns retrieved chunks for "Show chunks" expander
-- `GET /health` → liveness/readiness
-
-Request body (all optional, sensible defaults):
-```json
-{
-  "query": "string",
-  "system": "dnd-5e",
-  "k": 5,
-  "provider": "gemini",
-  "books": "all",
-  "jev": false,
-  "no_intent": false,
-  "content_only": false,
-  "api_keys": {"gemini": "...", "groq": "...", "typesafe": "..."}
-}
-```
-
-Frontend flow:
-1. Load `chat.html` → Alpine initializes state from localStorage (keys, settings)
-2. User submits → `EventSource` to `/chat/stream` with JSON body
-3. Stream tokens → append to current message bubble
-4. On `event: done` → parse final JSON, render sources, enable "Show chunks" button
-5. "Show chunks" → `htmx.post('/search')` → swap into expander
-
-Dependencies to add: `fastapi`, `uvicorn`, `jinja2`, `python-multipart`.
+Decision (2026-10-21): split into three repos (ADR-0001 in `ragout-server`
+`docs/adr/`). Context: the FastAPI + htmx app (`server.py`, `chatlog.py`,
+`templates/chat.html`) lived inside the core package, pulling web deps into
+every CLI/eval install and coupling UI releases to retrieval releases.
+Decision: this repo keeps only the RAG core (ingest → index → retrieve →
+gate → answer, `run_query`). `ragout-server` owns HTTP/SSE, BYOK key
+handling, translation pre-warm and the chat log, calling the core only
+through its `RagCore` adapter → `run_query`. `ragout-client` (React) owns
+the UI. Alternatives: keep a monorepo (rejected — web deps + mixed
+release cadence). Impact: dropped `fastapi`, `uvicorn`, `jinja2`,
+`streamlit` and the `ragout-server` script from the core; the old
+htmx implementation stays in git history (pre-`chore/extract-backend`)
+as reference for porting the query/SSE endpoints into `ragout-server`.
 
 Problem: noisy queries dilute the embedding average and pull wrong
 neighborhoods (measured: `правилах/rules` anchor front-matter; lone `3`
@@ -340,7 +312,7 @@ book side, map entries stay convention-based
 Mental model (librarian): per query look at (prompt_lang, book_langs) —
 know both -> translate; model missing but existing -> download once to the
 HF shelf, reuse forever; language unknown entirely -> search raw, never
-break. Server startup pre-warms the shelf from LangMap (web stage TODO)
+break. Server startup pre-warms the shelf from LangMap (`ragout-server`)
 so the first query never stalls mid-request on a fresh machine.
 
 Term carry-through (2026-10-21, `carry_terms`). MarianMT paraphrases

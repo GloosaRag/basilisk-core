@@ -80,7 +80,7 @@ def main() -> None:
     args = parser.parse_args()
 
     # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
-    # gate) lives in ragout.pipeline and is shared with the web server.
+    # gate) lives in ragout.pipeline and is shared with ragout-server.
     opts = QueryOptions(
         k=args.k,
         gate_k=args.gate_k,

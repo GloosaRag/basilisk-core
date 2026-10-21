@@ -45,9 +45,11 @@ PDF -> ingest (clean, chunk 800/120, page_type tags)
 
 Invariants (every change must keep them):
 
-- **One pipeline.** `ragout.pipeline.run_query` is shared by `ask.py` (CLI)
-  and `ragout.server` (web). Behavior is identical for both; neither
-  re-implements retrieval or answering.
+- **One pipeline.** `ragout.pipeline.run_query` is the single entry point
+  for `ask.py` (CLI) and every external consumer (`ragout-server`, a
+  separate repo). No consumer re-implements retrieval or answering.
+- **Core only.** No web framework, HTTP API, UI or chat log in this repo —
+  they live in `ragout-server` / `ragout-client`.
 - **Exact serving.** `search()` ranks with exact numpy cosine over Chroma
   `get()` pages. Chroma is store + filter + persistence only. `hnsw:*`
   params are vestigial. No ANN without the exact-vs-served check (§4 of
@@ -75,9 +77,7 @@ Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
   `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
   MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
   matter scan · `llm.py` Gemini/Groq providers + answer prompt ·
-  `pipeline.py` shared `run_query` · `server.py` FastAPI + SSE ·
-  `chatlog.py` JSONL chat artifact
-- `templates/chat.html` — single-template UI (htmx/Alpine)
+  `pipeline.py` shared `run_query`
 - `tests/` — unittest suite · `evals/` — golden_qa + $0 retrieval harness ·
   `scripts/` — language-gap diagnostics
 - `TODO.md` roadmap · `ARCHITECTURE.md` decisions with numbers ·
@@ -131,7 +131,7 @@ Commands by intent:
 already showed. Shared symbols that always need `impact` first:
 `run_query`, `QueryOptions`, `QueryResult`, `search`, `hybrid_search`,
 `fanout_search`, `per_book_search`, `answer`, `LLMProvider`, `Translator`,
-`route`, `answer_payload`.
+`route`.
 
 ---
 
@@ -160,7 +160,6 @@ uv run python -m unittest discover -s tests    # full suite — must stay green
 uv run python -m unittest tests.test_pipeline  # one file
 uv run python ask.py "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline
 uv run python -m ragout.retrieve "query" --k 5 [--hybrid]             # retrieval only, no LLM
-uv run python -m ragout.server                 # web UI :8000 (pre-warms translation models, ~30s first boot)
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
 uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
 uv run python -m ragout.ingest data/raw/Book.pdf            # PDF -> JSONL
@@ -263,7 +262,9 @@ Calibrate by size:
 - ❌ Print, log, commit or paste API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`,
   `TYPESAFE_API_KEY`) or put them in chat logs — presence flags only.
 - ❌ Commit books, indexes, processed chunks, chat logs or `.env`.
-- ❌ Fork the pipeline: CLI and server must both go through `run_query`.
+- ❌ Fork the pipeline: the CLI and every consumer go through `run_query`.
+- ❌ Add web/HTTP/UI code to the core — it belongs in `ragout-server` /
+  `ragout-client`.
 - ❌ Send the translated query to the Jev gate or the answer prompt.
 - ❌ Reintroduce ANN serving, breadcrumbs, smaller chunks, Argos, NLLB-CT2
   primary or EasyNMT without new evidence and the user's OK.

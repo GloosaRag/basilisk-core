@@ -1,9 +1,9 @@
-"""Step 6 — Shared Q&A pipeline (CLI + web server).
+"""Step 6 — Shared Q&A pipeline (CLI + external consumers).
 
 ask.py's pipeline extracted verbatim: intent -> width ->
 fanout_search(mode_fn) -> gate -> answer. Zero behavior change:
 width-invariant + fail-safe rules live here once; ask.py is a thin CLI
-wrapper and server.py reuses run_query().
+wrapper and ragout-server (separate repo) reuses run_query().
 
 Core retrieve/llm/decide are called, never duplicated. Pure where possible:
 width/mode resolution are pure; intent/gate stages keep their fail-safe
@@ -204,8 +204,8 @@ def run_query(query: str, provider: LLMProvider,
               opts: QueryOptions = QueryOptions()) -> QueryResult:
     """Full pipeline: retrieve() then answer() with the RAW query.
 
-    Answer errors propagate (CLI prints exit 1, server returns an error
-    envelope) — only intent/gate stages are fail-safe silenced.
+    Answer errors propagate (CLI prints exit 1, ragout-server returns an
+    error envelope) — only intent/gate stages are fail-safe silenced.
     """
     res = retrieve(query, opts)
     text = answer(query, res.hits, provider, list_all=res.list_all)
