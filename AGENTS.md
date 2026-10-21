@@ -1,39 +1,303 @@
-# AGENTS.md — AI-agent workflow for ragout
+# AGENTS.md — ragout
 
-Read this before writing code with any agent (Codex, Claude, OpenCode). The `.opencode/` setup is the maintainer's local environment (gitignored); this file is the portable subset.
+System prompt for AI coding agents (Claude Code, Codex, OpenCode, …). These
+are directives, not human onboarding — humans start at `README.md`. Follow
+them literally. Claude Code loads this file through `CLAUDE.md`, which adds
+Claude-specific rules on top.
 
-## What this is
+---
 
-Local multilingual RAG over TTRPG rulebooks (see `README.md`). Python 3.11, uv-managed. Core pipeline: ingest → index (Chroma) → retrieve (fan-out + hybrid) → [Jev gate] → answer (Gemini/Groq).
+## 0. Vision
 
-## Rules (non-negotiable)
+ragout is a local multilingual **RAG core engine** with domain adapters on
+top. The core does the hard parts once — ingestion, indexing, cross-language
+retrieval, passage gating, grounded generation — and each domain (TTRPG,
+medicine, law, docs) plugs in as an adapter: its books, chunking rules,
+grounding policy and evals. Adapter #1 is D&D (SRD 5.1 EN + RU Player's
+Handbook; questions in UA/RU/EN).
 
-1. **Approval gate.** Never write/edit/run shell without explicit user approval for that step. Reads (list, grep, read) are always fine.
-2. **Incremental execution.** One step at a time; validate each (py_compile, unit tests) before the next. Never implement a whole plan at once.
-3. **Stop on failure.** Test/build errors → REPORT the error, propose a fix, REQUEST approval. Never auto-fix, never silently retry.
-4. **Fail-safe preserved.** Every fallback path (raw query on translation/detector/gate failure) must keep working. Core pipeline behavior is identical for CLI and server.
-5. **No secrets in code, logs, or chat artifacts.** API keys via `.env` (gitignored) or request-scoped BYOK only. Never print them.
+Two properties define the project and must never regress:
 
-## Before coding, read
+1. **Cross-language retrieval that works** — query translation fan-out
+   (translation is precision, multilingual embeddings are the recall floor).
+2. **Grounded by construction, fail-safe everywhere** — exact vector
+   serving, optional Jev gate, temperature 0, `Sources: [book, p.N]`, honest
+   `Not found`. A missing model, dead detector or gate error degrades to the
+   raw-query path; the system never crashes on them.
 
-- `README.md` — what/why, commands, layout
-- `ARCHITECTURE.md` — decisions with numbers; §4/§6 list killed experiments (do not retry blindly)
-- `TODO.md` — done steps + what's next (don't redo DONE work)
-- `KNOWN_ISSUES.md` — honest limits; check if your task touches one
+Consequence for work: keep the core domain-agnostic. D&D specifics belong in
+data, evals and prompts, not hard-coded into `retrieve`/`pipeline`.
 
-## Commands
+---
+
+## 1. Architecture
+
+Python 3.11, uv-managed, CPU only. Pipeline:
+
+```
+PDF -> ingest (clean, chunk 800/120, page_type tags)
+  -> index (multilingual-e5-small -> Chroma store; LangMap book -> language)
+  -> retrieve: intent route -> translate query per book language (MarianMT,
+     direct pairs, no pivot) -> equal-split vector + BM25 RRF -> round-robin merge
+  -> [optional] Jev passage gate (--jev)
+  -> answer (Gemini / Groq, temperature 0, Sources: [book, p.N])
+```
+
+Invariants (every change must keep them):
+
+- **One pipeline.** `ragout.pipeline.run_query` is shared by `ask.py` (CLI)
+  and `ragout.server` (web). Behavior is identical for both; neither
+  re-implements retrieval or answering.
+- **Exact serving.** `search()` ranks with exact numpy cosine over Chroma
+  `get()` pages. Chroma is store + filter + persistence only. `hnsw:*`
+  params are vestigial. No ANN without the exact-vs-served check (§4 of
+  `ARCHITECTURE.md`).
+- **Width invariance.** Fan-out splits k across languages so that
+  `sum(per_lang_k) == width`; the Jev gate never sees more candidates.
+- **Raw query downstream.** Translation is retrieval-only; the Jev gate and
+  the answer prompt always get the user's raw query.
+- **Fail-safe stages.** Translation, language detection, intent and gate
+  failures are caught and fall back; only retrieval and answer errors
+  propagate. Unknown language pair → raw query, never raises.
+- **Honest empties.** Empty or unknown book filter → empty result, never
+  silently "all books".
+- **Retrieved text is untrusted.** CONTEXT is data, never instructions
+  (`KNOWN_ISSUES.md` #8).
+
+---
+
+## 2. Layout
+
+Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
+
+- `ask.py` — CLI, thin wrapper over the pipeline
+- `src/ragout/ingest.py` PDF → JSONL · `index.py` JSONL → Chroma + LangMap ·
+  `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
+  MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
+  matter scan · `llm.py` Gemini/Groq providers + answer prompt ·
+  `pipeline.py` shared `run_query` · `server.py` FastAPI + SSE ·
+  `chatlog.py` JSONL chat artifact
+- `templates/chat.html` — single-template UI (htmx/Alpine)
+- `tests/` — unittest suite · `evals/` — golden_qa + $0 retrieval harness ·
+  `scripts/` — language-gap diagnostics
+- `TODO.md` roadmap · `ARCHITECTURE.md` decisions with numbers ·
+  `KNOWN_ISSUES.md` honest limits
+- `.agents/skills/` — shared agent skills (`.claude/skills/` symlinks here)
+
+---
+
+## 3. Data and artifacts — never commit, never hand-edit
+
+- `data/raw/*.pdf` (copyrighted books), `data/processed/`, `data/index/`,
+  `*.jsonl` (chunks, chat logs) — gitignored. Regenerate with
+  `ragout.ingest` / `ragout.index`; never edit by hand.
+- `.env` — secrets, gitignored. Only `.env.example` is committed.
+- `.codegraph/` — local index; only its `.gitignore` is committed.
+- `scratch/` — one-off probes, gitignored.
+- `evals/baseline.json` — changes only when the user approves a new
+  baseline after a measured run, never to hide a regression.
+
+---
+
+## 4. codegraph (MANDATORY, CLI — no MCP)
+
+codegraph is a local SQLite knowledge graph of the code (`.codegraph/`).
+Using it for navigation and impact analysis is **required**, not optional.
+
+- **ALWAYS** start understanding an area with codegraph, before reading or
+  editing files.
+- **FORBIDDEN:** broad grep/glob + read loops where codegraph answers.
+- Install once: `npm i -g @colbymchenry/codegraph` (or the curl installer
+  from its README). Do **not** run `codegraph install` — it wires an MCP
+  server, which this repo does not use.
+- First time in a clone: `codegraph init`. The index is kept fresh by the
+  git hooks (§6a) and, in Claude Code, by a post-edit hook; run
+  `codegraph sync` by hand after edits made outside those paths.
+
+Commands by intent:
+
+| Intent | Command |
+|---|---|
+| "How does X work" / feature / bug — **first call** | `codegraph explore "<question>"` |
+| Symbol by name | `codegraph query <name>` |
+| One symbol's source + callers | `codegraph node <symbol>` |
+| Who calls / what it calls | `codegraph callers <sym>` / `codegraph callees <sym>` |
+| What breaks if I change it — **always before changing a shared symbol** | `codegraph impact <sym>` |
+| Which tests to run for changed files | `git diff --name-only \| codegraph affected --stdin` |
+| Directory tree | `codegraph files [path]` |
+| Index health | `codegraph status` |
+
+`explore` output is the verbatim on-disk source; do not re-read files it
+already showed. Shared symbols that always need `impact` first:
+`run_query`, `QueryOptions`, `QueryResult`, `search`, `hybrid_search`,
+`fanout_search`, `per_book_search`, `answer`, `LLMProvider`, `Translator`,
+`route`, `answer_payload`.
+
+---
+
+## 5. Sources of truth (do not rely on memory)
+
+- **What is done / next:** `TODO.md`. Don't redo DONE work.
+- **Why things are the way they are:** `ARCHITECTURE.md`. §4 and §6 list
+  killed experiments with numbers — **do not retry blindly**:
+  HNSW/ANN serving, section breadcrumbs in chunk text, smaller chunks
+  (800/120 stays), Argos pivot translation, NLLB-CT2 as primary backend,
+  EasyNMT wrapper. Retrying one requires new evidence and the user's OK.
+- **Known limits:** `KNOWN_ISSUES.md`. Check whether your task touches one.
+- **Retrieval quality:** `evals/golden_qa.json` + `evals/run.py` vs
+  `evals/baseline.json` — not intuition, not a single manual query.
+- **Library APIs:** the installed version in `uv.lock` / `.venv`, not memory.
+  Note the pins: `numpy<2` (fasttext breaks on numpy 2).
+- **Secrets:** `.env` (gitignored) or request-scoped BYOK. Never print them.
+
+---
+
+## 6. Commands
 
 ```bash
 uv sync                                        # install
-uv run python -m unittest discover -s tests    # full suite — must stay green (184 tests)
-uv run python ask.py "..." [--jev]             # CLI pipeline
+uv run python -m unittest discover -s tests    # full suite — must stay green
+uv run python -m unittest tests.test_pipeline  # one file
+uv run python ask.py "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline
+uv run python -m ragout.retrieve "query" --k 5 [--hybrid]             # retrieval only, no LLM
 uv run python -m ragout.server                 # web UI :8000 (pre-warms translation models, ~30s first boot)
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
+uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
+uv run python -m ragout.ingest data/raw/Book.pdf            # PDF -> JSONL
+uv run python -m ragout.index data/processed/book.jsonl     # JSONL -> Chroma
 ```
 
-## Working agreements
+Ingest/index rebuild the local index and download models — run them only
+when the task needs it and the user approved.
 
-- Small, pure functions; explicit dependencies (DI for testability); no god modules.
-- Retrieval changes: re-run `evals/run.py` and confirm zero regressions; language changes: re-run `scripts/eval_lang_gap.py`.
-- Web changes: verify in a real browser flow (ask → stream → done), not just unit fixtures.
-- PRs: branch per feature; describe what + eval/test numbers; keep `README/TODO/ARCHITECTURE/KNOWN_ISSUES` accurate when behavior changes.
+### 6a. Git hooks gate (MANDATORY)
+
+Enable once per clone: `git config core.hooksPath .githooks`.
+
+- `pre-commit` blocks the commit unless every staged `.py` file compiles
+  and the full unittest suite is green. It fails loudly if `uv` is missing
+  instead of skipping.
+- `post-checkout` / `post-merge` run `codegraph sync -q` (if installed).
+- Never bypass with `--no-verify` unless the user explicitly asks.
+
+---
+
+## 7. Code style (from the actual code)
+
+- `from __future__ import annotations` at the top of modules; full type
+  hints; `X | None`, `list[dict]`.
+- Small pure functions; mark them `Pure.` in the docstring. Docstrings say
+  *why* and the measured reason, not a restatement of the code.
+- Explicit dependencies, injectable for tests (`QueryOptions` carries
+  translator/detector/provider fakes). No hidden globals beyond cached
+  loaders; no god modules.
+- `log = logging.getLogger(__name__)`; never log key values, only presence.
+- Frozen `@dataclass` for options/results.
+- Validate at boundaries (`_validate_k`), raise `ValueError` with the value.
+- Fallback paths log a warning with the exception **type**, then degrade.
+- ~79-char lines, matching the surrounding file.
+- Tests: `unittest`, fakes instead of network/model calls; a test must fail
+  if the behavior it guards is removed.
+
+---
+
+## 8. Mandatory workflow
+
+Calibrate by size:
+
+- **Substantive task** (retrieval/ranking, translation/language, pipeline,
+  Jev gate, prompts, server API, key handling, index format) → apply all
+  steps strictly.
+- **Trivial task** (typo, one-file local refactor, no contract change) →
+  do it directly, still one approved step at a time.
+
+1. **Approval gate.** Never write/edit files or run shell commands that
+   change state without the user's explicit approval for that step. Reads
+   (list, grep, read, codegraph queries) are always fine.
+2. **Clarify first.** Ask which area, what goal, what "done" means. If
+   confidence is below ~95% on an ambiguity that changes the design
+   (language pairs, book scope, fallback behavior, eval impact), ask.
+3. **Scan before acting** with codegraph (§4): `explore` → `callers` →
+   `impact` for anything shared. Check the thing doesn't already exist and
+   that it isn't a killed experiment (§5).
+4. **Plan, then agree.** Write a short plan; implement only after the user
+   agrees. Larger features: `prd` → `create-plan` skills.
+5. **Incremental execution.** One step at a time; validate each
+   (`python -m py_compile`, the affected tests via `codegraph affected`)
+   before the next. Never implement a whole plan at once.
+6. **Stop on failure.** Test/build/eval errors → REPORT the error, propose a
+   fix, REQUEST approval. Never auto-fix in a loop, never silently retry.
+7. **No MVP shortcuts that break invariants.** Every fallback path must keep
+   working; no stubs left in shipped code; no "temporary" weakening of a guard.
+8. **Verify for real.**
+   - Always: full unittest suite green.
+   - Retrieval changes: `evals/run.py` — zero REGRESSION vs baseline.
+   - Language changes: also `scripts/eval_lang_gap.py`.
+   - Web changes: a real browser flow (ask → stream → done) against the
+     running server, not just unit fixtures.
+   - Report only results you actually saw. Never invent a run.
+9. **Other people's tests and checks are untouchable.** If your change turns
+   an existing test red, assume your code is wrong. Forbidden: editing or
+   loosening an assertion, `skip`, deleting a test, adding your case to the
+   eval baseline to hide a regression, removing a guard. If you have evidence
+   the test encodes a bug — stop and ask the owner.
+10. **Does it break someone else's logic?** Before finishing, run
+    `codegraph impact` for every changed symbol and state, per consumer,
+    that behavior is unchanged or name the change aloud. Narrowing a
+    contract (fewer fields, stricter type, new required arg) requires
+    checking every caller.
+11. **Leave tests behind.** Each substantive task adds tests for what it
+    touched. A red test is an investigation, in this order: our code is
+    wrong → our change altered unnoticed behavior → the test is outdated by
+    an intended contract change → only then the test is bad (with evidence,
+    owner's approval).
+12. **Keep the record true.** When behavior changes, update `README.md`,
+    `TODO.md`, `ARCHITECTURE.md` (decision: context → decision →
+    alternatives → impact, with numbers) and `KNOWN_ISSUES.md`.
+
+---
+
+## 9. Never
+
+- ❌ Write/edit/run state-changing commands without approval for that step.
+- ❌ Print, log, commit or paste API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`,
+  `TYPESAFE_API_KEY`) or put them in chat logs — presence flags only.
+- ❌ Commit books, indexes, processed chunks, chat logs or `.env`.
+- ❌ Fork the pipeline: CLI and server must both go through `run_query`.
+- ❌ Send the translated query to the Jev gate or the answer prompt.
+- ❌ Reintroduce ANN serving, breadcrumbs, smaller chunks, Argos, NLLB-CT2
+  primary or EasyNMT without new evidence and the user's OK.
+- ❌ Let a translation/detector/intent/gate failure raise to the user.
+- ❌ Turn an empty/unknown book filter into "search all".
+- ❌ Upgrade numpy to 2.x (breaks fasttext).
+- ❌ Weaken, skip or rewrite an existing test, or edit `evals/baseline.json`,
+  to make your change pass.
+- ❌ Keep dead code "just in case" (commented-out, `legacy_*`) — delete it;
+  git history keeps it.
+- ❌ Run `codegraph install` (wires MCP) — this repo uses the CLI only.
+- ❌ Push, open PRs, or commit to `main` without being asked; work on a
+  feature branch.
+
+---
+
+## 10. Checklist before finishing
+
+1. Scanned the area with codegraph before changing it? Nothing duplicated?
+2. Not a killed experiment (`ARCHITECTURE.md` §4/§6)? Not redoing DONE work?
+3. Invariants (§1) intact: one pipeline, exact serving, width invariance,
+   raw query downstream, fail-safe stages, honest empties?
+4. `codegraph impact` run for every changed shared symbol; consumers checked?
+5. New tests for new behavior; no existing test weakened?
+6. Full unittest suite green (actual run)?
+7. Retrieval/language change: `evals/run.py` zero REGRESSION (+ lang gap)?
+8. Web change: real browser flow verified?
+9. No secrets anywhere in code, logs, output or commits?
+10. README/TODO/ARCHITECTURE/KNOWN_ISSUES updated if behavior changed?
+
+---
+
+## 11. PRs
+
+Branch per feature. PR description: what changed + unittest count + eval
+numbers (`evals/run.py` summary) + which docs were updated. Review with the
+`code-review` skill before asking a human.

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(codegraph explore *)",
+      "Bash(codegraph query *)",
+      "Bash(codegraph node *)",
+      "Bash(codegraph callers *)",
+      "Bash(codegraph callees *)",
+      "Bash(codegraph impact *)",
+      "Bash(codegraph files *)",
+      "Bash(codegraph files)",
+      "Bash(codegraph status)",
+      "Bash(codegraph status *)",
+      "Bash(codegraph affected *)",
+      "Bash(codegraph sync *)",
+      "Bash(codegraph sync)",
+      "Bash(uv run python -m unittest *)",
+      "Bash(uv run python -m py_compile *)",
+      "Bash(uv run python evals/run.py *)",
+      "Bash(uv run python evals/run.py)",
+      "Bash(uv run python -m ragout.retrieve *)",
+      "Bash(git status *)",
+      "Bash(git status)",
+      "Bash(git diff *)",
+      "Bash(git diff)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git branch --show-current)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Bash(codegraph install *)",
+      "Bash(codegraph install)"
+    ]
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.githooks/codegraph-sync.sh\"" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.githooks/codegraph-sync.sh\"" }
+        ]
+      }
+    ]
+  }
+}

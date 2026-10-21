@@ -1,0 +1,3 @@
+#!/usr/bin/env sh
+# Pull/merge changes files under the index -> resync codegraph.
+exec sh "$(git rev-parse --show-toplevel)/.githooks/codegraph-sync.sh"
