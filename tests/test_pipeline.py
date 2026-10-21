@@ -16,6 +16,7 @@ for p in (str(ROOT), str(SRC)):
 
 from ragout import llm
 from ragout.pipeline import (QueryOptions, apply_gate, resolve_intent,
+                             resolve_intent_detail,
                              resolve_mode_fn, resolve_width, retrieve,
                              run_query)
 from ragout.retrieve import hybrid_search, search
@@ -131,7 +132,45 @@ class ResolveIntentTest(unittest.TestCase):
                          ("default", False))
 
 
+class ResolveIntentDetailTest(unittest.TestCase):
+    def test_reports_confidence_even_without_behavior_change(self):
+        self.assertEqual(
+            resolve_intent_detail("q", detect_fn=make_detect("list_all", 0.1)),
+            ("default", False, 0.1))
+
+    def test_confident_list_all(self):
+        self.assertEqual(
+            resolve_intent_detail("q", detect_fn=make_detect("list_all", 0.9)),
+            ("list_all", True, 0.9))
+
+    def test_off_or_failed_is_none(self):
+        def boom(query):
+            raise RuntimeError("no key")
+        self.assertEqual(resolve_intent_detail("q", use_intent=False),
+                         ("default", False, None))
+        self.assertEqual(resolve_intent_detail("q", detect_fn=boom),
+                         ("default", False, None))
+
+
 class RetrieveTest(unittest.TestCase):
+    def test_debug_fields_query_lang_and_confidence(self):
+        fanout = make_fanout([make_hit()])
+        opts = QueryOptions(fanout_fn=fanout,
+                            detect_fn=make_detect("default", 0.77),
+                            query_lang_detect_fn=lambda q: "UK")
+        res = retrieve("Як працює захоплення?", opts)
+        self.assertEqual(res.query_lang, "uk")
+        self.assertEqual(res.intent_confidence, 0.77)
+
+    def test_query_lang_detector_failure_is_none(self):
+        def boom(q):
+            raise RuntimeError("detector down")
+        opts = QueryOptions(use_intent=False, fanout_fn=make_fanout([]),
+                            query_lang_detect_fn=boom)
+        res = retrieve("q", opts)
+        self.assertIsNone(res.query_lang)
+        self.assertIsNone(res.intent_confidence)
+
     def test_default_path_is_hybrid_k5(self):
         fanout = make_fanout([make_hit()])
         opts = QueryOptions(use_intent=False, fanout_fn=fanout)

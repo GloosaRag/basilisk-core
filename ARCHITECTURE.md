@@ -343,6 +343,16 @@ HF shelf, reuse forever; language unknown entirely -> search raw, never
 break. Server startup pre-warms the shelf from LangMap (web stage TODO)
 so the first query never stalls mid-request on a fresh machine.
 
+Term carry-through (2026-10-21, `carry_terms`). MarianMT paraphrases
+rule terms (`захоплення (grapple)` -> `capture`), which dropped the SRD
+Grappling page from a UA query's top-5. Words the user already wrote in
+the book's script are appended to the translation (same-script pairs such
+as uk->ru carry nothing, so the RU path is untouched). Width invariance and
+the raw-query rule for gate/prompt are unchanged. Golden fanout verdicts
+unchanged (no golden query carries such a hint); live check: Grappling
+p.94 back in top-3. Remaining gap without a hint -> per-adapter glossary
+(KNOWN_ISSUES #12).
+
 Alternative (documented, not installed): CTranslate2 int8 serving of the same
 OPUS-MT weights for lower latency.
 Engine `ctranslate2>=4.1.0` (4.8.3 verified, macOS ARM64 wheels, Apple
@@ -405,3 +415,11 @@ on every deploy (see web-architecture cost reasoning).
   context, not worth precision loss on factoids. `parse_pdf` keeps
   `chunk_size`/`chunk_overlap` params for future experiments; prod default
   stays 800/120, no rebuild needed.
+- **PyMuPDF `find_tables()` for table structure (measured 2026-10-21, not
+  shipped).** SRD 5.1 tables have no ruling lines. `strategy="lines"`
+  returns header-only 1-row tables (`Light Armor|Col2|…|Col8`);
+  `strategy="text"` cuts words across columns (`Heavy Ar|mor`); 696
+  "tables" on 87 pages at 36s per book. The linearized text keeps rows
+  contiguous (`Plate 1,500 gp 18 Str 15 Disadvantage 65 lb.`), so the
+  structured output would be strictly worse. Revisit only with a layout
+  model (e.g. `pymupdf_layout`) and a golden_qa A/B (KNOWN_ISSUES #3).

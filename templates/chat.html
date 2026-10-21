@@ -232,7 +232,7 @@
           <template x-if="prewarmPairs.length">
             <ul class="mt-2 space-y-1 text-xs text-ink/70">
               <template x-for="p in prewarmPairs" :key="p.name">
-                <li class="flex justify-between gap-2"><span x-text="p.name"></span><span x-text="p.ok ? 'готово' : 'немає'"></span></li>
+                <li class="flex justify-between gap-2"><span x-text="p.name"></span><span x-text="(p.ok ? 'готово' : 'немає') + (p.how ? ' · ' + p.how : '')"></span></li>
               </template>
             </ul>
           </template>
@@ -311,8 +311,8 @@
                     <!-- Debug line (6.5 fields available per message) -->
                     <p class="mt-2 text-xs text-ink/45" x-text="debugLine(m)"></p>
                     <!-- Debug panel 6.5: harness metrics per message, collapsed by default.
-                         Reads the done-event payload (/chat shape); fields the backend
-                         doesn't return yet render as '—' (see footnote). Never keys. -->
+                         Reads the done-event payload (/chat shape); null fields (stage
+                         off or failed) render as '—' (see footnote). Never keys. -->
                     <template x-if="settings.show_debug">
                       <div class="mt-2">
                         <button @click="m.showDebug = !m.showDebug"
@@ -339,7 +339,7 @@
                               <dt class="font-semibold text-ink/60">Провайдер</dt>
                               <dd x-text="m.provider || '—'"></dd>
                             </dl>
-                            <p class="mt-1 text-[11px] text-ink/45">«—» — бекенд поки не повертає це поле (follow-up: query_lang, intent_confidence, gate). Ключі тут ніколи не показуються.</p>
+                            <p class="mt-1 text-[11px] text-ink/45">«—» — дані недоступні (детектор мови/інтенту чи гейт вимкнені або не спрацювали). Ключі тут ніколи не показуються.</p>
                           </div>
                         </template>
                       </div>
@@ -455,7 +455,13 @@ function chatApp() {
         const pre = (body.data && body.data.prewarm) || {};
         const status = pre.status || 'unknown';
         const pairs = pre.pairs || {};
-        this.prewarmPairs = Object.entries(pairs).map(([name, ok]) => ({ name, ok: !!ok }));
+        const details = pre.details || {};
+        const HOW = { fetched: 'завантажено', cached: 'з кешу', error: 'помилка' };
+        this.prewarmPairs = Object.entries(pairs).map(([name, ok]) => {
+          const d = details[name];
+          const how = d ? ((HOW[d.source] || d.source) + ', ' + d.seconds + ' с') : '';
+          return { name, ok: !!ok, how };
+        });
         const ready = Object.values(pairs).filter(Boolean).length;
         const total = Object.keys(pairs).length;
         if (status === 'ready') {
@@ -526,8 +532,8 @@ function chatApp() {
     },
 
     /* 6.5 helpers: render what the done payload carries, '—' otherwise.
-     * No backend change: query_lang / intent_confidence / gate are absent
-     * from answer_payload() today (follow-up), so each degrades gracefully.
+     * answer_payload() sends query_lang / intent_confidence / gated; each is
+     * null when its stage is off or failed, and degrades to '—' here.
      * Key values are never read here — only presence ever leaves the browser
      * as headers (see keyHeaders). */
     intentLine(m) {

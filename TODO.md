@@ -124,7 +124,32 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | Decision logged (decisions-log 2026-10-20): keep numpy;
   over-fetch n~200 + exact rerank deferred to 10-50x corpus growth
 
+## Done: known-issues pass ✅ (2026-10-21, KNOWN_ISSUES.md)
+
+- `DONE` | #1 running headers/footers stripped (`running_line_keys`:
+  margin band + repeat share); SRD footer 401/403 pages -> 0
+- `DONE` | #2 compound hyphens kept (Word `-\xad‐‑` run -> `-`, junk in
+  754 chunks -> 0; `hyphen_vocab` for lone ASCII `-` at breaks)
+- `DONE` | #4 scanned/OCR-layer PDFs refused (`ScannedPdfError`,
+  `--allow-scanned`)
+- `DONE` | #9 debug panel fields (`query_lang`, `intent_confidence`,
+  `gate_summary`) · #10 pre-warm logs + `/health` per-pair details ·
+  #11 closed (criterion lived outside the repo)
+- `DONE` | #12 `carry_terms`: user's book-script term survives translation
+  (UA `(grapple)` query: Grappling back in top-3) · #13 rule-based matter
+  scan without a Typesafe key
+- `DONE` | Measured, not shipped: #3 `find_tables` on SRD (header-only or
+  word-split tables)
+- Evals: fanout 19/16/6 before and after (zero verdict changes); hyb
+  20 -> 18 PASS (two UA raw-query Fireball entries at rank 5-6 behind the
+  cleaned `Necklace of Fireballs` chunk) — baseline NOT rewritten; 184 ->
+  225 unit tests
+
 ## Next
+
+- `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
+  Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
+- `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12)
 
 - `TODO` | Query-time `page_type` filtering (explicit `--content-only` flag;
   measured mixed — junk->0 but list recall 6/9->4/9, so NOT the default;
