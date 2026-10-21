@@ -157,6 +157,35 @@ class QueryVariantsTest(unittest.TestCase):
         self.assertEqual(texts, [UA_QUERY])
 
 
+    def test_user_term_in_target_script_survives_translation(self):
+        # Arrange: live MarianMT output, measured 2026-10-21.
+        tr = StubTranslator(mapping={("uk", "en"): "How does capture work?"})
+        # Act.
+        texts = retrieve.query_variants("Як працює захоплення (grapple)?",
+                                        "uk", ["en"], tr)
+        # Assert (positive case).
+        self.assertEqual(texts, ["How does capture work? grapple"])
+
+
+class CarryTermsTest(unittest.TestCase):
+    def test_no_foreign_terms_is_unchanged(self):
+        self.assertEqual(retrieve.carry_terms(UA_QUERY, "What subclasses?"),
+                         "What subclasses?")
+
+    def test_terms_already_present_not_duplicated(self):
+        self.assertEqual(
+            retrieve.carry_terms("Як працює grapple?", "How does grapple work?"),
+            "How does grapple work?")
+
+    def test_cyrillic_target_carries_cyrillic_terms(self):
+        self.assertEqual(
+            retrieve.carry_terms("How does Захват work?", "Как работает захватывание?"),
+            "Как работает захватывание? Захват")
+
+    def test_mixed_script_translation_is_left_alone(self):
+        self.assertEqual(retrieve.carry_terms("abc", "word слово"), "word слово")
+
+
 class DetectQueryLangTest(unittest.TestCase):
     def test_returns_lowered_code(self):
         # Arrange/Act.
