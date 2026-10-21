@@ -165,6 +165,24 @@ def sources_of(hits: list[dict]) -> list[dict]:
     return out
 
 
+def gate_summary(gated: list[dict] | None) -> list[dict] | None:
+    """Compact Jev gate records for the debug panel. Pure.
+
+    The chunk text is already in "chunks"; repeating it per record would
+    double the payload. None (gate off/failed) stays None.
+    """
+    if gated is None:
+        return None
+    out = []
+    for rec in gated:
+        hit = rec.get("hit", {}) or {}
+        meta = hit.get("metadata", {}) or {}
+        out.append({"id": hit.get("id"), "sourcebook": meta.get("sourcebook"),
+                    "page": meta.get("page"), "route": rec.get("route"),
+                    "answers": rec.get("answers", {})})
+    return out
+
+
 def answer_payload(query: str, result: QueryResult, provider: str,
                    latency_ms: int) -> dict:
     """Full answer object — the SAME shape for /chat and stream finale.
@@ -176,7 +194,11 @@ def answer_payload(query: str, result: QueryResult, provider: str,
             "sources": sources_of(result.hits), "chunks": result.hits,
             "intent": result.intent, "list_all": result.list_all,
             "k": result.k, "width": result.width, "provider": provider,
-            "latency_ms": latency_ms}
+            "latency_ms": latency_ms,
+            # Debug panel (KNOWN_ISSUES #9): None renders as '—'.
+            "query_lang": result.query_lang,
+            "intent_confidence": result.intent_confidence,
+            "gated": gate_summary(result.gated)}
 
 
 def stream_tokens(text: str, words_per: int = 12) -> list[str]:
@@ -249,18 +271,25 @@ def prewarm_translations_sync() -> dict:
         log.info("pre-warm skipped: no book languages in manifest")
         return {"status": "skipped", "reason": "no book languages",
                 "pairs": {}}
-    outcomes = ensure_translation_packs(lang_map, ensure_fn=_timed_ensure)
+    details: dict[str, dict] = {}
+    outcomes = ensure_translation_packs(
+        lang_map, ensure_fn=lambda src, tgt: _timed_ensure(src, tgt, details))
     pairs = {f"{src}->{tgt}": ok for (src, tgt), ok in outcomes.items()}
     status = "ready" if pairs and all(pairs.values()) else "partial"
-    return {"status": status, "pairs": pairs, "languages": lang_map}
+    # "pairs" keeps its {name: bool} shape (UI contract); "details" adds
+    # per-pair seconds + fetched/cached so a slow first boot is explainable.
+    return {"status": status, "pairs": pairs, "details": details,
+            "languages": lang_map}
 
 
-def _timed_ensure(src: str, tgt: str) -> bool:
+def _timed_ensure(src: str, tgt: str,
+                  record: dict[str, dict] | None = None) -> bool:
     """Warm one translation pair, logging fetched-vs-cached. Never raises.
 
     Injectable ensure_fn for ensure_translation_packs: a cached MarianMT
     load is ~1s, a Hub download tens of seconds, so duration reveals
-    whether the pair was fetched or already cached.
+    whether the pair was fetched or already cached. record (optional)
+    collects {"src->tgt": {ok, seconds, source}} for /health.
     """
     from .translate import translate as _translate
 
@@ -270,9 +299,15 @@ def _timed_ensure(src: str, tgt: str) -> bool:
     except Exception as exc:
         log.warning("pre-warm %s->%s failed (%s); raw-query fallback",
                     src, tgt, type(exc).__name__)
+        if record is not None:
+            record[f"{src}->{tgt}"] = {"ok": False, "seconds": round(
+                time.perf_counter() - started, 1), "source": "error"}
         return False
     elapsed = time.perf_counter() - started
     how = "fetched" if elapsed >= _FETCH_THRESHOLD_S else "cached"
+    if record is not None:
+        record[f"{src}->{tgt}"] = {"ok": ok, "seconds": round(elapsed, 1),
+                                   "source": how}
     if ok:
         log.info("pre-warm %s->%s: ready (%.1fs, %s)", src, tgt, elapsed, how)
     else:
@@ -398,7 +433,10 @@ async def search_chunks(body: ChatRequest,
                                                    "retrieval failed"))
     return success_envelope({"query": body.query, "chunks": res.hits,
                              "intent": res.intent, "k": res.k,
-                             "width": res.width})
+                             "width": res.width,
+                             "query_lang": res.query_lang,
+                             "intent_confidence": res.intent_confidence,
+                             "gated": gate_summary(res.gated)})
 
 
 def _retrieve_sync(query: str, opts: QueryOptions,
@@ -489,11 +527,30 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def configure_logging(level: int = logging.INFO) -> logging.Logger:
+    """Route ragout.* logs to stderr under uvicorn (KNOWN_ISSUES #10).
+
+    uvicorn's default config only gives uvicorn.* loggers a handler, so the
+    pre-warm progress lines went nowhere and a 40-60s first boot looked
+    frozen. Idempotent: one handler, however often main() runs.
+    """
+    logger = logging.getLogger("ragout")
+    logger.setLevel(level)
+    if not any(getattr(h, "_ragout", False) for h in logger.handlers):
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter(
+            "%(levelname)s:     %(name)s %(message)s"))
+        handler._ragout = True
+        logger.addHandler(handler)
+    return logger
+
+
 def main(argv: list[str] | None = None) -> None:
     """Boot the web server via uvicorn (thin wrapper, explicit deps)."""
     args = build_parser().parse_args(argv)
     import uvicorn
 
+    configure_logging()
     uvicorn.run("ragout.server:app", host=args.host, port=args.port)
 
 

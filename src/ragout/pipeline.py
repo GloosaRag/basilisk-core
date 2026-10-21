@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .llm import LLMProvider, answer
-from .retrieve import fanout_search, hybrid_search, per_book_search, search
+from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
+                       per_book_search, search)
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ class Retrieval:
     list_all: bool = False
     k: int = 5
     width: int = 5
+    query_lang: str | None = None  # detected ISO code; None = undetectable
+    intent_confidence: float | None = None  # None = intent off/failed
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,8 @@ class QueryResult:
     list_all: bool = False
     k: int = 5
     width: int = 5
+    query_lang: str | None = None
+    intent_confidence: float | None = None
 
 
 def resolve_intent(query: str, *, use_intent: bool = True,
@@ -86,19 +91,35 @@ def resolve_intent(query: str, *, use_intent: bool = True,
     labels are detected but do NOT change behavior (measured false positives
     would refuse valid questions). Pure given detect_fn.
     """
+    intent, list_all, _ = resolve_intent_detail(query, use_intent=use_intent,
+                                                detect_fn=detect_fn)
+    return intent, list_all
+
+
+def resolve_intent_detail(query: str, *, use_intent: bool = True,
+                          detect_fn: Callable | None = None
+                          ) -> tuple[str, bool, float | None]:
+    """resolve_intent + the detector's confidence for the debug panel.
+
+    Confidence is reported even when the label does not change behavior
+    (low-confidence list_all, out_of_scope); None when intent is off or the
+    detector failed. Same fail-safe as resolve_intent.
+    """
     if not use_intent:
-        return "default", False
+        return "default", False, None
     try:
         from .decide import INTENT_CONFIDENCE_MIN, detect_intent
 
         det = (detect_fn or detect_intent)(query)
         log.info("[intent: %s %.2f]", det["intent"], det["confidence"])
+        confidence = round(float(det["confidence"]), 3)
         if (det["intent"] == "list_all"
                 and det["confidence"] >= INTENT_CONFIDENCE_MIN):
-            return "list_all", True
+            return "list_all", True, confidence
+        return "default", False, confidence
     except Exception as e:
         log.warning("[intent routing skipped (%s)]", type(e).__name__)
-    return "default", False
+    return "default", False, None
 
 
 def resolve_width(intent: str, *, k: int | None = None,
@@ -159,8 +180,8 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
     query. Width-invariant: the gate never sees more than width candidates.
     """
-    intent, list_all = resolve_intent(query, use_intent=opts.use_intent,
-                                      detect_fn=opts.detect_fn)
+    intent, list_all, confidence = resolve_intent_detail(
+        query, use_intent=opts.use_intent, detect_fn=opts.detect_fn)
     resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
                                       use_gate=opts.use_gate)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
@@ -173,7 +194,10 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     hits, gated = apply_gate(query, hits, use_gate=opts.use_gate,
                              gate_fn=opts.gate_fn, kept_fn=opts.kept_fn)
     return Retrieval(hits=hits, gated=gated, intent=intent,
-                     list_all=list_all, k=resolved_k, width=width)
+                     list_all=list_all, k=resolved_k, width=width,
+                     query_lang=detect_query_lang(
+                         query, opts.query_lang_detect_fn),
+                     intent_confidence=confidence)
 
 
 def run_query(query: str, provider: LLMProvider,
@@ -187,4 +211,6 @@ def run_query(query: str, provider: LLMProvider,
     text = answer(query, res.hits, provider, list_all=res.list_all)
     return QueryResult(query=query, answer=text, hits=res.hits,
                        gated=res.gated, intent=res.intent,
-                       list_all=res.list_all, k=res.k, width=res.width)
+                       list_all=res.list_all, k=res.k, width=res.width,
+                       query_lang=res.query_lang,
+                       intent_confidence=res.intent_confidence)
