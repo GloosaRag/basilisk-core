@@ -26,3 +26,9 @@ scratch/
 
 # OpenCode environment
 .opencode
+
+# Claude Code: personal overrides stay local (shared rules: .claude/settings.json)
+.claude/settings.local.json
+
+# caveman-compress backups (human-readable originals of compressed .md files)
+*.original.md

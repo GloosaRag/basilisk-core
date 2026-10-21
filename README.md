@@ -103,6 +103,13 @@ Honest list of what the MVP doesn't handle (headers as text, tables flattened, n
 ## Contributing (two-person rules)
 
 - Branches per feature, PRs with: what changed + eval/harness numbers + tests green (`unittest discover`, no regressions on `evals/run.py`).
-- Review checklist: functionality, quality, security (keys never logged), testing, performance — see `.opencode/context/core/workflows/code-review.md` if you use OpenCode.
-- `.opencode/` holds the AI-agent setup (subagents, skills, context). `AGENTS.md` in repo root documents the agent workflow for any tool (Codex, Claude).
+- Review checklist: functionality, quality, security (keys never logged), testing, performance — the `code-review` skill (`.agents/skills/code-review/`) encodes it for agents.
 - Big architectural moves get a decision entry (context → decision → alternatives → impact), same shape as `ARCHITECTURE.md`.
+
+### AI-agent setup
+
+- `AGENTS.md` — rules for every coding agent (Codex, OpenCode, Claude). `CLAUDE.md` imports it and adds Claude Code specifics (subagents, skills, hooks).
+- `.agents/skills/` — shared skills: `prd`, `create-plan`, `code-review`, `git-commit`, `caveman*`. `.claude/skills/` symlinks to them; `.claude/settings.json` holds the shared allow-list and hooks.
+- **codegraph** (code knowledge graph, CLI only — no MCP): `npm i -g @colbymchenry/codegraph`, then `codegraph init` once per clone. Agents start with `codegraph explore "<question>"` and run `codegraph impact <symbol>` before changing shared code. The index lives in `.codegraph/` (not committed); `codegraph.json` keeps skills out of it.
+- **Git hooks:** `git config core.hooksPath .githooks` once per clone. `pre-commit` blocks commits unless staged `.py` files compile and the unittest suite is green; `post-checkout`/`post-merge` resync codegraph.
+- `.opencode/` (gitignored) is the maintainer's local OpenCode environment.

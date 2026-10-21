@@ -1,0 +1,36 @@
+#!/usr/bin/env sh
+set -e
+
+# ---------------------------------------------------------------------------
+# GATE - a blocker, not an option (AGENTS.md section 6a).
+#
+#   1. py_compile every staged .py file  - syntax errors never reach history
+#   2. full unittest suite               - must stay green
+#
+# Enable once per clone:   git config core.hooksPath .githooks
+# Bypass only when the user explicitly asks: git commit --no-verify
+# ---------------------------------------------------------------------------
+
+ROOT=$(git rev-parse --show-toplevel)
+cd "$ROOT"
+. "$ROOT/.githooks/_env.sh"
+
+if ! command -v uv >/dev/null 2>&1; then
+  # Fail on purpose instead of skipping: a silent skip would let a GUI
+  # client commit anything, and the breakage would surface only later.
+  echo "pre-commit: uv not found." >&2
+  echo "PATH=$PATH" >&2
+  echo "Install uv: curl -LsSf https://astral.sh/uv/install.sh | sh   (or: brew install uv)" >&2
+  echo "or add its directory to .githooks/_env.sh." >&2
+  exit 1
+fi
+
+STAGED_PY=$(git diff --cached --name-only --diff-filter=ACMR -- '*.py')
+
+if [ -n "$STAGED_PY" ]; then
+  echo "pre-commit: py_compile ($(echo "$STAGED_PY" | wc -l | tr -d ' ') files)"
+  echo "$STAGED_PY" | tr '\n' '\0' | xargs -0 uv run --quiet python -m py_compile
+fi
+
+echo "pre-commit: unittest discover -s tests"
+uv run --quiet python -m unittest discover -s tests -q
