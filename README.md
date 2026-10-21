@@ -4,7 +4,7 @@ Local multilingual **RAG core engine** with domain adaptations on top. The core 
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline + web chat working. Retrieval core is measured and stable (41 eval queries, 184 unit tests, zero-regression harness). Web UI works but is visually unfinished.
+Status: core pipeline + web chat working. Retrieval core is measured and stable (41 eval queries, 225 unit tests, zero-regression harness). Web UI works but is visually unfinished.
 
 ## Why a core, not another chatbot
 
@@ -77,7 +77,7 @@ Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
-- `uv run python -m unittest discover -s tests` — **184 tests**, must stay green. Rule: fix nothing silently — report failures first.
+- `uv run python -m unittest discover -s tests` — **225 tests**, must stay green. Rule: fix nothing silently — report failures first.
 
 ## Project layout
 
