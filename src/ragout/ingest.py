@@ -1,17 +1,21 @@
 """Step 2 — Ingest: PDF -> clean chunks -> JSONL.
 
-parse_pdf(): Jev matter scan of boundary pages -> page loop ->
+parse_pdf(): Jev matter scan of boundary pages (rule-based fallback
+without a key) -> page loop ->
 clean_page_blocks() -> short-page filter (<100 chars) -> chunk_text() ->
 dicts with {text, system, sourcebook, page (0-based PDF index), page_type}.
 Result: data/processed/<book>.jsonl, one dict per line.
 chunk_text(): heading-gluing pre-pass (_glue_headings) +
 RecursiveCharacterTextSplitter (800/120, separators
 \\n\\n -> \\n -> space -> char).
-Running headers are NOT stripped (see KNOWN_ISSUES.md #1).
+Running headers/footers are stripped: running_line_keys() finds blocks in
+the page margins that repeat (digits ignored) across the book.
+Hyphens: real compound hyphens survive line breaks (hyphen_vocab()).
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from pathlib import Path
 import logging
 import pymupdf
@@ -19,8 +23,32 @@ import re
 
 log = logging.getLogger(__name__)
 
+# Hyphen class: ASCII '-', soft hyphen \xad, unicode \u2010 \u2011.
+_HYPHENS = "-\xad\u2010\u2011"
+_VISIBLE_HYPHENS = "-\u2010\u2011"
+# word + hyphen run + optional whitespace; the right word is a lookahead so
+# chains ("hand-to-mouth") match link by link.
+_HYPHEN_RUN = re.compile(r"(\w+)([" + _HYPHENS + r"]+)(\s*)(?=(\w+))")
+# Running header/footer detection: the band at the top/bottom of the page and
+# the share of pages a block must repeat on. SRD 5.1: footer at y 750/792
+# on 401 of 403 pages. Body-repeats ('Actions', 'STR DEX ...' in stat blocks)
+# sit outside the band, so they are never touched.
+RUNNING_MARGIN = 0.08
+RUNNING_MIN_SHARE = 0.1
+RUNNING_MIN_PAGES = 3
+# Rule-based matter scan (fallback when the Jev scan is unavailable, e.g. no
+# TYPESAFE_API_KEY). Conservative: Content unless the evidence is strong.
+MATTER_FALLBACK_CAP = 10  # pages per end, same bound as decide.MATTER_SCAN_CAP
+_LEGAL_MARKERS = ("legal information", "creative commons", "all rights reserved",
+                  "copyright", "isbn", "\u00a9", "все права защищены",
+                  "усі права захищені")
+_LEGAL_MAX_CHARS = 2500  # a real rules page that cites a license is long
+_PAGE_REF_LINE = re.compile(r"(?:\.{2,}|\s)\d{1,4}\s*$")
+_INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$")
 
-def clean_block(raw_block: str) -> str:
+
+def clean_block(raw_block: str,
+                keep_hyphen: Callable[[str, str], bool] | None = None) -> str:
     """Clean ONE block (a paragraph or a heading).
 
     FLOW: raw block -> clean paragraph.
@@ -28,6 +56,8 @@ def clean_block(raw_block: str) -> str:
     paragraph boundaries are produced by clean_page_blocks via \\n\\n.
     - Important: normalize invisible separators FIRST, and ONLY THEN join
       \\n — otherwise spaces between words are lost.
+    keep_hyphen(left, right): whether a lone ASCII '-' at a line break is a
+    real compound hyphen (see hyphen_vocab); None -> glue, as before.
     """
     # 0. Гасимо невидиме сміття верстки першим (доведене: SRD \t\r\xa0,
     #    RU-книга \u202f \u200b \xad \ufeff; теоретичний запас того ж класу):
@@ -42,13 +72,16 @@ def clean_block(raw_block: str) -> str:
     text = re.sub(r'[\u200b\u200c\u200d\ufeff]', '', text)
     text = re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]', '', text)
 
-    # 1. Дефіс переносу: "sneak-\nattack", "обла\xad\nдают" -> склеїти.
-    #    Клас дефісів: ASCII '-', soft hyphen \xad, юнікодні \u2010 \u2011.
-    #    NOTE: справжній дефіс складних слів теж з'їдається (resourceconstrained).
-    text = re.sub(r'(\w)[\-\xad\u2010\u2011]\n(\w)', r'\1\2', text)
+    # 1. Дефіси (_join_hyphen): переносний soft hyphen "обла\xad\nдают" ->
+    #    склеїти; справжній дефіс (Word-зв'язка "-\xad‐‑", \u2010, \u2011,
+    #    або ASCII '-', який keep_hyphen впізнає) -> один '-', без пробілу.
+    text = _HYPHEN_RUN.sub(lambda m: _join_hyphen(m, keep_hyphen), text)
     #    Залишковий \xad всередині рядка (без переносу) — стерти: soft hyphen
     #    рендериться в ніщо, в індексі йому нема чого робити.
     text = text.replace('\xad', '')
+    #    Залишок Word-зв'язки без слова зліва ("ft.-‐by", "o’-‐wisp") або в
+    #    кінці блока ("90-‐") -> один '-'.
+    text = re.sub(r'[\-‐‑]*[‐‑][\-‐‑]*', '-', text)
 
     # 2. Одиночний \n всередині блока -> пробіл (меж абзаців тут нема,
     #    блок і є один абзац, тому сміливо клеїмо все).
@@ -63,18 +96,91 @@ def clean_block(raw_block: str) -> str:
     text = re.sub(r'^\n• ', '• ', text)
     return text.strip()
 
-def clean_page_blocks(page) -> str:
+def _join_hyphen(m: re.Match,
+                 keep_hyphen: Callable[[str, str], bool] | None) -> str:
+    """Resolve one word + hyphen run + gap. Pure.
+
+    Measured on SRD 5.1: compound hyphens are exported as the run
+    '-\\xad\\u2010\\u2011' (1053 runs); stripping only \\xad left '-‐‑'
+    junk in 754 chunks and split 'self-‐‑ expression' at line breaks.
+    """
+    left, run, gap, right = m.group(1), m.group(2), m.group(3), m.group(4)
+    visible = any(c in _VISIBLE_HYPHENS for c in run)
+    line_break = "\n" in gap
+    if not visible:  # soft hyphen(s) only: invisible by definition
+        return left if (line_break or not gap) else left + gap
+    hard = len(run) > 1 or run != "-"
+    if not line_break:
+        return left + "-" + gap  # mid-line: normalize the run to one '-'
+    if hard or (keep_hyphen is not None and keep_hyphen(left, right)):
+        return left + "-"
+    return left  # lone ASCII '-' at a break: typesetter hyphenation
+
+
+def hyphen_vocab(texts: Iterable[str]) -> Callable[[str, str], bool]:
+    """keep_hyphen predicate learned from the book itself.
+
+    A pair 'left-right' seen with a hyphen MID-line anywhere in the book is a
+    real compound, so the same pair split across a line break keeps its
+    hyphen ('resource-\\nconstrained'); unseen pairs glue as before.
+    """
+    seen: set[str] = set()
+    pat = re.compile(r"(\w+)[" + _VISIBLE_HYPHENS + r"][\xad\u2010\u2011]*(\w+)")
+    for t in texts:
+        for line in t.splitlines():
+            for m in pat.finditer(line):
+                seen.add(f"{m.group(1)}-{m.group(2)}".lower())
+    return lambda left, right: f"{left}-{right}".lower() in seen
+
+
+def _block_key(text: str) -> str:
+    """Digit-insensitive identity of a block ('... 5.1 32' == '... 5.1 33')."""
+    return re.sub(r"\d+", "#", clean_block(text)).strip().lower()
+
+
+def running_line_keys(pages: list[tuple[float, list]],
+                      margin: float = RUNNING_MARGIN,
+                      min_share: float = RUNNING_MIN_SHARE,
+                      min_pages: int = RUNNING_MIN_PAGES) -> frozenset[str]:
+    """Keys of running headers/footers (KNOWN_ISSUES.md #1). Pure.
+
+    pages: [(page_height, blocks)] with pymupdf blocks (x0, y0, x1, y1, text, …).
+    A block is furniture when it sits in the top/bottom margin band AND its
+    digit-normalized text repeats on >= max(min_pages, min_share * n) pages.
+    Both conditions: body text never sits in the band, and a one-off line in
+    the band (chapter opener) never repeats.
+    """
+    counts: dict[str, int] = {}
+    for height, blocks in pages:
+        keys = set()
+        for b in blocks:
+            if not b[4] or not b[4].strip():
+                continue
+            if b[3] <= height * margin or b[1] >= height * (1 - margin):
+                keys.add(_block_key(b[4]))
+        for k in keys:
+            if k:
+                counts[k] = counts.get(k, 0) + 1
+    need = max(min_pages, min_share * len(pages))
+    return frozenset(k for k, n in counts.items() if n >= need)
+
+
+def clean_page_blocks(page, drop_keys: frozenset[str] = frozenset(),
+                      keep_hyphen: Callable[[str, str], bool] | None = None
+                      ) -> str:
     """Block-based page cleaning v2 (recommended for SRD).
 
     FLOW: page -> blocks (paragraph boundaries from fitz) -> clean each ->
     join with \\n\\n. Headings ('Divine Health') live in separate
     blocks, so they DON'T merge into body text.
 
-    No header stripping — only digit-only page-number blocks are dropped
-    (see KNOWN_ISSUES.md #1).
+    Digit-only page-number blocks are dropped; so are running headers and
+    footers whose key is in drop_keys (from running_line_keys).
 
     Args:
         page: pymupdf Page.
+        drop_keys: running header/footer keys to drop.
+        keep_hyphen: compound-hyphen predicate (hyphen_vocab).
     """
     parts: list[str] = []
     for b in page.get_text('blocks'):
@@ -85,13 +191,69 @@ def clean_page_blocks(page) -> str:
         # число як чанк не несе смислу в жодному домені.
         if txt.strip().isdigit():
             continue
-        c = clean_block(txt)
+        if drop_keys and _block_key(txt) in drop_keys:
+            continue
+        c = clean_block(txt, keep_hyphen)
         if c:
             parts.append(c)
     return '\n\n'.join(parts)
 
+class ScannedPdfError(ValueError):
+    """The PDF is mostly scans / OCR layers (KNOWN_ISSUES.md #4)."""
+
+
+# Share of non-blank pages that may be scans/OCR before ingest refuses.
+SCANNED_MAX_SHARE = 0.5
+
+
+def page_text_kind(page) -> str:
+    """'text' | 'ocr' | 'image' | 'empty' for one page.
+
+    OCR layers are invisible text (render mode 3, texttrace type 3) drawn
+    over a page image — misread words ('OM' for 'DM') that poison
+    embeddings. 'image' = pictures but no text layer at all (raw scan).
+    """
+    spans = page.get_texttrace()
+    if not spans:
+        return "image" if page.get_images() else "empty"
+    chars = sum(len(sp["chars"]) for sp in spans)
+    hidden = sum(len(sp["chars"]) for sp in spans if sp["type"] == 3)
+    return "ocr" if chars and hidden >= 0.5 * chars else "text"
+
+
+def scanned_share(kinds: list[str]) -> float:
+    """Share of non-empty pages that are 'ocr' or 'image'. Pure."""
+    real = [k for k in kinds if k != "empty"]
+    if not real:
+        return 0.0
+    return sum(k in ("ocr", "image") for k in real) / len(real)
+
+
+def _check_text_layer(doc, allow_scanned: bool) -> None:
+    """Refuse mostly-scanned PDFs instead of indexing OCR noise.
+
+    Detection itself is fail-safe (unknown -> proceed); only a positive
+    detection blocks, and allow_scanned overrides it.
+    """
+    try:
+        kinds = [page_text_kind(doc.load_page(n)) for n in range(len(doc))]
+        share = scanned_share(kinds)
+    except Exception as e:
+        log.warning("text-layer check skipped (%s)", type(e).__name__)
+        return
+    if share > SCANNED_MAX_SHARE and not allow_scanned:
+        raise ScannedPdfError(
+            f"{share:.0%} of pages are scans/OCR layers; OCR text poisons "
+            "retrieval (KNOWN_ISSUES.md #4). Use a native-digital PDF, or "
+            "pass allow_scanned=True (--allow-scanned) to ingest anyway.")
+    if share:
+        log.warning("%.0f%% of pages are scans/OCR layers (indexed anyway)",
+                    share * 100)
+
+
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
-              chunk_size: int = 800, chunk_overlap: int = 120) -> list[dict]:
+              chunk_size: int = 800, chunk_overlap: int = 120,
+              allow_scanned: bool = False) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -100,12 +262,16 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         sourcebook: short book name, e.g. "srd51"
         chunk_size: max chars per chunk (RecursiveCharacterTextSplitter)
         chunk_overlap: overlap chars between consecutive chunks
+        allow_scanned: ingest even when most pages are scans/OCR layers
+    Raises:
+        ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
         List of dicts: {"text", "system", "sourcebook", "page", "page_type"}
     """
 
     doc = pymupdf.open(path)
     try:
+        _check_text_layer(doc, allow_scanned)
         # Matter scan: Jev judges boundary pages (while-scan both ends), every
         # chunk gets its page_type as metadata. No key / API failure -> {} and
         # every page defaults to Content (fail-safe: never eat content blindly).
@@ -120,14 +286,26 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
                 counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
             log.info("matter scan (%s): %s", sourcebook, counts)
         except Exception as e:
-            log.warning("matter scan skipped (%s); all pages default Content",
-                        type(e).__name__)
-            matter = {}
+            # No key / API failure -> rule-based scan; if even that fails,
+            # every page defaults to Content (never eat content blindly).
+            try:
+                matter = heuristic_matter(
+                    lambda n: doc.load_page(n).get_text(), len(doc))
+                tagged = {n: v["page_type"] for n, v in matter.items()
+                          if v["page_type"] != "Content"}
+                log.warning("Jev matter scan skipped (%s); rule-based scan "
+                            "tagged %s", type(e).__name__, tagged)
+            except Exception as e2:
+                log.warning("matter scan skipped (%s, %s); all pages default "
+                            "Content", type(e).__name__, type(e2).__name__)
+                matter = {}
+
+        drop_keys, keep_hyphen = _book_layout(doc)
 
         chunks: list[dict] = []
         for n in range(len(doc)):
             page = doc.load_page(n)
-            text = clean_page_blocks(page)
+            text = clean_page_blocks(page, drop_keys, keep_hyphen)
             if len(text) < 100: continue
             page_type = matter.get(n, {}).get("page_type", "Content")
             for piece in chunk_text(text, chunk_size, chunk_overlap):
@@ -143,6 +321,69 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         return chunks
     finally:
         doc.close()
+
+
+def _book_layout(doc) -> tuple[frozenset[str], Callable[[str, str], bool] | None]:
+    """Whole-book pass: running header keys + hyphen vocabulary.
+
+    Fail-safe: any error -> strip nothing, glue hyphens as before (the
+    book still ingests exactly like the old single-pass cleaning).
+    """
+    try:
+        pages = []
+        raw = []
+        for n in range(len(doc)):
+            page = doc.load_page(n)
+            blocks = page.get_text("blocks")
+            pages.append((float(page.rect.height), blocks))
+            raw.extend(b[4] for b in blocks if b[4])
+        keys = running_line_keys(pages)
+        log.info("running headers/footers: %d pattern(s)", len(keys))
+        return keys, hyphen_vocab(raw)
+    except Exception as e:
+        log.warning("layout pass skipped (%s); no header stripping",
+                    type(e).__name__)
+        return frozenset(), None
+
+
+def heuristic_page_type(text: str) -> str:
+    """Rule-based page_type with the Jev taxonomy (Title/TOC/Index/Blank/
+    Content). Pure.
+
+    Measured on SRD 5.1: p.0 (legal) -> Title, p.1 ('intentionally left
+    blank') -> Blank, p.2 (Races) -> Content.
+    """
+    flat = re.sub(r"[\t\r\xa0\u202f]", " ", text)
+    body = flat.strip()
+    low = body.lower()
+    if len(body) < 100 or "intentionally left blank" in low:
+        return "Blank"
+    if len(body) < _LEGAL_MAX_CHARS and any(m in low for m in _LEGAL_MARKERS):
+        return "Title"
+    lines = [ln.strip() for ln in flat.splitlines() if ln.strip()]
+    if len(lines) >= 15 and \
+            sum(bool(_INDEX_LINE.match(ln)) for ln in lines) >= 0.5 * len(lines):
+        return "Index"
+    if len(lines) >= 8 and \
+            sum(bool(_PAGE_REF_LINE.search(ln)) for ln in lines) >= 0.5 * len(lines):
+        return "TOC"
+    return "Content"
+
+
+def heuristic_matter(get_text, n_pages: int,
+                     cap: int = MATTER_FALLBACK_CAP) -> dict[int, dict]:
+    """While-scan both ends until the first Content (inclusive), like the
+    Jev scan, but with heuristic_page_type. Same {n: {page_type, confidence}}
+    shape; confidence is None (rules, not a model)."""
+    out: dict[int, dict] = {}
+    for indices in (range(0, min(cap, n_pages)),
+                    range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)):
+        for n in indices:
+            kind = heuristic_page_type(get_text(n))
+            out[n] = {"page_type": kind, "confidence": None}
+            if kind == "Content":
+                break
+    return out
 
 
 def _glue_headings(page_text: str) -> str:
@@ -224,6 +465,11 @@ if __name__ == "__main__":
     # Example: python -m ragout.ingest data/raw/srd51.pdf
     import sys
 
-    pdf = sys.argv[1] if len(sys.argv) > 1 else "data/raw/SRD_CC_v5.1.pdf"
-    chunks = parse_pdf(pdf, system="dnd-5e", sourcebook="srd51")
+    args = [a for a in sys.argv[1:] if a != "--allow-scanned"]
+    pdf = args[0] if args else "data/raw/SRD_CC_v5.1.pdf"
+    try:
+        chunks = parse_pdf(pdf, system="dnd-5e", sourcebook="srd51",
+                           allow_scanned="--allow-scanned" in sys.argv)
+    except ScannedPdfError as e:
+        sys.exit(f"ingest refused: {e}")
     save_jsonl(chunks, "data/processed/srd51.jsonl")
