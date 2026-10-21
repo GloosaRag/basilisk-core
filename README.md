@@ -102,7 +102,8 @@ Honest list of what the MVP doesn't handle (headers as text, tables flattened, n
 
 ## Contributing (two-person rules)
 
-- Branches per feature, PRs with: what changed + eval/harness numbers + tests green (`unittest discover`, no regressions on `evals/run.py`).
+- Branches: `feature|fix|chore|hotfix|ci/<slug>` from `main` → PR into `development`; releases via `release/prod-vX.Y.Z` → `main` (`docs/branching.md`).
+- PRs with: what changed + eval/harness numbers + tests green (`unittest discover`, no regressions on `evals/run.py`).
 - Review checklist: functionality, quality, security (keys never logged), testing, performance — the `code-review` skill (`.agents/skills/code-review/`) encodes it for agents.
 - Big architectural moves get a decision entry (context → decision → alternatives → impact), same shape as `ARCHITECTURE.md`.
 
