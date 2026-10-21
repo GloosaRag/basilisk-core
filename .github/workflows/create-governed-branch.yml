@@ -1,0 +1,75 @@
+name: Create governed branch
+
+# Creates a branch whose name and base follow docs/branching.md, so it can
+# later be merged (promotion-policy) and picked into a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch_name:
+        description: "feature|fix|chore|hotfix|ci/<slug> or release/prod-vX.Y.Z"
+        required: true
+        type: string
+      base_branch:
+        description: "main (default); topic branches may stack on another topic branch"
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  create:
+    name: Create governed branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          BRANCH_NAME: ${{ inputs.branch_name }}
+          BASE_BRANCH: ${{ inputs.base_branch }}
+        with:
+          script: |
+            const branch = process.env.BRANCH_NAME.trim();
+            const base = process.env.BASE_BRANCH.trim();
+            const topic = /^(feature|fix|chore|hotfix|ci)\/[a-z0-9][a-z0-9._-]*$/;
+            const release = /^release\/prod-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
+            if (!topic.test(branch) && !release.test(branch)) {
+              core.setFailed('branch_name must match feature|fix|chore|hotfix|ci/<slug> or release/prod-vX.Y.Z');
+              return;
+            }
+            // Topic branches start from main (or a declared topic), never from
+            // development: development is dead-end, its unfinished work must not
+            // leak into a release through a branch cut from it.
+            if ((release.test(branch) && base !== 'main') ||
+                (!release.test(branch) && base !== 'main' && !topic.test(base))) {
+              core.setFailed('release/* starts from main; topic branches from main or another topic branch');
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            try {
+              await github.rest.git.getRef({ owner, repo, ref: `heads/${branch}` });
+              core.setFailed(`Branch ${branch} already exists`);
+              return;
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            let baseRef;
+            try {
+              baseRef = await github.rest.git.getRef({ owner, repo, ref: `heads/${base}` });
+            } catch (error) {
+              if (error.status === 404) { core.setFailed(`Base branch ${base} does not exist`); return; }
+              throw error;
+            }
+            const sha = baseRef.data.object.sha;
+            await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${branch}`, sha });
+            await core.summary
+              .addHeading('Governed branch created')
+              .addTable([
+                [{ data: 'Field', header: true }, { data: 'Value', header: true }],
+                ['Branch', branch], ['Base', base], ['Base SHA', sha],
+              ])
+              .write();
