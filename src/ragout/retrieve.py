@@ -387,6 +387,38 @@ def books_by_language(books: list[str], lang_map: dict[str, str],
     return groups
 
 
+_LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
+_CYRILLIC_WORD = re.compile(r"[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}")
+
+
+def carry_terms(query: str, translated: str) -> str:
+    """Re-attach source-query words already written in the book's script.
+
+    MarianMT paraphrases domain terms the user spelled out on purpose:
+    'Як працює захоплення (grapple)?' -> 'How does capture work?' (measured
+    2026-10-21; the SRD Grappling page then drops out of the top-5). Words
+    of the translation's script that the translation lost are appended, so
+    both the vector and the BM25 side see the user's own term. Pure.
+    """
+    latin = len(_LATIN_WORD.findall(translated))
+    cyr = len(_CYRILLIC_WORD.findall(translated))
+    if latin == cyr:
+        return translated
+    pattern = _LATIN_WORD if latin > cyr else _CYRILLIC_WORD
+    # Same-script pairs (uk->ru) carry nothing: the whole query is in the
+    # target script, so 'lost' words are just untranslated source words.
+    other = _CYRILLIC_WORD if pattern is _LATIN_WORD else _LATIN_WORD
+    if len(pattern.findall(query)) >= len(other.findall(query)):
+        return translated
+    have = {w.lower() for w in pattern.findall(translated)}
+    lost = []
+    for w in pattern.findall(query):
+        if w.lower() not in have:
+            have.add(w.lower())
+            lost.append(w)
+    return f"{translated} {' '.join(lost)}" if lost else translated
+
+
 def query_variants(query: str, query_lang: str, target_langs: list[str],
                    translator: Translator) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
@@ -395,6 +427,7 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
     Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
     query as one variant (short queries translate poorly), and any backend
     failure falls back to the raw query — never an exception, never empty.
+    Terms the user wrote in the target script survive (carry_terms).
     """
     texts = []
     for lang in target_langs:
@@ -402,7 +435,8 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
             texts.append(translator.translate(query, query_lang, lang))
         except Exception:
             texts.append(query)
-    return [t if t else query for t in texts]
+    return [carry_terms(query, t) if t and t != query else query
+            for t in texts]
 
 
 def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",

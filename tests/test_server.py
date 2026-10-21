@@ -277,6 +277,80 @@ class ChatErrorTest(ServerTestBase):
         self.assertEqual(self.read_log(), [])
 
 
+class PrewarmVisibilityTest(unittest.TestCase):
+    def test_timed_ensure_records_cached_pair(self):
+        record = {}
+        with mock.patch("ragout.translate.translate", return_value="тест"):
+            ok = web._timed_ensure("en", "uk", record)
+        self.assertTrue(ok)
+        self.assertEqual(record["en->uk"]["source"], "cached")
+        self.assertTrue(record["en->uk"]["ok"])
+        self.assertIsInstance(record["en->uk"]["seconds"], float)
+
+    def test_timed_ensure_failure_recorded_never_raises(self):
+        record = {}
+        with mock.patch("ragout.translate.translate",
+                        side_effect=RuntimeError("hub down")):
+            ok = web._timed_ensure("uk", "ru", record)
+        self.assertFalse(ok)
+        self.assertEqual(record["uk->ru"]["source"], "error")
+
+    def test_prewarm_status_carries_details_and_bool_pairs(self):
+        with mock.patch("ragout.retrieve.load_lang_map",
+                        return_value={"srd51": "en"}), \
+             mock.patch("ragout.translate.translate", return_value="x"):
+            status = web.prewarm_translations_sync()
+        self.assertEqual(status["status"], "ready")
+        self.assertTrue(all(v is True for v in status["pairs"].values()))
+        self.assertEqual(set(status["details"]), set(status["pairs"]))
+
+    def test_configure_logging_is_idempotent(self):
+        logger = web.configure_logging()
+        before = len(logger.handlers)
+        web.configure_logging()
+        self.assertEqual(len(logger.handlers), before)
+        self.assertTrue(any(getattr(h, "_ragout", False) for h in logger.handlers))
+
+
+class DebugFieldsTest(ServerTestBase):
+    def test_chat_payload_carries_debug_fields(self):
+        # Arrange: pipeline result with every debug field set.
+        hit = make_hit(0)
+        result = QueryResult(query="Як працює захоплення?", answer="A.",
+                             hits=[hit], intent="default", k=5, width=5,
+                             query_lang="uk", intent_confidence=0.42,
+                             gated=[{"hit": hit, "answers": {"is_relevant": 0.9},
+                                     "route": "include"}])
+        # Act.
+        with mock.patch.object(web, "run_chat_sync",
+                               side_effect=fake_run(result)):
+            data = self.client.post("/chat",
+                                    json={"query": result.query}).json()["data"]
+        # Assert: language, confidence, compact gate records (no chunk text).
+        self.assertEqual(data["query_lang"], "uk")
+        self.assertEqual(data["intent_confidence"], 0.42)
+        self.assertEqual(data["gated"], [{"id": hit["id"], "sourcebook": "srd51",
+                                          "page": 100, "route": "include",
+                                          "answers": {"is_relevant": 0.9}}])
+
+    def test_debug_fields_null_when_stages_off(self):
+        # Arrange: defaults (no detector, gate off).
+        result = canned_result()
+        # Act.
+        with mock.patch.object(web, "run_chat_sync",
+                               side_effect=fake_run(result)):
+            data = self.client.post("/chat",
+                                    json={"query": result.query}).json()["data"]
+        # Assert (negative case): null renders as '—' in the panel.
+        self.assertIsNone(data["query_lang"])
+        self.assertIsNone(data["intent_confidence"])
+        self.assertIsNone(data["gated"])
+
+    def test_gate_summary_none_stays_none(self):
+        self.assertIsNone(web.gate_summary(None))
+        self.assertEqual(web.gate_summary([]), [])
+
+
 class SearchTest(ServerTestBase):
     def _stub_retrieve(self):
         hits = [make_hit(0), make_hit(1)]
@@ -353,7 +427,8 @@ class StreamTest(ServerTestBase):
         # latency_ms excluded — each call measures its own clock).
         done = parse_sse(stream_resp.text)[-1]["data"]
         for key in ("query", "answer", "sources", "chunks", "intent",
-                    "list_all", "k", "width", "provider"):
+                    "list_all", "k", "width", "provider", "query_lang",
+                    "intent_confidence", "gated"):
             self.assertEqual(done[key], chat_data[key], key)
         self.assertIsInstance(done["latency_ms"], int)
         self.assertIsInstance(chat_data["latency_ms"], int)
