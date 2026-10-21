@@ -1,0 +1,99 @@
+name: Promotion labels
+
+# Answers "where is this task already?" with PR labels:
+#   is:pr is:merged label:in:development -label:in:production  -> merged, not released
+#   is:pr is:merged label:in:production                        -> in production
+# A PR is "in" a branch when its merge commit OR its head commit is in that
+# branch's history (a task picked into release/prod-v* by a regular merge
+# reaches main through its head commit, not through the development squash).
+
+on:
+  push:
+    branches: [development, main]
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: promotion-labels
+  cancel-in-progress: false
+
+jobs:
+  label:
+    name: Recompute promotion labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const LOOKBACK_DAYS = 120;
+            const MAX_COMMIT_PAGES = 30;
+            const ENVS = [
+              { branch: 'development', label: 'in:development', color: '1d76db', description: 'Merged into development' },
+              { branch: 'main', label: 'in:production', color: '0e8a16', description: 'Merged into main (production)' },
+            ];
+            const MANAGED = new Set(ENVS.map((e) => e.label));
+            const { owner, repo } = context.repo;
+            const since = new Date(Date.now() - LOOKBACK_DAYS * 86400000).toISOString();
+
+            for (const env of ENVS) {
+              try {
+                await github.rest.issues.getLabel({ owner, repo, name: env.label });
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                await github.rest.issues.createLabel({ owner, repo, name: env.label, color: env.color, description: env.description });
+              }
+            }
+
+            const history = new Map();
+            for (const env of ENVS) {
+              const shas = new Set();
+              let pages = 0;
+              try {
+                for await (const { data } of github.paginate.iterator(github.rest.repos.listCommits, {
+                  owner, repo, sha: env.branch, since, per_page: 100,
+                })) {
+                  for (const c of data) shas.add(c.sha);
+                  if (++pages >= MAX_COMMIT_PAGES) { core.warning(`${env.branch}: stopped at ${pages} pages`); break; }
+                }
+              } catch (error) {
+                if (error.status !== 404) throw error;
+                core.warning(`Branch ${env.branch} missing; ${env.label} not set`);
+              }
+              history.set(env.branch, shas);
+            }
+
+            const cutoff = Date.parse(since);
+            const pulls = [];
+            outer: for await (const { data } of github.paginate.iterator(github.rest.pulls.list, {
+              owner, repo, state: 'all', sort: 'updated', direction: 'desc', per_page: 100,
+            })) {
+              for (const pull of data) {
+                if (pull.state !== 'open' && Date.parse(pull.updated_at) < cutoff) break outer;
+                pulls.push(pull);
+              }
+            }
+
+            let changed = 0;
+            for (const pull of pulls) {
+              const ids = [pull.merge_commit_sha, pull.head?.sha].filter(Boolean);
+              const want = new Set(ENVS.filter((e) => ids.some((s) => history.get(e.branch).has(s))).map((e) => e.label));
+              const have = new Set((pull.labels || []).map((l) => l.name).filter((n) => MANAGED.has(n)));
+              const add = [...want].filter((l) => !have.has(l));
+              const remove = [...have].filter((l) => !want.has(l));
+              for (const name of remove) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: pull.number, name })
+                  .catch((error) => { if (error.status !== 404) throw error; });
+              }
+              if (add.length) await github.rest.issues.addLabels({ owner, repo, issue_number: pull.number, labels: add });
+              if (add.length || remove.length) changed++;
+            }
+            core.summary.addHeading('Promotion labels', 2)
+              .addRaw(`Checked ${pulls.length} PRs, relabeled ${changed}.\n`);
+            await core.summary.write();
