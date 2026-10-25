@@ -222,6 +222,15 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                      intent_confidence=confidence)
 
 
+def generate(query: str, res: Retrieval, provider: LLMProvider,
+             opts: QueryOptions = QueryOptions()) -> str:
+    """Answer from a finished retrieval with the RAW query and the domain's
+    prompt. Split from run_query so callers can tell retrieval errors from
+    provider errors (ragout.api) without re-composing the pipeline."""
+    return answer(query, res.hits, provider, list_all=res.list_all,
+                  adapter=resolve_adapter(domain_filter(opts.system)))
+
+
 def run_query(query: str, provider: LLMProvider,
               opts: QueryOptions = QueryOptions()) -> QueryResult:
     """Full pipeline: retrieve() then answer() with the RAW query.
@@ -230,8 +239,7 @@ def run_query(query: str, provider: LLMProvider,
     error envelope) — only intent/gate stages are fail-safe silenced.
     """
     res = retrieve(query, opts)
-    text = answer(query, res.hits, provider, list_all=res.list_all,
-                  adapter=resolve_adapter(domain_filter(opts.system)))
+    text = generate(query, res, provider, opts)
     return QueryResult(query=query, answer=text, hits=res.hits,
                        gated=res.gated, intent=res.intent,
                        list_all=res.list_all, k=res.k, width=res.width,

@@ -25,6 +25,7 @@ dependencies = [
     "sacremoses>=0.0.43",  # Moses normalization for Marian tokenizers
     "typesafe-sdk>=0.7.4",
     "stopwordsiso>=0.7.1",
+    "pydantic>=2.10,<3",  # public DTOs of ragout.api (JSON Schema for the server)
 ]
 
 [project.scripts]

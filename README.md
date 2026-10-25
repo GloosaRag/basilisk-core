@@ -64,7 +64,7 @@ uv run python ask.py "..." --no-intent --content-only --gate-k 10 --k 5
 ```
 
 Web: this repo is the core only. The web app lives in separate repos —
-`ragout-server` (FastAPI backend, imports `run_query`) and `ragout-client` (React UI).
+`ragout-server` (FastAPI backend, imports `ragout.api`) and `ragout-client` (React UI).
 
 Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--hybrid]`.
 
@@ -78,7 +78,7 @@ Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--
 ## Project layout
 
 - `ask.py` — CLI (thin wrapper over the pipeline)
-- `src/ragout/pipeline.py` — shared pipeline: `run_query` is the one entry point for the CLI and `ragout-server`
+- `src/ragout/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `ragout-server` · `pipeline.py` — shared retrieve + generate
 - `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → Chroma · `retrieve.py` — search/hybrid/fan-out
 - `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol
 - `src/ragout/decide.py` — Jev intent + passage gate + matter scan

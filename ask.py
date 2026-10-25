@@ -12,10 +12,10 @@ import argparse
 import logging
 import sys
 
-from ragout.credentials import Credentials
-from ragout.llm import PROVIDERS, answer, make_provider
-from ragout.pipeline import QueryOptions, retrieve
-from ragout.retrieve import cli_domain
+from pydantic import ValidationError
+
+from ragout.api import AskRequest, Credentials, RagEngine, RagoutError
+from ragout.llm import PROVIDERS
 
 
 def parse_books_arg(value: str) -> list[str] | None:
@@ -30,23 +30,6 @@ def _positive_int(value: str) -> int:
     if iv < 1:
         raise argparse.ArgumentTypeError(f"must be >= 1, got {iv}")
     return iv
-
-
-def _emit_answer(query: str, hits: list[dict], provider, list_all: bool) -> int:
-    """Print the final answer to stdout; on LLM error report to stderr.
-
-    Returns a process exit code (0 ok, 1 error) — never leaks tracebacks.
-    """
-    try:
-        print(answer(query, hits, provider, list_all=list_all))
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: answer generation failed ({type(e).__name__})",
-              file=sys.stderr)
-        return 1
-    return 0
 
 
 def main() -> None:
@@ -88,29 +71,25 @@ def main() -> None:
                              "may cost list recall — measured mixed)")
     args = parser.parse_args()
 
-    # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
-    # gate) lives in ragout.pipeline and is shared with ragout-server.
+    # Thin wrapper over the public facade (ragout.api) — the same entry
+    # point ragout-server uses, so CLI and server cannot drift apart.
     try:
-        domain = cli_domain(args.domain)
-    except ValueError as e:
+        req = AskRequest(
+            query=args.query, domain=args.domain,
+            sources=parse_books_arg(args.books), k=args.k,
+            gate_k=args.gate_k, provider=args.provider,
+            vector_only=args.vec, per_source=args.per_book,
+            use_gate=args.jev, use_intent=not args.no_intent,
+            content_only=args.content_only)
+    except ValidationError as e:
         parser.error(str(e))
-    creds = Credentials.from_env()
-    opts = QueryOptions(
-        credentials=creds,
-        k=args.k,
-        gate_k=args.gate_k,
-        system=domain,
-        sourcebooks=parse_books_arg(args.books),
-        use_vec=args.vec,
-        use_per_book=args.per_book,
-        use_gate=args.jev,
-        use_intent=not args.no_intent,
-        content_only=args.content_only,
-    )
-    res = retrieve(args.query, opts)
-    if _emit_answer(args.query, res.hits, make_provider(args.provider, creds),
-                    list_all=res.list_all):
-        raise SystemExit(1)
+    try:
+        result = RagEngine().ask(req, Credentials.from_env())
+    except RagoutError as e:
+        # Code + message, never a traceback (exit 1).
+        print(f"Error [{e.code}]: {e}", file=sys.stderr)
+        raise SystemExit(1) from None
+    print(result.answer)
 
 
 if __name__ == "__main__":

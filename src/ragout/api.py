@@ -1,0 +1,298 @@
+"""Public facade of the ragout core — the only module consumers import.
+
+Why (TZ C10.1, audit CORE-11): the server would otherwise import internal
+modules and QueryOptions, which mixes request parameters with test hooks.
+This module exposes a stable surface — frozen Pydantic DTOs, RagEngine and
+typed errors with codes — while retrieve/pipeline/llm stay free to change.
+
+One engine per process: Settings are process-wide (ragout.settings), so
+RagEngine(settings) installs them for everything it calls. API keys are
+per request (Credentials), never process state.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from . import __version__
+from .credentials import Credentials
+from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters
+from .domain import get_adapter
+from .llm import LLMProvider, make_provider
+from .pipeline import QueryOptions, Retrieval, generate, retrieve
+from .settings import Settings, configure, get_settings
+
+MAX_QUERY_CHARS = 2000
+MAX_K = 50
+
+
+# ---------------------------------------------------------------- errors
+class RagoutError(Exception):
+    """Base of facade errors; `code` is stable for API envelopes."""
+
+    code = "INTERNAL_ERROR"
+
+
+class UnknownDomainError(RagoutError, ValueError):
+    code = "UNKNOWN_DOMAIN"
+
+
+class IndexNotReadyError(RagoutError):
+    code = "INDEX_NOT_READY"
+
+
+class RetrievalError(RagoutError):
+    code = "RETRIEVAL_ERROR"
+
+
+class ProviderError(RagoutError):
+    code = "PROVIDER_ERROR"
+
+
+class MissingCredentialsError(ProviderError):
+    code = "MISSING_API_KEY"
+
+
+# ------------------------------------------------------------------ DTOs
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class SearchRequest(_Model):
+    """Retrieval parameters (mirror the CLI flags)."""
+
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    # None -> RAGOUT_DOMAIN or the only registered domain; "all" -> every
+    # domain in the index; otherwise an adapter id.
+    domain: str | None = None
+    # None -> every source of the domain; [] -> nothing (honest empty).
+    sources: list[str] | None = None
+    k: int | None = Field(default=None, ge=1, le=MAX_K)
+    content_only: bool = False
+    use_intent: bool = True
+    vector_only: bool = False
+    per_source: bool = False
+    use_gate: bool = False
+    gate_k: int | None = Field(default=None, ge=1, le=MAX_K)
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("query is blank")
+        return v
+
+
+class AskRequest(SearchRequest):
+    """Retrieval + generation with the named provider."""
+
+    provider: Literal["gemini", "groq"] = "gemini"
+
+
+class Hit(_Model):
+    id: str | None
+    text: str
+    source: str | None
+    page: int | None
+    page_type: str | None
+    lang: str | None
+    score: float
+
+
+class SearchResult(_Model):
+    query: str
+    domain: str | None  # resolved domain id; None = every domain
+    hits: list[Hit]
+    intent: str
+    intent_confidence: float | None
+    list_all: bool
+    k: int
+    width: int
+    query_lang: str | None
+    gate_total: int | None  # None = gate off or failed (fail-safe)
+    gate_kept: int | None
+
+
+class AskResult(SearchResult):
+    answer: str
+    provider: str
+    model: str
+    latency_ms: int
+
+
+class DomainInfo(_Model):
+    id: str
+    title: dict[str, str]
+    version: str
+    query_languages: list[str]
+    grounding: str
+
+
+class Status(_Model):
+    core_version: str
+    data_dir: str
+    index_ready: bool
+    index_chunks: int | None
+    embedding_model: str
+    domains: list[str]
+
+
+# ----------------------------------------------------------------- ports
+@dataclass(frozen=True)
+class Ports:
+    """Swappable dependencies (tests, alternative backends) — kept apart
+    from request DTOs. None = production behavior."""
+
+    fanout_fn: Callable | None = None
+    detect_fn: Callable | None = None
+    gate_fn: Callable | None = None
+    kept_fn: Callable | None = None
+    translator: Any | None = None
+    lang_map: dict[str, str] | None = None
+    query_lang_detect_fn: Callable | None = None
+
+
+def _domain_ref(domain: str | None) -> DomainRef:
+    """API domain -> pipeline filter; unknown id -> UnknownDomainError."""
+    if domain is None:
+        return ONLY_DOMAIN
+    if domain.strip().lower() == "all":
+        return None
+    try:
+        return get_adapter(domain.strip()).id
+    except ValueError as e:
+        raise UnknownDomainError(str(e)) from None
+
+
+def _hit(h: dict) -> Hit:
+    meta = h.get("metadata") or {}
+    page = meta.get("page", h.get("page"))
+    return Hit(id=h.get("id"), text=h.get("text") or "",
+               source=meta.get("sourcebook"),
+               page=int(page) if page is not None else None,
+               page_type=meta.get("page_type"), lang=meta.get("lang"),
+               score=float(h.get("score") or 0.0))
+
+
+class RagEngine:
+    """Entry point for CLIs and the server: search, ask, domains, status."""
+
+    def __init__(self, settings: Settings | None = None,
+                 ports: Ports | None = None) -> None:
+        if settings is not None:
+            configure(settings)
+        self._ports = ports or Ports()
+
+    def list_domains(self) -> list[DomainInfo]:
+        return [DomainInfo(id=a.id, title=dict(a.title), version=a.version,
+                           query_languages=list(a.query_languages),
+                           grounding=a.grounding.value)
+                for a in list_adapters()]
+
+    def status(self) -> Status:
+        s = get_settings()
+        chunks = None
+        try:
+            meta = json.loads(s.meta_path.read_text(encoding="utf-8"))
+            chunks = int(meta["count"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return Status(core_version=__version__, data_dir=str(s.data_dir),
+                      index_ready=chunks is not None, index_chunks=chunks,
+                      embedding_model=s.embedding_model,
+                      domains=[a.id for a in list_adapters()])
+
+    def _options(self, req: SearchRequest, system: DomainRef,
+                 credentials: Credentials) -> QueryOptions:
+        p = self._ports
+        return QueryOptions(
+            k=req.k, gate_k=req.gate_k, system=system,
+            sourcebooks=req.sources, use_vec=req.vector_only,
+            use_per_book=req.per_source, use_gate=req.use_gate,
+            use_intent=req.use_intent, content_only=req.content_only,
+            credentials=credentials, detect_fn=p.detect_fn,
+            gate_fn=p.gate_fn, kept_fn=p.kept_fn, fanout_fn=p.fanout_fn,
+            translator=p.translator, lang_map=p.lang_map,
+            query_lang_detect_fn=p.query_lang_detect_fn)
+
+    @staticmethod
+    def _resolve_domain(req: SearchRequest) -> str | None:
+        """Validated domain id (None = all); errors before any work."""
+        try:
+            return domain_filter(_domain_ref(req.domain))
+        except UnknownDomainError:
+            raise
+        except ValueError as e:  # ambiguous default domain
+            raise UnknownDomainError(str(e)) from None
+
+    def _retrieve(self, req: SearchRequest, credentials: Credentials
+                  ) -> tuple[QueryOptions, Retrieval, str | None]:
+        resolved = self._resolve_domain(req)
+        opts = self._options(req, resolved, credentials)
+        try:
+            res = retrieve(req.query, opts)
+        except RagoutError:
+            raise
+        except RuntimeError as e:
+            if "manifest" in str(e):
+                raise IndexNotReadyError(str(e)) from None
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        except Exception as e:
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        return opts, res, resolved
+
+    @staticmethod
+    def _result_fields(req: SearchRequest, res: Retrieval,
+                       domain: str | None) -> dict[str, Any]:
+        gated = res.gated
+        return dict(
+            query=req.query, domain=domain,
+            hits=[_hit(h) for h in res.hits], intent=res.intent,
+            intent_confidence=res.intent_confidence, list_all=res.list_all,
+            k=res.k, width=res.width, query_lang=res.query_lang,
+            gate_total=None if gated is None else len(gated),
+            gate_kept=None if gated is None else sum(
+                1 for r in gated if r.get("route") == "include"))
+
+    def search(self, req: SearchRequest,
+               credentials: Credentials | None = None) -> SearchResult:
+        """Retrieval only (no LLM). Credentials feed the optional Jev
+        intent/gate; without a key those stages fall back (fail-safe)."""
+        _, res, domain = self._retrieve(req, credentials or Credentials())
+        return SearchResult(**self._result_fields(req, res, domain))
+
+    def ask(self, req: AskRequest, credentials: Credentials,
+            provider: LLMProvider | None = None) -> AskResult:
+        """Retrieve, then answer with `req.provider` and its key from
+        `credentials` (or an injected provider, e.g. a test fake)."""
+        self._resolve_domain(req)  # bad domain beats missing key
+        if provider is None:
+            if getattr(credentials, req.provider) is None:
+                raise MissingCredentialsError(
+                    f"no API key for provider {req.provider!r}")
+            provider = make_provider(req.provider, credentials)
+        t0 = time.monotonic()
+        opts, res, domain = self._retrieve(req, credentials)
+        try:
+            text = generate(req.query, res, provider, opts)
+        except Exception as e:
+            raise ProviderError(f"{type(e).__name__}: {e}") from e
+        return AskResult(
+            **self._result_fields(req, res, domain), answer=text,
+            provider=req.provider,
+            model=str(getattr(provider, "model", type(provider).__name__)),
+            latency_ms=int((time.monotonic() - t0) * 1000))
+
+
+__all__ = [
+    "AskRequest", "AskResult", "DomainInfo", "Hit", "IndexNotReadyError",
+    "MissingCredentialsError", "Ports", "ProviderError", "RagEngine",
+    "RagoutError", "RetrievalError", "SearchRequest", "SearchResult",
+    "Status", "UnknownDomainError", "Credentials",
+]
