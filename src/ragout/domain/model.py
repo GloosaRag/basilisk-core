@@ -21,6 +21,7 @@ INTENT_LABELS = ("list_all", "factual", "procedural", "out_of_scope",
                  "chitchat")
 PAGE_LABELS = ("TOC", "Title", "Index", "Content", "Blank")
 
+_REFUSABLE = frozenset({"out_of_scope", "chitchat"})
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _LANG_RE = re.compile(r"^[a-z]{2,3}$")
 
@@ -90,6 +91,9 @@ class DomainAdapter:
     page_criteria: Mapping[str, str]  # PAGE_LABELS -> description
     keep_words: frozenset[str] = frozenset()  # never stopword-stripped
     stopwords: StopwordPolicy = StopwordPolicy.OFF
+    # Intents answered without retrieval when the judge is confident
+    # (out_of_scope, chitchat): empty context -> "Not found" (C8.2).
+    refuse_intents: frozenset[str] = frozenset()
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
@@ -124,6 +128,11 @@ class DomainAdapter:
              tuple(m.lower() for m in self.legal_markers))
         set_(self, "grounding", GroundingPolicy(self.grounding))
         set_(self, "stopwords", StopwordPolicy(self.stopwords))
+        refuse = frozenset(self.refuse_intents)
+        if not refuse <= _REFUSABLE:
+            raise ValueError(f"refuse_intents must be within "
+                             f"{sorted(_REFUSABLE)}, got {sorted(refuse)}")
+        set_(self, "refuse_intents", refuse)
 
     def __repr__(self) -> str:
         return f"DomainAdapter(id={self.id!r}, version={self.version!r})"

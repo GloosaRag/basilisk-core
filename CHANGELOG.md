@@ -6,6 +6,12 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- Intent only with a judge (C8.2): no Jev key means no intent judge —
+  skipped at debug level instead of a warning on every request
+  (`credentials.MissingKeyError`, a RuntimeError). Real judge failures
+  still warn. `DomainAdapter.refuse_intents` lets a domain answer
+  `out_of_scope` / `chitchat` without retrieval when the judge is sure;
+  D&D refuses nothing (measured false positives).
 - Robust Jev gate (C8.1): per-passage error isolation (an unjudged
   passage is excluded instead of opening the gate for all), a 20 s stage
   deadline, 10 s call timeout (was 120 s), at most 8 Jev calls in flight,

@@ -19,7 +19,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from .credentials import Credentials
+from .credentials import Credentials, MissingKeyError
 from .domain import (
     ONLY_DOMAIN,
     DomainAdapter,
@@ -116,8 +116,9 @@ def resolve_intent(query: str, *, use_intent: bool = True,
     """Intent label -> (intent, list_all). Fail-safe: any error -> default.
 
     list_all needs confidence >= INTENT_CONFIDENCE_MIN; out_of_scope/chitchat
-    labels are detected but do NOT change behavior (measured false positives
-    would refuse valid questions). Pure given detect_fn.
+    change behavior only for a domain that lists them in refuse_intents
+    (D&D does not: measured false positives would refuse valid questions).
+    Pure given detect_fn.
     """
     intent, list_all, _ = resolve_intent_detail(query, use_intent=use_intent,
                                                 detect_fn=detect_fn,
@@ -135,7 +136,8 @@ def resolve_intent_detail(query: str, *, use_intent: bool = True,
 
     Confidence is reported even when the label does not change behavior
     (low-confidence list_all, out_of_scope); None when intent is off or the
-    detector failed. Same fail-safe as resolve_intent.
+    detector failed. Same fail-safe as resolve_intent. No judge key means
+    no judge: skipped quietly, not warned on every request (TZ C8.2).
     """
     if not use_intent:
         return "default", False, None
@@ -147,10 +149,15 @@ def resolve_intent_detail(query: str, *, use_intent: bool = True,
                                   adapter=adapter, **_sink_kw(sink)))
         log.info("[intent: %s %.2f]", det["intent"], det["confidence"])
         confidence = round(float(det["confidence"]), 3)
-        if (det["intent"] == "list_all"
-                and det["confidence"] >= INTENT_CONFIDENCE_MIN):
+        sure = det["confidence"] >= INTENT_CONFIDENCE_MIN
+        if det["intent"] == "list_all" and sure:
             return "list_all", True, confidence
+        refuse = adapter.refuse_intents if adapter is not None else frozenset()
+        if det["intent"] in refuse and sure:
+            return det["intent"], False, confidence
         return "default", False, confidence
+    except MissingKeyError:
+        log.debug("[intent routing off: no judge key]")
     except Exception as e:
         log.warning("[intent routing skipped (%s)]", type(e).__name__)
     return "default", False, None
@@ -260,6 +267,10 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     # One language detection per request (TZ C9.5): fan-out and the answer
     # prompt reuse it instead of detecting again.
     query_lang = detect_query_lang(query, opts.query_lang_detect_fn)
+    if intent in adapter.refuse_intents:
+        # The domain answers this intent without context (C8.2).
+        return Retrieval(intent=intent, k=resolved_k, width=width,
+                         query_lang=query_lang, intent_confidence=confidence)
     fanout = opts.fanout_fn or fanout_search
     hits = fanout(query, k=width, system=system,
                   sourcebooks=opts.sourcebooks, content_only=opts.content_only,

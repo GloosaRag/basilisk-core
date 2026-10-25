@@ -47,6 +47,9 @@ ADAPTER = DomainAdapter(
     # moved the golden set SAME 30 / BETTER 3 / REGRESSION 2 ("Які раси
     # доступні…", "List all races") — so D&D strips on both paths.
     stopwords=StopwordPolicy.ALL,
+    # out_of_scope/chitchat are detected but answered normally: measured
+    # false positives would refuse valid rules questions (ARCHITECTURE §2).
+    refuse_intents=frozenset(),
     blank_markers=("intentionally left blank",),
     legal_markers=("legal information", "creative commons",
                    "all rights reserved", "copyright", "isbn", "©",

@@ -49,6 +49,8 @@ a re-index and a new baseline, which this change must not require.
    - `keep_words` — words exempt from stopword removal (BM25);
    - `stopwords` — `off | lexical | all`: which retrieval paths strip
      stopwords (C6.7; default `off`, D&D `all` as measured);
+   - `refuse_intents` — subset of `out_of_scope`, `chitchat` answered
+     without retrieval when the judge is confident (C8.2; D&D: none);
    - `blank_markers`, `legal_markers` — rule-based page classification;
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
      current behavior, `LOOSE`, is implemented in this step).
