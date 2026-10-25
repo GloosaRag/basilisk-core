@@ -5,7 +5,9 @@ name: Eval
 # ingest (rule-based matter scan, no Jev) -> index -> evals/run.py against
 # evals/baseline.json. A REGRESSION (exit 1) or a different index
 # fingerprint (exit 2: the corpus or chunking changed — a new baseline
-# needs the maintainer's approval) fails the run. No LLM, no paid API.
+# needs the maintainer's approval) fails the run. The answer harness L1
+# (evals/answers.py) then judges cached answers against TZ §1.4 thresholds.
+# No LLM, no paid API: recording answers is a manual, keyed, local step.
 
 on:
   pull_request:
@@ -25,6 +27,8 @@ on:
       - "uv.lock"
       - ".github/workflows/eval.yml"
   workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"  # nightly: answer harness L1 on the cached answers
 
 permissions:
   contents: read
@@ -75,3 +79,5 @@ jobs:
         run: uv run python evals/run.py --quiet --scope scoped
       - name: Eval gate (all)
         run: uv run python evals/run.py --quiet --scope all
+      - name: Answer harness L1 (cached answers only, no LLM call)
+        run: uv run python evals/answers.py --quiet

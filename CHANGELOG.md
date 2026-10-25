@@ -6,6 +6,16 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Answer harness L1 (C11.7): `evals/answers.py` judges answers to the
+  golden set — citation validity (every marker resolves to a carried
+  passage, answers cite at least one), honest refusals on negatives,
+  answer language, optional `answer_needles` / `correction_needles` —
+  against TZ §1.4 (>= 95% valid citations, 100% refusals). Answers come
+  from `evals/answer_cache.json`, keyed by a hash of the exact prompt and
+  model, so CI stays $0 and a changed prompt never passes on a stale
+  answer; `--record` (manual, your key, paid) fills misses. Runs in the
+  Eval workflow and nightly. The cache is empty until answers are
+  recorded: the harness then reports NO CACHED ANSWERS, never PASS.
 - Structured citations (C9.3): `AskResult.citations` (`Citation`: marker,
   chunk id, source, title, page label, section, quote, bbox) resolved
   against the passages the prompt carried, `invalid_citations` for pages
