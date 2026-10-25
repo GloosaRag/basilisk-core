@@ -21,7 +21,9 @@ if str(SRC) not in sys.path:
 from ragout import decide, llm, pipeline
 from ragout.credentials import Credentials, require_key
 
-SECRET = "sk-test-0123456789abcdef"
+# Obviously fake, low-entropy value: must not look like a real key to
+# secret scanners (gitleaks) while still being checked for leaks.
+SECRET = "fake-key-for-tests"
 
 
 class CredentialsTest(unittest.TestCase):
