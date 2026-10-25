@@ -3,7 +3,12 @@
 All notable changes to the ragout core. Versions are git tags on `main`
 (`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
 
-## [Unreleased]
+## [0.4.0] — 2026-10-25
+
+Index storage without Chroma, a thread-safe core for the server, one CLI.
+Task ids refer to TZ v2. Upgrading: run `ragout index --migrate` once on
+an existing index (or rebuild it), and `ragout models pull` on a fresh
+machine.
 
 ### Breaking
 - Index format 2 (C5.2-C5.4): an index is a versioned build under
