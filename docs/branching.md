@@ -33,7 +33,8 @@ release-please--*                   ──PR──▶  main             version 
   `label:in:development -label:in:production` = merged, not yet released.
 
 Enforcement: `promotion-policy` is a CI check on every PR to `main` and
-`development` (the core has no test CI yet — run the unittest suite and
-`evals/run.py` locally as AGENTS.md requires). Making it (and CI) *required* needs branch protection /
+`development`; `CI` (`test`, `secrets`) runs on the same PRs and on pushes
+to `main` / `development` — `evals/run.py` still runs locally as AGENTS.md
+requires. Making it (and CI) *required* needs branch protection /
 rulesets, which GitHub offers for private repos only on paid plans; until
 then the check is visible on every PR but merge is not blocked by GitHub.

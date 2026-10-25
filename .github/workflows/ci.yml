@@ -1,0 +1,53 @@
+name: CI
+
+# Test gate for the core (AGENTS.md section 6a runs the same checks in the
+# local pre-commit hook). Runs offline with an empty HF cache on purpose:
+# unit tests must never need a model download; the live MarianMT checks
+# skip unless RAGOUT_LIVE_MT=1 (tests/test_marianmt_translate.py).
+
+on:
+  pull_request:
+    branches: [main, development]
+  push:
+    branches: [main, development]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Do not rename: referenced as a required status check.
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Compile every module
+        run: uv run python -m compileall -q src tests evals scripts ask.py
+      - name: Unit tests
+        run: uv run python -m unittest discover -s tests
+
+  secrets:
+    # Do not rename: referenced as a required status check.
+    name: secrets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
