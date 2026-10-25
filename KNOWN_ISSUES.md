@@ -104,8 +104,11 @@ from commits and docs keep pointing at the right entry.
     `term, 12` lines -> Index), Content unless evidence is strong. Weaker
     than Jev on unusual front matter; tags only, nothing is deleted.
 
-14. **Default eval mode does not measure the production path.**
-    `evals/run.py` defaults to `--mode hyb` (hybrid on the raw query, no
-    translation), while the CLI and `ragout-server` go through `fanout_search`.
-    Translation-side changes (e.g. #12) are only visible with
-    `--mode fanout`. Run both for retrieval changes.
+14. **Default eval mode does not measure the production path (fixed
+    2026-10-25).** `evals/run.py` now defaults to `--mode pipeline`
+    (`pipeline.retrieve()`: intent -> width -> fan-out with translation) with
+    an oracle intent from the entry type, so it stays $0. Baselines carry an
+    index fingerprint; one measured on another index is not compared
+    (exit 2). Residual: the gate is off in evals (Jev calls cost money), and
+    the stored `hyb/scoped` baseline predates fingerprints (measured with the
+    RU book indexed) — rewriting it needs approval.

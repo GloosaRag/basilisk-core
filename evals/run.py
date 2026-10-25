@@ -16,15 +16,26 @@ Two scope regimes (same dataset, different question):
 In all-mode each scoped entry also reports `wrong_book` share (hits
 from outside its expected books) — diagnostic only, never verdict.
 
-Run: uv run python evals/run.py [--mode hyb|vec|per-book|fanout] [--k 5]
-       [--scope scoped|all] [--quiet]
-       uv run python evals/run.py --write-baseline [--scope ...]
+Modes: pipeline (default) = the production path, pipeline.retrieve():
+intent -> width -> fan-out with translation. Intent comes from the golden
+entry's type (oracle: list -> list_all), so no Jev call is made and the
+run stays $0; the Jev gate is off. hyb/vec/per-book/fanout = single stages.
+
+Baselines record an index fingerprint (books, model, chunk count): a
+baseline measured on another index is not compared (exit 2) unless
+--compare-anyway — otherwise index drift reads as REGRESSION.
+Entries are keyed by their stable `id` (g001…), legacy baselines by query.
+
+Run: uv run python evals/run.py [--mode pipeline|hyb|vec|per-book|fanout]
+       [--k 5] [--scope scoped|all] [--quiet] [--compare-anyway]
+       uv run python evals/run.py --write-baseline [--mode ...] [--scope ...]
 Reruns compare against evals/baseline.json SAME / BETTER / REGRESSION
 within the same (mode, scope) combo. Baselines for all combos live in
 one file under `combos` (legacy single-combo files read as scoped).
 --quiet prints only the final summary line (no per-query table).
 Exit code (CI gate): 0 ok; 1 any REGRESSION vs baseline or any ERROR entry
-(an exception inside one entry is recorded as ERROR, the run continues).
+(an exception inside one entry is recorded as ERROR, the run continues);
+2 baseline measured on a different index (fingerprint mismatch).
 """
 
 import argparse
@@ -39,6 +50,37 @@ DATASET = PROJECT_ROOT / 'evals' / 'golden_qa.json'
 BASELINE = PROJECT_ROOT / 'evals' / 'baseline.json'
 
 ANSWER_LEVEL = {'abstain'}  # checked by the answer harness, skipped here
+
+
+def index_fingerprint(meta_path):
+    """(short hash, description) of what the index holds. Pure given file.
+
+    Book names (not paths), model and chunk count: enough to tell that a
+    baseline was measured on a different corpus.
+    """
+    import hashlib
+
+    try:
+        meta = json.loads(Path(meta_path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None, 'no index manifest'
+    books = sorted(Path(b).stem for b in meta.get('books', []))
+    desc = {'books': books, 'model': meta.get('model'),
+            'count': meta.get('count')}
+    digest = hashlib.sha256(json.dumps(desc, sort_keys=True).encode())
+    return digest.hexdigest()[:12], desc
+
+
+def pipeline_hits(entry, scope):
+    """Production retrieval path with an oracle intent ($0, no Jev)."""
+    from ragout.pipeline import QueryOptions, retrieve
+
+    intent = 'list_all' if entry.get('type') == 'list' else 'factual'
+    opts = QueryOptions(
+        system=entry['system'], sourcebooks=scope, k=entry.get('k'),
+        use_gate=False,
+        detect_fn=lambda q: {'intent': intent, 'confidence': 1.0})
+    return retrieve(entry['query'], opts).hits
 
 
 def check_entry(entry, hits):
@@ -119,7 +161,9 @@ def compare(old, new):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description='RAG retrieval eval.')
-    parser.add_argument('--mode', default='hyb', choices=['hyb', 'vec', 'per-book', 'fanout'])
+    parser.add_argument('--mode', default='pipeline',
+                        choices=['pipeline', 'hyb', 'vec', 'per-book',
+                                 'fanout'])
     parser.add_argument('--k', type=int, default=5)
     parser.add_argument('--scope', default='scoped', choices=['scoped', 'all'],
                         help='scoped: respect per-entry sourcebooks; '
@@ -127,6 +171,9 @@ def main() -> None:
     parser.add_argument('--quiet', action='store_true',
                         help='print only the final summary, no per-query table')
     parser.add_argument('--write-baseline', action='store_true')
+    parser.add_argument('--compare-anyway', action='store_true',
+                        help='compare even if the baseline was measured '
+                             'on a different index')
     args = parser.parse_args()
 
     if args.k < 1:
@@ -141,7 +188,9 @@ def main() -> None:
 
     fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search,
            'fanout': fanout_search}
-    fn = fns[args.mode]
+    fn = fns.get(args.mode)
+    fingerprint, index_desc = index_fingerprint(
+        ragout_settings.get_settings().meta_path)
     dataset = json.loads(DATASET.read_text(encoding='utf-8'))
     # Baselines are keyed by (mode, scope): combos live in one file.
     # Legacy files without `combos` read as "<mode>/scoped".
@@ -154,6 +203,18 @@ def main() -> None:
             'mode': stored.get('mode', 'hyb'), 'scope': 'scoped',
             'entries': stored.get('entries', {})})
     baseline = combos.get(combo, {}).get('entries', {})
+    stored_fp = combos.get(combo, {}).get('fingerprint')
+    if baseline and not args.write_baseline:
+        if stored_fp and stored_fp != fingerprint and not args.compare_anyway:
+            print(f'baseline {combo} was measured on another index '
+                  f'({stored_fp}: {combos[combo].get("index")}); current '
+                  f'index {fingerprint}: {index_desc}. Not comparing — '
+                  f'rerun with --compare-anyway or write a new baseline '
+                  f'(needs approval, AGENTS.md §3).')
+            sys.exit(2)
+        if not stored_fp:
+            print(f'(legacy baseline {combo} has no index fingerprint — '
+                  f'REGRESSION may be index drift)\n')
     if not args.write_baseline and not baseline and combos:
         known = ', '.join(sorted(combos)) or 'none'
         print(f'(no baseline for combo {combo} '
@@ -172,8 +233,9 @@ def main() -> None:
         # for the wrong_book diagnostic inside check_entry.
         scope = None if args.scope == 'all' else e.get('sourcebooks')
         try:
-            hits = fn(e['query'], k=k, system=e['system'],
-                      sourcebooks=scope)
+            hits = (pipeline_hits(e, scope) if fn is None else
+                    fn(e['query'], k=k, system=e['system'],
+                       sourcebooks=scope))
             verdict, metrics = check_entry(e, hits)
         except Exception as exc:  # one broken entry must not stop the run
             verdict, metrics = 'ERROR', {}
@@ -182,11 +244,13 @@ def main() -> None:
                       f"{type(exc).__name__}: {exc}")
             counts['ERROR'] += 1
             continue
-        results[e['query']] = metrics
+        key = e.get('id', e['query'])
+        results[key] = metrics
         counts[verdict] += 1
         cmp = ''
-        if e['query'] in baseline and verdict not in ('SKIP',):
-            cmp = compare(baseline[e['query']], metrics)
+        old = baseline.get(key, baseline.get(e['query']))
+        if old is not None and verdict not in ('SKIP',):
+            cmp = compare(old, metrics)
             cmps[cmp] += 1
         elif verdict not in ('SKIP',):
             cmps['new'] += 1
@@ -212,9 +276,12 @@ def main() -> None:
           f"ERROR {counts['ERROR']} "
           f"| success {counts['PASS']}/{decided} = {rate:.1%} "
           f"| SAME {cmps['SAME']} BETTER {cmps['BETTER']} "
-          f"REGRESSION {cmps['REGRESSION']} new {cmps['new']}")
+          f"REGRESSION {cmps['REGRESSION']} new {cmps['new']} "
+          f"| index {fingerprint}")
     if args.write_baseline:
         combos[combo] = {'mode': args.mode, 'scope': args.scope,
+                         'k': 'per-intent' if fn is None else args.k,
+                         'fingerprint': fingerprint, 'index': index_desc,
                          'entries': results}
         BASELINE.write_text(json.dumps(
             {'combos': combos}, ensure_ascii=False, indent=1),
