@@ -15,7 +15,6 @@ fireball #3, plate #2). If it regresses — tune chunk_size/k, not the LLM.
 
 from __future__ import annotations
 
-import argparse
 import logging
 import re
 from collections.abc import Callable
@@ -610,37 +609,3 @@ def cli_domain(value: str | None) -> DomainRef:
     if value.strip().lower() == "all":
         return None
     return resolve_adapter(value.strip()).id
-
-
-def main() -> None:
-    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
-    # never loads .env, so an importing server never inherits these keys.
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    parser = argparse.ArgumentParser(description="Ragout retrieval debug")
-    parser.add_argument("query", help="Query (any language)")
-    parser.add_argument("--k", type=int, default=5)
-    parser.add_argument(
-        "--domain", default=None,
-        help='domain id (see ragout.adapters) or "all"; default: '
-             'RAGOUT_DOMAIN, else the only registered domain')
-    # Pre-ADR-0002 spelling, kept so old commands keep working.
-    parser.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
-    parser.add_argument("--hybrid", action="store_true",
-                        help="fuse vector top-50 with BM25 via RRF")
-    args = parser.parse_args()
-
-    try:
-        system = cli_domain(args.domain)
-    except ValueError as e:
-        parser.error(str(e))
-    hits = (hybrid_search(args.query, k=args.k, system=system)
-            if args.hybrid else search(args.query, k=args.k, system=system))
-    for i, h in enumerate(hits, 1):
-        print(f"\n=== #{i} score={h.get('score'):.3f} page={h.get('page')} ===")
-        print(h.get("text", "")[:800])
-
-
-if __name__ == "__main__":
-    main()

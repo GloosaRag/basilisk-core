@@ -6,6 +6,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- `ragout` CLI (`ragout/cli.py`, also `python -m ragout`): `ask`, `search`
+  (retrieval only, $0), `ingest`, `index`, `status`, `warmup`,
+  `models pull|status`; ask/search go through `ragout.api`; exit codes by
+  error class (1 failure, 2 usage/invalid/unknown domain, 3 index not
+  ready, 4 missing key). `ask.py` is a wrapper for `ragout ask` (C1.7).
+- `ragout.models`: required models (encoder + MarianMT pairs for the
+  index's or the adapters' languages), cache status without loading
+  weights, `pull_models()` that allows downloads only for that call
+  (C7.1).
 - `RagEngine.warmup()` → `WarmupReport` (index ready, encoder, BM25 pool,
   MarianMT pairs by `src->tgt`): loads the slow per-process state before
   the first query; never raises, a failed stage is reported and degrades
@@ -19,6 +28,9 @@ All notable changes to the ragout core. Versions are git tags on `main`
   `model_unavailable` / `failed`; `translate()` still returns text (C7.1).
 
 ### Changed
+- The `ragout` console script is the unified CLI; the old retrieval
+  debug entry (`python -m ragout.retrieve`, `--hybrid`) is replaced by
+  `ragout search` (hybrid by default, `--vec` for vector only).
 - Ingest runs the local rule-based matter scan by default; the Jev judge
   (which sends page text to TypeSafe) needs `--jev-matter` /
   `parse_pdf(matter_judge=True)` — a key alone no longer triggers it

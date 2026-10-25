@@ -44,40 +44,47 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 
 ```bash
 # 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
-# 2. PDF -> JSONL chunks
-uv run python -m ragout.ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
-# 3. JSONL -> embeddings -> Chroma (few minutes; translation models pre-warm on first use)
-uv run python -m ragout.index data/processed/yourbook.jsonl
-# 4. Ask
-uv run python ask.py "Які підкласи є у жерця?"
+# 2. Models (encoder + MarianMT pairs) — once per machine; queries never download
+uv run ragout models pull
+# 3. PDF -> JSONL chunks
+uv run ragout ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
+# 4. JSONL -> embeddings -> Chroma (few minutes)
+uv run ragout index data/processed/yourbook.jsonl
+# 5. Ask
+uv run ragout ask "Які підкласи є у жерця?"
 ```
 
 ## Usage
 
-CLI (full pipeline, best for evals):
+One CLI, `ragout` (also `python -m ragout`; `ask.py` = `ragout ask`), going
+through the same facade as the server:
 
 ```bash
-uv run python ask.py "How does grapple work?" --books srd51 --provider groq
-uv run python ask.py "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
-uv run python ask.py "..." --vec        # vector-only (lists) | --hybrid via fanout default
-uv run python ask.py "..." --no-intent --content-only --gate-k 10 --k 5
+uv run ragout ask "How does grapple work?" --books srd51 --provider groq
+uv run ragout ask "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
+uv run ragout ask "..." --vec           # vector-only (lists); hybrid is the default
+uv run ragout ask "..." --no-intent --content-only --gate-k 10 --k 5
+uv run ragout search "query" --k 5      # retrieval only, no LLM ($0); same flags
+uv run ragout status                    # index state (JSON) · ragout warmup
+uv run ragout models status             # which models are cached (no download)
 ```
+
+Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
+unknown domain · 3 index not ready · 4 missing API key.
 
 Web: this repo is the core only. The web app lives in separate repos —
 `ragout-server` (FastAPI backend, imports `ragout.api`) and `ragout-client` (React UI).
-
-Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--hybrid]`.
 
 ## Evals & tests (the culture of this repo)
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
-- `uv run python -m unittest discover -s tests` — **178 tests**, must stay green. Rule: fix nothing silently — report failures first.
+- `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
 
 ## Project layout
 
-- `ask.py` — CLI (thin wrapper over the pipeline)
+- `src/ragout/cli.py` — the `ragout` command (ask / search / ingest / index / status / warmup / models); `ask.py` — compatibility wrapper
 - `src/ragout/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `ragout-server` · `pipeline.py` — shared retrieve + generate
 - `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → Chroma · `retrieve.py` — search/hybrid/fan-out
 - `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol

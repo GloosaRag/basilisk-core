@@ -29,7 +29,7 @@ dependencies = [
 ]
 
 [project.scripts]
-ragout = "ragout.retrieve:main"
+ragout = "ragout.cli:run"
 
 # Domain adapters (ADR-0002). External packages register the same way.
 [project.entry-points."ragout.adapters"]

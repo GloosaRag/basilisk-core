@@ -74,7 +74,8 @@ Invariants (every change must keep them):
 
 Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
 
-- `ask.py` — CLI, thin wrapper over the pipeline
+- `src/ragout/cli.py` — the `ragout` CLI over `ragout.api` (`ask.py` wraps
+  `ragout ask`)
 - `src/ragout/ingest.py` PDF → JSONL · `index.py` JSONL → Chroma + LangMap ·
   `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
   MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
@@ -165,12 +166,13 @@ already showed. Shared symbols that always need `impact` first:
 uv sync                                        # install
 uv run python -m unittest discover -s tests    # full suite — must stay green
 uv run python -m unittest tests.test_pipeline  # one file
-uv run python ask.py "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline
-uv run python -m ragout.retrieve "query" --k 5 [--hybrid]             # retrieval only, no LLM
+uv run ragout ask "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline (= ask.py)
+uv run ragout search "query" --k 5 [--vec]                         # retrieval only, no LLM
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
 uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
-uv run python -m ragout.ingest data/raw/Book.pdf --source-id book  # PDF -> JSONL
-uv run python -m ragout.index data/processed/book.jsonl     # JSONL -> Chroma
+uv run ragout ingest data/raw/Book.pdf --source-id book    # PDF -> JSONL
+uv run ragout index data/processed/book.jsonl              # JSONL -> Chroma
+uv run ragout models pull | status                         # fetch / check models
 ```
 
 Ingest/index rebuild the local index and download models — run them only
