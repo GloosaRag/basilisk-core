@@ -8,11 +8,13 @@ Swap providers in one line: answer(q, ctx, GeminiProvider()).
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
+from ._cache import KeyedCache
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, resolve_adapter
 
@@ -46,14 +48,91 @@ def prompt_version(adapter: DomainAdapter) -> str:
     """Identifies the exact system prompt an answer used (diagnostics,
     C10.2): adapter id@version + a hash of the rendered text, so a
     wording change shows up even when nobody bumps a version. Pure."""
-    import hashlib
-
     digest = hashlib.sha256(build_system_prompt(adapter).encode()).hexdigest()
     return f"{adapter.id}@{adapter.version}:{digest[:10]}"
 
 
+Message = dict[str, str]  # {"role": "system" | "user" | "assistant", "content"}
+
+
+@dataclass(frozen=True)
+class Usage:
+    """Tokens one generation used, as the provider reported them."""
+
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    usage: Usage | None = None
+
+
+@dataclass(frozen=True)
+class Delta:
+    """One streamed piece; the last one may carry only the usage."""
+
+    text: str
+    usage: Usage | None = None
+
+
+def _split(messages: Sequence[Message]) -> tuple[str, str]:
+    """(system, user) of a system + user exchange. Pure."""
+    system = "\n".join(m["content"] for m in messages if m["role"] == "system")
+    user = "\n".join(m["content"] for m in messages if m["role"] != "system")
+    return system, user
+
+
+def _messages(system_prompt: str, user_prompt: str) -> list[Message]:
+    return [{"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt}]
+
+
+def _int(value: object) -> int | None:
+    return value if isinstance(value, int) else None
+
+
+# SDK clients per (client class, key digest, timeout): connection pools
+# are reused across requests (TZ C9.2). Keyed by a hash, never the key.
+_clients: KeyedCache[tuple[Any, str, float], Any] = KeyedCache(maxsize=64)
+
+
+def _cached_client(cls: Any, api_key: str, timeout_s: float,
+                   build: Callable[[], Any]) -> Any:
+    digest = hashlib.sha256(api_key.encode()).hexdigest()
+    return _clients.get_or_create((cls, digest, timeout_s), build)
+
+
+def completion(provider: LLMProvider, messages: Sequence[Message],
+               **kw: Any) -> Completion:
+    """provider.generate(stream=False), type-checked."""
+    out = provider.generate(messages, **kw)
+    if not isinstance(out, Completion):
+        raise TypeError(f"{type(provider).__name__}.generate() returned "
+                        f"{type(out).__name__}, expected Completion")
+    return out
+
+
+def deltas(provider: LLMProvider, messages: Sequence[Message],
+           **kw: Any) -> Iterator[Delta]:
+    """provider.generate(stream=True), type-checked."""
+    out = provider.generate(messages, stream=True, **kw)
+    if isinstance(out, Completion):
+        raise TypeError(f"{type(provider).__name__}.generate(stream=True) "
+                        "returned a Completion")
+    return out
+
+
 class LLMProvider:
-    """Base interface. All providers swap in one line."""
+    """Base interface. All providers swap in one line.
+
+    v2 (TZ C9.2): generate(messages, stream=, max_tokens=, timeout=,
+    schema=) -> Completion | Iterator[Delta] with usage. The default
+    generate() runs complete()/stream(), so a provider (or a test fake)
+    may implement just those two.
+    """
 
     # Per-call network deadline: a hung provider must not hold a server
     # worker forever (Gemini had no timeout at all — audit CORE-06).
@@ -61,6 +140,15 @@ class LLMProvider:
     # CONTEXT budget in tokens (C9.4): whole passages are packed by rank
     # until it is spent. The default fits a free-tier 8K tokens/minute.
     context_tokens: int = 4_000
+
+    def generate(self, messages: Sequence[Message], *, stream: bool = False,
+                 max_tokens: int | None = None, timeout: float | None = None,
+                 schema: dict[str, Any] | None = None
+                 ) -> Completion | Iterator[Delta]:
+        system, user = _split(messages)
+        if stream:
+            return (Delta(t) for t in self.stream(system, user))
+        return Completion(self.complete(system, user))
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         raise NotImplementedError
@@ -71,7 +159,20 @@ class LLMProvider:
         yield self.complete(system_prompt, user_prompt)
 
 
-class GeminiProvider(LLMProvider):
+class _NativeProvider(LLMProvider):
+    """A provider whose generate() talks to an SDK; complete()/stream()
+    are thin views of it."""
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        return completion(self, _messages(system_prompt, user_prompt)).text
+
+    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        for delta in deltas(self, _messages(system_prompt, user_prompt)):
+            if delta.text:
+                yield delta.text
+
+
+class GeminiProvider(_NativeProvider):
     """Free tier of Google AI Studio. Start here.
 
     The key is passed in (per request / per user), never read from the
@@ -87,37 +188,60 @@ class GeminiProvider(LLMProvider):
     def __repr__(self) -> str:
         return f"GeminiProvider(model={self.model!r})"
 
-    def _client(self) -> Any:
+    def _client(self, timeout_s: float) -> Any:
         from google import genai
 
-        return genai.Client(
-            api_key=require_key(self._api_key, "gemini"),
-            http_options=genai.types.HttpOptions(
-                timeout=int(self.timeout_s * 1000)))  # milliseconds
+        key = require_key(self._api_key, "gemini")
+        return _cached_client(genai.Client, key, timeout_s, lambda: genai.Client(
+            api_key=key, http_options=genai.types.HttpOptions(
+                timeout=int(timeout_s * 1000))))  # milliseconds
 
-    def _config(self, system_prompt: str) -> Any:
+    def _config(self, system_prompt: str, max_tokens: int | None,
+                schema: dict[str, Any] | None) -> Any:
         from google import genai
 
+        extra: dict[str, Any] = {}
+        if max_tokens is not None:
+            extra["max_output_tokens"] = max_tokens
+        if schema is not None:
+            extra.update(response_mime_type="application/json",
+                         response_schema=schema)
         return genai.types.GenerateContentConfig(
             system_instruction=system_prompt,
-            temperature=0.0)  # deterministic: same query -> same answer
+            temperature=0.0,  # deterministic: same query -> same answer
+            **extra)
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        resp = self._client().models.generate_content(
-            model=self.model, contents=user_prompt,
-            config=self._config(system_prompt))
-        return resp.text
+    def _usage(self, resp: Any) -> Usage | None:
+        meta = getattr(resp, "usage_metadata", None)
+        if meta is None:
+            return None
+        return Usage(self.model, _int(getattr(meta, "prompt_token_count", None)),
+                     _int(getattr(meta, "candidates_token_count", None)))
 
-    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
-        chunks = self._client().models.generate_content_stream(
-            model=self.model, contents=user_prompt,
-            config=self._config(system_prompt))
-        for chunk in chunks:
-            if chunk.text:  # safety/metadata chunks carry no text
-                yield chunk.text
+    def generate(self, messages: Sequence[Message], *, stream: bool = False,
+                 max_tokens: int | None = None, timeout: float | None = None,
+                 schema: dict[str, Any] | None = None
+                 ) -> Completion | Iterator[Delta]:
+        system, user = _split(messages)
+        models = self._client(timeout or self.timeout_s).models
+        kw = dict(model=self.model, contents=user,
+                  config=self._config(system, max_tokens, schema))
+        if not stream:
+            resp = models.generate_content(**kw)
+            return Completion(resp.text or "", self._usage(resp))
+
+        def deltas() -> Iterator[Delta]:
+            usage = None
+            for chunk in models.generate_content_stream(**kw):
+                usage = self._usage(chunk) or usage  # cumulative; last wins
+                if chunk.text:  # safety/metadata chunks carry no text
+                    yield Delta(chunk.text)
+            if usage is not None:
+                yield Delta("", usage)
+        return deltas()
 
 
-class GroqProvider(LLMProvider):
+class GroqProvider(_NativeProvider):
     """Fast fallback via OpenAI-compatible API. Key passed in, like Gemini."""
 
     model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
@@ -132,28 +256,48 @@ class GroqProvider(LLMProvider):
     def _client(self) -> Any:
         from openai import OpenAI
 
-        return OpenAI(base_url="https://api.groq.com/openai/v1",
-                      api_key=require_key(self._api_key, "groq"),
-                      timeout=self.timeout_s, max_retries=1)
+        key = require_key(self._api_key, "groq")
+        return _cached_client(OpenAI, key, self.timeout_s, lambda: OpenAI(
+            base_url="https://api.groq.com/openai/v1", api_key=key,
+            timeout=self.timeout_s, max_retries=1))
 
-    @staticmethod
-    def _messages(system_prompt: str, user_prompt: str) -> list[dict]:
-        return [{"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}]
+    def _usage(self, obj: Any) -> Usage | None:
+        usage = getattr(obj, "usage", None)
+        if usage is None:
+            return None
+        return Usage(self.model, _int(getattr(usage, "prompt_tokens", None)),
+                     _int(getattr(usage, "completion_tokens", None)))
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        resp = self._client().chat.completions.create(
-            model=self.model, temperature=0.0,
-            messages=self._messages(system_prompt, user_prompt))
-        return resp.choices[0].message.content
+    def generate(self, messages: Sequence[Message], *, stream: bool = False,
+                 max_tokens: int | None = None, timeout: float | None = None,
+                 schema: dict[str, Any] | None = None
+                 ) -> Completion | Iterator[Delta]:
+        kw: dict[str, Any] = dict(model=self.model, temperature=0.0,
+                                  messages=list(messages))
+        if max_tokens is not None:
+            kw["max_tokens"] = max_tokens
+        if timeout is not None:
+            kw["timeout"] = timeout
+        if schema is not None:
+            kw["response_format"] = {"type": "json_schema", "json_schema": {
+                "name": "answer", "schema": schema}}
+        create = self._client().chat.completions.create
+        if not stream:
+            resp = create(**kw)
+            return Completion(resp.choices[0].message.content or "",
+                              self._usage(resp))
 
-    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
-        events = self._client().chat.completions.create(
-            model=self.model, temperature=0.0, stream=True,
-            messages=self._messages(system_prompt, user_prompt))
-        for event in events:
-            if event.choices and event.choices[0].delta.content:
-                yield event.choices[0].delta.content
+        def deltas() -> Iterator[Delta]:
+            usage = None
+            events = create(stream=True,
+                            stream_options={"include_usage": True}, **kw)
+            for event in events:
+                usage = self._usage(event) or usage  # final chunk carries it
+                if event.choices and event.choices[0].delta.content:
+                    yield Delta(event.choices[0].delta.content)
+            if usage is not None:
+                yield Delta("", usage)
+        return deltas()
 
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
@@ -278,29 +422,43 @@ _EMPTY_ANSWER = ("LLM provider returned no content — "
 def answer(query: str, contexts: list[dict], provider: LLMProvider,
            list_all: bool = False,
            adapter: DomainAdapter | None = None,
-           answer_lang: object = DETECT) -> str:
-    """Grounded answer in one piece (see build_answer_prompts)."""
+           answer_lang: object = DETECT,
+           on_usage: Callable[[Usage], None] | None = None) -> str:
+    """Grounded answer in one piece (see build_answer_prompts). The
+    provider's token usage, when reported, goes to `on_usage`."""
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider))
-    result = provider.complete(system, user)
-    if result is None or not str(result).strip():
+    out = completion(provider, _messages(system, user))
+    if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
-    return result
+    if out.usage is not None and on_usage is not None:
+        on_usage(out.usage)
+    return out.text
 
 
 def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
                   list_all: bool = False,
                   adapter: DomainAdapter | None = None,
-                  answer_lang: object = DETECT) -> Iterator[str]:
+                  answer_lang: object = DETECT,
+                  on_usage: Callable[[Usage], None] | None = None
+                  ) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
     Closing the iterator early closes the provider stream (cancellation)."""
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider))
+    stream = deltas(provider, _messages(system, user))
     produced = False
-    for chunk in provider.stream(system, user):
-        if chunk:
-            produced = produced or bool(chunk.strip())
-            yield chunk
+    try:
+        for delta in stream:
+            if delta.usage is not None and on_usage is not None:
+                on_usage(delta.usage)
+            if delta.text:
+                produced = produced or bool(delta.text.strip())
+                yield delta.text
+    finally:
+        close = getattr(stream, "close", None)
+        if close is not None:
+            close()
     if not produced:
         raise RuntimeError(_EMPTY_ANSWER)

@@ -29,7 +29,7 @@ from .domain import (
     domain_filter,
     resolve_adapter,
 )
-from .llm import LLMProvider, answer, answer_stream
+from .llm import LLMProvider, Usage, answer, answer_stream
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 
 log = logging.getLogger(__name__)
@@ -298,21 +298,26 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
 
 
 def generate(query: str, res: Retrieval, provider: LLMProvider,
-             opts: QueryOptions = QueryOptions()) -> str:
+             opts: QueryOptions = QueryOptions(),
+             on_usage: Callable[[Usage], None] | None = None) -> str:
     """Answer from a finished retrieval with the RAW query and the domain's
     prompt. Split from run_query so callers can tell retrieval errors from
     provider errors (ragout.api) without re-composing the pipeline."""
     return answer(query, res.hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
-                  answer_lang=opts.answer_lang or res.query_lang)
+                  answer_lang=opts.answer_lang or res.query_lang,
+                  on_usage=on_usage)
 
 
 def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
-                    opts: QueryOptions = QueryOptions()) -> Iterator[str]:
+                    opts: QueryOptions = QueryOptions(),
+                    on_usage: Callable[[Usage], None] | None = None
+                    ) -> Iterator[str]:
     """generate() as provider chunks (same prompt, same domain)."""
     return answer_stream(query, res.hits, provider, list_all=res.list_all,
                          adapter=resolve_adapter(domain_filter(opts.system)),
-                         answer_lang=opts.answer_lang or res.query_lang)
+                         answer_lang=opts.answer_lang or res.query_lang,
+                         on_usage=on_usage)
 
 
 def run_query(query: str, provider: LLMProvider,

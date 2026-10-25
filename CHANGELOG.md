@@ -6,6 +6,14 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- LLMProvider v2 (C9.2): `generate(messages, *, stream, max_tokens,
+  timeout, schema)` -> `Completion` | `Iterator[Delta]` with `Usage`
+  (input/output tokens, model) for Gemini and Groq (stream usage via the
+  final chunk / `include_usage`); SDK clients reused per key hash and
+  timeout; `complete()`/`stream()` stay as thin views, and a provider
+  that only implements those two keeps working. `diagnostics.usage`
+  (`TokenUsage`) reports it for ask and ask_stream. Cost is not computed
+  (free-tier BYOK; no reliable price table).
 - Result diagnostics (C10.2): `SearchResult.diagnostics` (`Diagnostics`)
   — `request_id` (pass `request_id=` to search/ask/ask_stream), fail-safe
   stages that `degraded` (translate / intent / gate), `timings_ms` per

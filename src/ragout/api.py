@@ -31,7 +31,14 @@ from .domain import (
     list_adapters,
     resolve_adapter,
 )
-from .llm import LLMProvider, context_budget, make_provider, pack_context, prompt_version
+from .llm import (
+    LLMProvider,
+    Usage,
+    context_budget,
+    make_provider,
+    pack_context,
+    prompt_version,
+)
 from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
@@ -118,6 +125,12 @@ class Hit(_Model):
     score: float
 
 
+class TokenUsage(_Model):
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
 class Diagnostics(_Model):
     """Why the result looks the way it does (C10.2): the client's debug
     panel is built from these fields only."""
@@ -135,6 +148,7 @@ class Diagnostics(_Model):
     prompt_version: str | None = None
     used_hits: int | None = None
     dropped_hits: int | None = None
+    usage: TokenUsage | None = None  # as the provider reported it (C9.2)
 
 
 class SearchResult(_Model):
@@ -239,6 +253,15 @@ def _domain_ref(domain: str | None) -> DomainRef:
         return get_adapter(domain.strip()).id
     except ValueError as e:
         raise UnknownDomainError(str(e)) from None
+
+
+def _token_usage(reported: list[Usage]) -> TokenUsage | None:
+    """The provider's last usage report (streams report a running total)."""
+    if not reported:
+        return None
+    u = reported[-1]
+    return TokenUsage(model=u.model, input_tokens=u.input_tokens,
+                      output_tokens=u.output_tokens)
 
 
 def _hit(h: dict[str, Any]) -> Hit:
@@ -429,9 +452,11 @@ class RagEngine:
             yield StreamMeta(result=SearchResult(
                 **fields, diagnostics=self._diagnostics(trace, request_id)))
             parts: list[str] = []
+            usage: list[Usage] = []
             try:
                 with trace.stage("generate"):
-                    for chunk in generate_stream(req.query, res, provider, opts):
+                    for chunk in generate_stream(req.query, res, provider,
+                                                 opts, on_usage=usage.append):
                         parts.append(chunk)
                         yield StreamToken(text=chunk)
             except GeneratorExit:
@@ -441,8 +466,9 @@ class RagEngine:
             yield StreamDone(result=AskResult(
                 **fields, answer="".join(parts), provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
-                diagnostics=self._diagnostics(trace, request_id,
-                                              **answer_info)))
+                diagnostics=self._diagnostics(
+                    trace, request_id, usage=_token_usage(usage),
+                    **answer_info)))
 
         return events()
 
@@ -455,9 +481,11 @@ class RagEngine:
         t0 = time.monotonic()
         trace = diagnostics.Trace()
         opts, res, domain = self._retrieve(req, credentials, trace)
+        usage: list[Usage] = []
         try:
             with trace.stage("generate"):
-                text = generate(req.query, res, provider, opts)
+                text = generate(req.query, res, provider, opts,
+                                on_usage=usage.append)
         except Exception as e:
             raise ProviderError(f"{type(e).__name__}: {e}") from e
         return AskResult(
@@ -466,7 +494,8 @@ class RagEngine:
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
             diagnostics=self._diagnostics(
-                trace, request_id, **self._answer_info(res, provider, opts)))
+                trace, request_id, usage=_token_usage(usage),
+                **self._answer_info(res, provider, opts)))
 
     @staticmethod
     def _answer_info(res: Retrieval, provider: LLMProvider,
@@ -500,6 +529,7 @@ __all__ = [
     "StreamEvent",
     "StreamMeta",
     "StreamToken",
+    "TokenUsage",
     "UnknownDomainError",
     "WarmupReport",
 ]
