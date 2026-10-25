@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any, Final
 
 from .credentials import Credentials, require_key
@@ -17,10 +18,11 @@ from .domain import DomainAdapter, resolve_adapter
 
 log = logging.getLogger("ragout.llm")
 
-# Bounds the assembled CONTEXT block so one wide retrieval (k=15+) cannot
-# blow up free-tier prompt limits. Truncation keeps the head (top-ranked
-# chunks come first) and warns so callers can narrow k/books.
-MAX_CONTEXT_CHARS = 12_000
+# Token estimate for the CONTEXT budget (C9.4). No local tokenizer exists
+# for the hosted models; 3 chars/token over-counts English (~4) and
+# matches Cyrillic, so a budget is never exceeded by the estimate.
+CHARS_PER_TOKEN = 3
+_SEPARATOR = "\n\n---\n\n"
 # Core-owned grounding rules (ADR-0002): every domain gets them verbatim;
 # the adapter only contributes its role line and style rules around them.
 _CORE_RULES = """Use ONLY the provided CONTEXT to answer.
@@ -46,6 +48,9 @@ class LLMProvider:
     # Per-call network deadline: a hung provider must not hold a server
     # worker forever (Gemini had no timeout at all — audit CORE-06).
     timeout_s: float = 60.0
+    # CONTEXT budget in tokens (C9.4): whole passages are packed by rank
+    # until it is spent. The default fits a free-tier 8K tokens/minute.
+    context_tokens: int = 4_000
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         raise NotImplementedError
@@ -64,6 +69,7 @@ class GeminiProvider(LLMProvider):
     """
 
     model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
+    context_tokens = 12_000  # 1M window, 250K tokens/minute free tier
 
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key
@@ -105,6 +111,7 @@ class GroqProvider(LLMProvider):
     """Fast fallback via OpenAI-compatible API. Key passed in, like Gemini."""
 
     model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
+    context_tokens = 4_000  # free tier: 8K tokens/minute incl. the answer
 
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key
@@ -178,36 +185,74 @@ def _language_instruction(query: str, lang: object = DETECT) -> str:
     return f"Respond in {name}."
 
 
-def _cap_context(ctx: str) -> str:
-    """Truncate an oversized context block, warning with both sizes."""
-    if len(ctx) <= MAX_CONTEXT_CHARS:
-        return ctx
-    log.warning("context truncated: %d chars -> %d chars (narrow k/books)",
-                len(ctx), MAX_CONTEXT_CHARS)
-    return ctx[:MAX_CONTEXT_CHARS]
+def estimate_tokens(text: str) -> int:
+    """Conservative token count (CHARS_PER_TOKEN). Pure."""
+    return -(-len(text) // CHARS_PER_TOKEN)
+
+
+def _tag(c: dict) -> str:
+    # sourcebook/page live in metadata (search/hybrid hit format);
+    # top-level keys kept as fallback for hand-made contexts.
+    meta = c.get("metadata", {}) or {}
+    src = meta.get("sourcebook", c.get("sourcebook", "?"))
+    page = meta.get("page", c.get("page", "?"))
+    return f"[{src}, p.{page}]"
+
+
+def _passage(c: dict) -> str:
+    return f"{_tag(c)}\n{c.get('text', '')}"
+
+
+@dataclass(frozen=True)
+class ContextPack:
+    """Which retrieved passages the answer prompt carries (C9.4)."""
+
+    used: list[dict]
+    dropped: list[dict]
+
+
+def pack_context(contexts: list[dict], budget_tokens: int | None) -> ContextPack:
+    """Whole passages in rank order while they fit the budget. Pure.
+
+    Why (audit CORE-08): a 12,000-char cap cut the CONTEXT mid-passage —
+    list_all with k=15 lost the tail of a passage and its page tag, so the
+    model cited half a rule. A passage that does not fit is dropped whole;
+    a shorter one ranked below it may still fit. None = no budget.
+    """
+    if budget_tokens is None:
+        return ContextPack(list(contexts), [])
+    used, dropped, spent = [], [], 0
+    for c in contexts:
+        cost = estimate_tokens(_passage(c) + _SEPARATOR)
+        if spent + cost <= budget_tokens:
+            used.append(c)
+            spent += cost
+        else:
+            dropped.append(c)
+    return ContextPack(used, dropped)
+
+
+def context_budget(provider: object) -> int | None:
+    """The provider's CONTEXT budget; stand-ins without one get none."""
+    return getattr(provider, "context_tokens", None)
 
 
 def build_answer_prompts(query: str, contexts: list[dict],
                          list_all: bool = False,
                          adapter: DomainAdapter | None = None,
-                         answer_lang: object = DETECT
+                         answer_lang: object = DETECT,
+                         budget_tokens: int | None = None
                          ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
-    same prompt. adapter=None -> the only registered domain."""
+    same prompt. adapter=None -> the only registered domain. The CONTEXT
+    holds whole passages only (pack_context)."""
     adapter = adapter or resolve_adapter(None)
-    def tag(c: dict) -> str:
-        # sourcebook/page live in metadata (search/hybrid hit format);
-        # top-level keys kept as fallback for hand-made contexts.
-        meta = c.get("metadata", {}) or {}
-        src = meta.get("sourcebook", c.get("sourcebook", "?"))
-        page = meta.get("page", c.get("page", "?"))
-        return f"[{src}, p.{page}]"
-
-    ctx = "\n\n---\n\n".join(
-        f"{tag(c)}\n{c.get('text', '')}" for c in contexts
-    )
-    ctx = _cap_context(ctx)
+    pack = pack_context(contexts, budget_tokens)
+    if pack.dropped:
+        log.warning("context budget %d tokens: %d passage(s) dropped whole "
+                    "(narrow k/books)", budget_tokens, len(pack.dropped))
+    ctx = _SEPARATOR.join(_passage(c) for c in pack.used)
     extra = (" List every matching item from the context. Excerpts without"
              " anything relevant can be skipped silently. End with the total"
              " count." if list_all else "")
@@ -226,7 +271,7 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
            answer_lang: object = DETECT) -> str:
     """Grounded answer in one piece (see build_answer_prompts)."""
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang)
+                                        answer_lang, context_budget(provider))
     result = provider.complete(system, user)
     if result is None or not str(result).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -241,7 +286,7 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
     stream that ends without any text raises like an empty answer.
     Closing the iterator early closes the provider stream (cancellation)."""
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang)
+                                        answer_lang, context_budget(provider))
     produced = False
     for chunk in provider.stream(system, user):
         if chunk:

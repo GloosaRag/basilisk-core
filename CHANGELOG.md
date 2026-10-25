@@ -6,6 +6,12 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- CONTEXT budget in tokens (C9.4): the answer prompt carries whole
+  passages packed by rank into `LLMProvider.context_tokens` (Gemini
+  12,000, Groq 4,000; estimate 3 chars/token); a passage that does not
+  fit is dropped whole, never cut — the 12,000-char cap cut list_all k=15
+  mid-passage. `AskResult.used_hits` / `dropped_hits` (optional) report
+  it. ragout-server must add both fields to its port when it bumps core.
 - Translation service (C7.3): greedy decoding + int8 MarianMT by default
   (warm p50 286 -> 132 ms, p95 800 -> 341 ms; 300 ms with
   `RAGOUT_TORCH_THREADS=6`; golden set SAME 33, BETTER 2, REGRESSION 0),

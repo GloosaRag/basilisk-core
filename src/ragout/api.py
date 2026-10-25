@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from . import __version__
 from .credentials import Credentials
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, get_adapter, list_adapters
-from .llm import LLMProvider, make_provider
+from .llm import LLMProvider, context_budget, make_provider, pack_context
 from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
@@ -130,6 +130,10 @@ class AskResult(SearchResult):
     provider: str
     model: str
     latency_ms: int
+    # Passages the answer prompt carried / left out whole for the
+    # provider's context budget (C9.4). None: not reported.
+    used_hits: int | None = None
+    dropped_hits: int | None = None
 
 
 class StreamMeta(_Model):
@@ -374,6 +378,7 @@ class RagEngine:
         opts, res, domain = self._retrieve(req, credentials)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
+        usage = self._context_use(res, provider)
 
         def events() -> Iterator[StreamEvent]:
             yield StreamMeta(result=SearchResult(**fields))
@@ -387,8 +392,8 @@ class RagEngine:
             except Exception as e:
                 raise ProviderError(f"{type(e).__name__}: {e}") from e
             yield StreamDone(result=AskResult(
-                **fields, answer="".join(parts), provider=req.provider,
-                model=model,
+                **fields, **usage, answer="".join(parts),
+                provider=req.provider, model=model,
                 latency_ms=int((time.monotonic() - t0) * 1000)))
 
         return events()
@@ -405,10 +410,18 @@ class RagEngine:
         except Exception as e:
             raise ProviderError(f"{type(e).__name__}: {e}") from e
         return AskResult(
-            **self._result_fields(req, res, domain), answer=text,
+            **self._result_fields(req, res, domain),
+            **self._context_use(res, provider), answer=text,
             provider=req.provider,
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000))
+
+    @staticmethod
+    def _context_use(res: Retrieval, provider: LLMProvider) -> dict[str, int]:
+        """used/dropped counts of the very packing the prompt used (the
+        same pure pack_context over the same hits and budget)."""
+        pack = pack_context(res.hits, context_budget(provider))
+        return {"used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
 
 
 __all__ = [
