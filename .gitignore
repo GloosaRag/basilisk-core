@@ -9,14 +9,19 @@ wheels/
 # Virtual environments
 .venv
 
-# Secrets / local env
+# Secrets / local env (any .env variant; only the template is committed)
 .env
+.env.*
+!.env.example
 
-# Ragout data (books + local index are NOT committed)
-data/raw/*.pdf
-data/processed/
-data/index/
+# Ragout data (books, uploads, processed chunks, local index are NOT
+# committed). Everything under data/ is ignored except .gitkeep markers.
+data/**
+!data/**/
+!data/**/.gitkeep
 *.jsonl
+# Test fixtures are small, synthetic and committed.
+!tests/fixtures/**/*.jsonl
 
 # Scratch playground (one-off probes, never committed)
 scratch/
