@@ -1,3 +1,6 @@
-"""Ragout (Ragoût) — universal RAG for TTRPG rulebooks."""
+"""ragout — multilingual RAG core with pluggable domain adapters.
 
-__version__ = "0.1.0"
+Consumers import the public facade `ragout.api` (ADR-0002, TZ C10.1).
+"""
+
+__version__ = "0.2.0"

@@ -37,7 +37,7 @@ def run_entry(entry: dict, index_langs: list[str]) -> dict:
     q = entry.get("query", "")
     qlang = (entry.get("lang") or "uk").lower()
     k = int(entry.get("k", 10))
-    system = entry.get("system", "dnd-5e")
+    system = entry["system"]
     books = entry.get("sourcebooks")
     needles = entry.get("needles", [])
 

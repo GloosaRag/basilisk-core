@@ -2,27 +2,41 @@
 
 Honest list of what the MVP doesn't handle yet. None of these block the
 demo scope (SRD 5.1 + RU handbook, native-digital PDFs, answers in the query language).
+Numbers are stable: fixed issues stay listed (marked **fixed**) so references
+from commits and docs keep pointing at the right entry.
 
-1. **Running headers are indexed as text.**
-   Each page's running header (e.g. `System Reference Document 5.1 32`)
-   stays in the cleaned text as a short paragraph (~1 per page).
-   Impact: light index noise; chunks may start with a header line.
-   Planned: generic repeat-line-based header detection.
+1. **Running headers are indexed as text (fixed 2026-10-21).**
+   `running_line_keys()` drops blocks that sit in the top/bottom 8% of the
+   page AND repeat (digits ignored) on >= 10% of pages (min 3). SRD 5.1:
+   the `System Reference Document 5.1 N` footer on 401/403 pages -> 0
+   chunks; stat-block repeats (`Actions`, `STR DEX …`) sit in the body
+   and are kept. Detection failure -> nothing stripped (old behavior).
 
-2. **Compound-word hyphens at line breaks are eaten.**
-   `resource-\nconstrained` becomes `resourceconstrained`.
-   Impact: minor; embeddings tolerate it, but exact-term search can miss.
-   Planned: hyphen-preserving heuristic or a term dictionary.
+2. **Compound-word hyphens at line breaks are eaten (fixed 2026-10-21).**
+   SRD exports compound hyphens as the run `-\xad‐‑`; stripping only the
+   soft hyphen left `-‐‑` junk in 754 chunks and split `self-‐‑ expression`.
+   Now any run with a visible hyphen becomes one `-` (no space at a break);
+   a lone soft hyphen still glues (`обла\xad\nдают`); a lone ASCII `-` at a
+   break keeps the hyphen when the same pair appears mid-line elsewhere in
+   the book (`hyphen_vocab`), otherwise glues as before.
 
 3. **Tables are linearized, not structured.**
-   Table cell text is extracted in reading order; row structure is lost.
-   Impact: fine for prose rules; risky for dosage tables.
-   Planned: structured extraction (`find_tables` -> markdown) before
-   any medical use.
+   Table cell text is extracted in reading order; row structure is lost
+   (rows stay contiguous: `Plate 1,500 gp 18 Str 15 Disadvantage 65 lb.`,
+   but column headers are not attached).
+   Measured 2026-10-21: PyMuPDF `find_tables()` is unusable on SRD 5.1 —
+   `lines` strategy returns header-only 1-row tables (`Light Armor|Col2…`),
+   `text` strategy cuts words across columns (`Heavy Ar|mor`); 696 "tables"
+   on 87 pages, 36s per book. Not shipped.
+   Planned: layout-model extraction (e.g. `pymupdf_layout`) evaluated
+   against golden_qa before any medical use.
 
-4. **Scanned / OCR PDFs are not supported.**
+4. **Scanned / OCR PDFs are not supported (guarded 2026-10-21).**
    OCR layers contain misread words (`OM` for `DM`) that poison
-   embeddings — no regex can fix that.
+   embeddings — no regex can fix that. Ingest now detects image-only pages
+   and invisible OCR text (render mode 3) and refuses a PDF when more than
+   half of its non-blank pages are scans (`ScannedPdfError`; override with
+   `--allow-scanned`). OCR itself is still not supported.
    Workaround: use native-digital PDFs (Word -> PDF exports like SRD 5.1).
 
 5. **No user uploads yet (multi-book search itself works).**
@@ -56,24 +70,45 @@ demo scope (SRD 5.1 + RU handbook, native-digital PDFs, answers in the query lan
    passages when `--jev` is on. The gate stays opt-in (cost/latency per
    query) — revisit if uploads come from untrusted sources.
 
-9. **Debug panel is hungry (web).**
-   `answer_payload()` doesn't return `query_lang`, `intent_confidence`, or
-   `gated` records (even though `QueryResult.gated` exists in the pipeline),
-   so the per-message debug panel shows `—` for language/confidence/gate.
-   Impact: cosmetic only — answers and sources are complete.
-   Planned: extend `answer_payload()` with the three fields (~5 lines backend).
+9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
+   The core side stays here: `QueryResult` carries `query_lang` and
+   `intent_confidence` (`null` when the stage is off/failed). The HTTP side
+   (`answer_payload()`, `/search`, `gate_summary`) left with `server.py` —
+   port it into `ragout-server` (see git history of `fix/known-issues`).
 
-10. **Translation pre-warm invisible in server stdout (web).**
-    Lifespan pre-warm provably runs (6 model loads + `/health: ready`, all
-    pairs true), but `_timed_ensure`'s per-pair log lines go nowhere under
-    uvicorn's default logging config (only `uvicorn.*` loggers have handlers).
-    Impact: on a fresh machine the boot pause has no visible progress.
-    Planned: add a logging handler / `logging.basicConfig`, or surface
-    per-pair fetched-vs-cached + durations inside the `/health` prewarm payload
-    (which the UI banner already reads).
+10. **Translation pre-warm invisible in server stdout (web) (fixed
+    2026-10-21, moved).** The fix (`configure_logging()` + `/health`
+    `prewarm.details`) lived in `server.py` and must be ported into
+    `ragout-server`; the core still logs per-pair pre-warm lines via
+    `ragout.*` loggers.
 
-11. **Task criterion names pytest, repo runs unittest.**
-    Subtask 08's acceptance criterion says `uv run pytest`, but pytest isn't
-    installed and the established runner is `unittest` (184 green).
-    Impact: wording only.
-    Planned: align criterion wording with the repo runner.
+11. **Task criterion names pytest, repo runs unittest (closed).**
+    The criterion lived in the maintainer's local `.opencode/` task files,
+    not in the repo; the repo runner is `unittest` everywhere
+    (`uv run python -m unittest discover -s tests`).
+
+12. **Machine translation paraphrases domain terms (partially fixed 2026-10-21).**
+    MarianMT turns rule terms into everyday words: `захоплення` ->
+    `capture`/`excitement` (not `grapple`), `жерця` -> `priests` (not
+    `cleric`). When the user writes the term in the book's script
+    (`Як працює захоплення (grapple)?`), `carry_terms()` re-attaches it
+    to the translation — the SRD Grappling page returns to the top-3 (was:
+    Services / Profession / Legal pages). Without such a hint the
+    paraphrase still misses. Planned: per-adapter term glossary applied
+    before/after translation, measured with `scripts/eval_lang_gap.py`.
+
+13. **Matter scan needs a Typesafe key (fallback 2026-10-21).**
+    Without `TYPESAFE_API_KEY` the Jev page classifier is unavailable; a
+    rule-based scan (`heuristic_page_type`) now tags boundary pages
+    (legal/imprint -> Title, placeholder -> Blank, page-number lines -> TOC,
+    `term, 12` lines -> Index), Content unless evidence is strong. Weaker
+    than Jev on unusual front matter; tags only, nothing is deleted.
+
+14. **Default eval mode does not measure the production path (fixed
+    2026-10-25).** `evals/run.py` now defaults to `--mode pipeline`
+    (`pipeline.retrieve()`: intent -> width -> fan-out with translation) with
+    an oracle intent from the entry type, so it stays $0. Baselines carry an
+    index fingerprint; one measured on another index is not compared
+    (exit 2). Residual: the gate is off in evals (Jev calls cost money), and
+    the stored `hyb/scoped` baseline predates fingerprints (measured with the
+    RU book indexed) — rewriting it needs approval.

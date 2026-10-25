@@ -23,26 +23,24 @@ from pathlib import Path
 
 import numpy as np
 
-from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH, UNKNOWN_LANG
+from .index import COLLECTION_NAME, UNKNOWN_LANG
+from .domain import (ONLY_DOMAIN, DomainRef, domain_filter,
+                     list_adapters, resolve_adapter)
+from .settings import get_settings
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
 
-# Fallback corpus if the index has no manifest (built before manifests).
-JSONL_PATH = "data/processed/srd51.jsonl"
 # (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
 # per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
 _BM25_CACHE: dict = {}
 # (system, manifest mtime) -> distinct sourcebooks. Same invalidation signal
-# as _BM25_CACHE: a rebuild changes META_PATH's mtime, so stale lists
+# as _BM25_CACHE: a rebuild changes the manifest's mtime, so stale lists
 # refresh automatically instead of persisting for the process lifetime.
 _SOURCEBOOKS_CACHE: dict = {}
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
 _STOP_SETS: dict[str, set] = {}
-# Words stopwordsiso eats but our evals need (EN list drops the long/short
-# rest and full/half plate contrasts). Measured, not guessed.
-_KEEP_WORDS = frozenset({"long", "full"})
 # One Chroma get() page: bounded fetches instead of a single unbounded call.
 # Exact ranking over pages stays deterministic; growth never OOMs one call.
 _SEARCH_PAGE_SIZE = 5_000
@@ -60,7 +58,15 @@ def _validate_depth(depth: int) -> None:
         raise ValueError(f"depth must be >= 1, got {depth}")
 
 
-def _content_words(query: str) -> str:
+def _keep_words(system: str | None) -> frozenset[str]:
+    """Stopword exemptions from the domain adapter; system=None ("all")
+    -> union over every registered domain."""
+    if system is not None:
+        return resolve_adapter(system).keep_words
+    return frozenset().union(*(a.keep_words for a in list_adapters()))
+
+
+def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
     """Strip stopwords for RETRIEVAL paths only (vector encode + BM25).
 
     Never applied to the Jev gate, the answer prompt, or language ID inputs:
@@ -81,11 +87,11 @@ def _content_words(query: str) -> str:
     except Exception:
         return query
     kept = [w for w in query.split()
-            if w.lower() not in stops or w.lower() in _KEEP_WORDS]
+            if w.lower() not in stops or w.lower() in keep_words]
     return " ".join(kept) if kept else query
 
 
-def search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
            content_only: bool = False) -> list[dict]:
     """Find top-k chunks.
@@ -93,6 +99,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     Returns:
         List of {"text", "metadata", "score", "page"}
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     import chromadb
 
@@ -101,8 +108,8 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     from .index import load_encoder
 
     _, encode_queries = load_encoder()
-    q_emb = encode_queries([_content_words(query)])
-    client = chromadb.PersistentClient(path=CHROMA_DIR)
+    q_emb = encode_queries([_content_words(query, _keep_words(system))])
+    client = chromadb.PersistentClient(path=str(get_settings().chroma_dir))
     # get_collection (not get_or_create): searching a missing index must fail
     # loudly and tell you to run Step 3, not silently create an empty one.
     collection = client.get_collection(COLLECTION_NAME)
@@ -180,13 +187,21 @@ def _index_books() -> list[str]:
     # (observed: KeyError on handbook2024ru-* ids against an srd51 pool).
     import json
 
+    path = get_settings().meta_path
     try:
-        books = json.loads(Path(META_PATH).read_text(encoding="utf-8"))["books"]
-        if books:
-            return [str(b) for b in books]
-    except (OSError, ValueError, KeyError):
-        pass  # no/invalid manifest -> legacy default below
-    return [JSONL_PATH]
+        books = json.loads(path.read_text(encoding="utf-8"))["books"]
+    except (OSError, ValueError, KeyError) as e:
+        # Loud, not a guessed default corpus: a silent fallback served
+        # one domain's book for every query (TZ C6.2).
+        raise RuntimeError(
+            f"index manifest missing or invalid at {path} "
+            f"({type(e).__name__}); build the index first: "
+            "python -m ragout.index CHUNKS.jsonl") from None
+    # Manifests written before 2026-10-25 hold cwd-relative paths like
+    # "data/processed/x.jsonl" (index built from the repo root): anchor
+    # them at the data root's parent instead of the reader's cwd.
+    root = get_settings().data_dir.parent
+    return [str(b if Path(b).is_absolute() else root / b) for b in books]
 
 
 def _manifest_mtime() -> int | None:
@@ -196,7 +211,7 @@ def _manifest_mtime() -> int | None:
     different chunks, and a stale side-index would fuse wrong docs.
     """
     try:
-        return Path(META_PATH).stat().st_mtime_ns
+        return get_settings().meta_path.stat().st_mtime_ns
     except OSError:
         return None
 
@@ -234,13 +249,14 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
     return _BM25_CACHE[key]
 
 
-def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
+def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
     """Distinct sourcebooks in the index (system-filtered), manifest order.
 
     Cached per (system, manifest mtime): scanning every JSONL costs a full
     read per retrieval call (fanout + per-book call this repeatedly), and
     the manifest mtime refreshes the entry after each rebuild.
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     from .index import load_chunks
 
     key = (system, _manifest_mtime())
@@ -256,7 +272,7 @@ def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
     return list(seen)
 
 
-def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
                   content_only: bool = False) -> list[dict]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
@@ -266,6 +282,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     of cosine similarity and BM25 never meet directly — no weight tuning.
     Docs outside both top-50s can't surface (fine at our scale).
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     _validate_depth(depth)
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
@@ -274,7 +291,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
-    q_tok = _tokenize(_content_words(query))
+    q_tok = _tokenize(_content_words(query, _keep_words(system)))
     scores = bm25.get_scores(q_tok)
     if not q_tok or max(scores) == min(scores):
         # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,
@@ -319,14 +336,17 @@ def _round_robin(ranked: list[list[dict]], k: int) -> list[dict]:
     return out[:k]
 
 
-def load_lang_map(manifest_path: str = META_PATH) -> dict[str, str]:
+def load_lang_map(manifest_path: str | Path | None = None) -> dict[str, str]:
     """sourcebook -> language from the index manifest (LangMap, Step 02).
 
-    Missing/invalid manifest -> {} (fail-safe: fanout collapses to the raw
-    single-search path instead of failing the query).
+    Default manifest: Settings.meta_path. Missing/invalid manifest -> {}
+    (fail-safe: fanout collapses to the raw single-search path instead of
+    failing the query).
     """
     import json
 
+    if manifest_path is None:
+        manifest_path = get_settings().meta_path
     try:
         langs = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         langs = langs.get("languages", {})
@@ -387,6 +407,38 @@ def books_by_language(books: list[str], lang_map: dict[str, str],
     return groups
 
 
+_LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
+_CYRILLIC_WORD = re.compile(r"[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}")
+
+
+def carry_terms(query: str, translated: str) -> str:
+    """Re-attach source-query words already written in the book's script.
+
+    MarianMT paraphrases domain terms the user spelled out on purpose:
+    'Як працює захоплення (grapple)?' -> 'How does capture work?' (measured
+    2026-10-21; the SRD Grappling page then drops out of the top-5). Words
+    of the translation's script that the translation lost are appended, so
+    both the vector and the BM25 side see the user's own term. Pure.
+    """
+    latin = len(_LATIN_WORD.findall(translated))
+    cyr = len(_CYRILLIC_WORD.findall(translated))
+    if latin == cyr:
+        return translated
+    pattern = _LATIN_WORD if latin > cyr else _CYRILLIC_WORD
+    # Same-script pairs (uk->ru) carry nothing: the whole query is in the
+    # target script, so 'lost' words are just untranslated source words.
+    other = _CYRILLIC_WORD if pattern is _LATIN_WORD else _LATIN_WORD
+    if len(pattern.findall(query)) >= len(other.findall(query)):
+        return translated
+    have = {w.lower() for w in pattern.findall(translated)}
+    lost = []
+    for w in pattern.findall(query):
+        if w.lower() not in have:
+            have.add(w.lower())
+            lost.append(w)
+    return f"{translated} {' '.join(lost)}" if lost else translated
+
+
 def query_variants(query: str, query_lang: str, target_langs: list[str],
                    translator: Translator) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
@@ -395,6 +447,7 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
     Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
     query as one variant (short queries translate poorly), and any backend
     failure falls back to the raw query — never an exception, never empty.
+    Terms the user wrote in the target script survive (carry_terms).
     """
     texts = []
     for lang in target_langs:
@@ -402,10 +455,11 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
             texts.append(translator.translate(query, query_lang, lang))
         except Exception:
             texts.append(query)
-    return [t if t else query for t in texts]
+    return [carry_terms(query, t) if t and t != query else query
+            for t in texts]
 
 
-def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   sourcebooks: list[str] | None = None,
                   content_only: bool = False,
                   search_fn: Callable | None = None,
@@ -426,6 +480,7 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     or every translation falling back to raw) — so model-less environments
     behave exactly as before (no regression by construction).
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     search_fn = search_fn or hybrid_search
     books = [b for b in _sourcebooks(system)
@@ -461,7 +516,7 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     return _round_robin(ranked, k)
 
 
-def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
                     content_only: bool = False) -> list[dict]:
@@ -477,6 +532,7 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     sourcebooks limits which books participate (NotebookLM-style scope);
     None = all books. Single book degrades to plain hybrid.
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     per_book = per_book or k
     books = [b for b in _sourcebooks(system)
@@ -491,17 +547,39 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     return _round_robin(ranked, k)
 
 
+def cli_domain(value: str | None) -> DomainRef:
+    """--domain value -> retrieval filter: "all" -> None (every domain),
+    missing -> ONLY_DOMAIN, otherwise a validated adapter id."""
+    if value is None:
+        return ONLY_DOMAIN
+    if value.strip().lower() == "all":
+        return None
+    return resolve_adapter(value.strip()).id
+
+
 def main() -> None:
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Ragout retrieval debug")
     parser.add_argument("query", help="Query (any language)")
     parser.add_argument("--k", type=int, default=5)
-    parser.add_argument("--system", default="dnd-5e",
-                        help='"dnd-5e" or "all" to search everywhere')
+    parser.add_argument(
+        "--domain", default=None,
+        help='domain id (see ragout.adapters) or "all"; default: '
+             'RAGOUT_DOMAIN, else the only registered domain')
+    # Pre-ADR-0002 spelling, kept so old commands keep working.
+    parser.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
     parser.add_argument("--hybrid", action="store_true",
                         help="fuse vector top-50 with BM25 via RRF")
     args = parser.parse_args()
 
-    system = None if args.system == "all" else args.system
+    try:
+        system = cli_domain(args.domain)
+    except ValueError as e:
+        parser.error(str(e))
     hits = (hybrid_search(args.query, k=args.k, system=system)
             if args.hybrid else search(args.query, k=args.k, system=system))
     for i, h in enumerate(hits, 1):

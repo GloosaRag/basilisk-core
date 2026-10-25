@@ -30,11 +30,9 @@ description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list
      `uv run python -m ragout.retrieve "<query>"`, plus
      `uv run python evals/run.py --quiet` with zero REGRESSION;
    - language handling → also `scripts/eval_lang_gap.py`;
-   - web → a real request against the running server (`curl` to `/chat`,
-     `/chat/stream`, `/search`, `/health`) and a browser flow
-     ask → stream → done.
-   The operator starts the server; the agent never starts it. If nothing is
-   reachable, stop and ask. A phase is not done until verification ran and passed.
+   - web/API work does not belong here — plan it in `ragout-server` /
+     `ragout-client`; the core's contract to them is `run_query`.
+   If nothing is runnable, stop and ask. A phase is not done until verification ran and passed.
 5. **Respect the record.** Before planning, read `TODO.md` (don't redo DONE
    work), `ARCHITECTURE.md` §4/§6 (killed experiments — don't plan them
    again without new evidence), `KNOWN_ISSUES.md`. Use
@@ -50,8 +48,8 @@ description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list
   feature needs (e.g. ingest → index → retrieve → answer), one happy path,
   no polish — but real, not mocked.
 - **≤5 tasks per phase**, the last being verification.
-- **Backend before UI:** `server.py`/pipeline work and `templates/chat.html`
-  work go in separate phases, API first (except the tracer bullet).
+- **Core before consumers:** a change to `run_query`/`QueryResult` lands
+  here first, then `ragout-server`, then `ragout-client`.
 - **Fail-safe is part of done:** any new model/detector/provider/gate call has
   a task proving the raw-query fallback still works when it fails.
 
@@ -142,6 +140,6 @@ Source PRD: `docs/prd/prd-<feature>.md`
 5. Phases independent; each delivers something demonstrable.
 6. ≤5 tasks per phase including verification.
 7. Every phase opens with a failing test.
-8. Verification commands are concrete and runnable; none starts the server.
+8. Verification commands are concrete and runnable; none starts a server.
 9. Fail-safe fallback covered for every new external/model call.
 10. Nothing from ARCHITECTURE.md §4/§6 re-planned without new evidence.

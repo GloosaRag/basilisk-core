@@ -26,13 +26,15 @@ from __future__ import annotations
 import logging
 from typing import Protocol, Callable
 
+from .settings import get_settings
+
 log = logging.getLogger(__name__)
 
 # -- Direct MarianMT models --------------------------------------------------------
 
 # Model IDs for every ordered pair we care about: all fan-out directions
 # between the query languages (uk/ru/en) and the corpus languages found in
-# loaded books. Driven by _FANOUT_QUERY_LANGS + LangMap -- a newly indexed
+# loaded books. Driven by the adapters' query_languages + LangMap -- a newly indexed
 # book in any of these languages is covered with zero code changes; only
 # a language outside this set needs a new entry here.
 # These are pure Helsinki-NLP MarianMT models with a direct word-by-word
@@ -68,11 +70,10 @@ def _load_marianmt(src: str, tgt: str):
     Returns (tokenizer, model) on success, or None if the pair is not
     in the predefined map (which means the fallback path is used).
 
-    Auto-download: local_files_only=False overrides the offline-first
-    HF_HUB_OFFLINE=1 default from index.py -- translation models are an
-    explicit user-facing download (pre-warmed at index time), unlike the
-    embedding model which must fail loudly when absent. Any download
-    failure still lands in the except branch below (fail-safe).
+    Cache-only while Settings.hf_offline (default): an uncached pair
+    lands in the except branch below and the query falls back to the raw
+    text (fail-safe). Downloads need RAGOUT_HF_OFFLINE=0 (explicit
+    `models pull` step: task C7.1).
     """
     pair = (src, tgt)
     if pair in _marianmt_cache:
@@ -86,10 +87,11 @@ def _load_marianmt(src: str, tgt: str):
     try:
         from transformers import MarianMTModel, MarianTokenizer
 
+        local_only = get_settings().hf_offline
         tokenizer = MarianTokenizer.from_pretrained(
-            model_id, local_files_only=False)
+            model_id, local_files_only=local_only)
         model = MarianMTModel.from_pretrained(
-            model_id, local_files_only=False)
+            model_id, local_files_only=local_only)
         cache_entry = (tokenizer, model)
         _marianmt_cache[pair] = cache_entry
         return cache_entry

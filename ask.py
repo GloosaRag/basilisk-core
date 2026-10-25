@@ -1,7 +1,7 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev --no-intent --content-only
+Options: --provider {gemini,groq} --k 5 --domain dnd-5e --books all --vec --per-book --jev --no-intent --content-only
 Intent routing (Jev) is ON unless --no-intent: list_all queries get
 k=15 vec-only + list-ALL prompt; anything else follows the flags below.
 out_of_scope/chitchat labels are detected but do NOT change behavior yet
@@ -12,10 +12,10 @@ import argparse
 import logging
 import sys
 
-from ragout.llm import GeminiProvider, GroqProvider, answer
-from ragout.pipeline import QueryOptions, retrieve
+from pydantic import ValidationError
 
-PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
+from ragout.api import AskRequest, Credentials, RagEngine, RagoutError
+from ragout.llm import PROVIDERS
 
 
 def parse_books_arg(value: str) -> list[str] | None:
@@ -32,32 +32,24 @@ def _positive_int(value: str) -> int:
     return iv
 
 
-def _emit_answer(query: str, hits: list[dict], provider, list_all: bool) -> int:
-    """Print the final answer to stdout; on LLM error report to stderr.
-
-    Returns a process exit code (0 ok, 1 error) — never leaks tracebacks.
-    """
-    try:
-        print(answer(query, hits, provider, list_all=list_all))
-    except RuntimeError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
-    except Exception as e:
-        print(f"Error: answer generation failed ({type(e).__name__})",
-              file=sys.stderr)
-        return 1
-    return 0
-
-
 def main() -> None:
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(message)s")
     parser = argparse.ArgumentParser(description="Ask the ragout RAG.")
     parser.add_argument("query", help="Question (any language)")
     parser.add_argument("--k", type=_positive_int, default=None,
                         help="top-k chunks (default: 15 for list queries, 5 otherwise)")
-    parser.add_argument("--system", default="dnd-5e",
-                        help='"dnd-5e" or "all" to search everywhere')
+    parser.add_argument(
+        "--domain", default=None,
+        help='domain id (see ragout.adapters) or "all"; default: '
+             'RAGOUT_DOMAIN, else the only registered domain')
+    # Pre-ADR-0002 spelling, kept so old commands keep working.
+    parser.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
     parser.add_argument("--books", default="all",
                         help='comma-separated sourcebooks or "all" '
                              '(e.g. --books srd51,handbook2024ru)')
@@ -79,23 +71,25 @@ def main() -> None:
                              "may cost list recall — measured mixed)")
     args = parser.parse_args()
 
-    # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
-    # gate) lives in ragout.pipeline and is shared with the web server.
-    opts = QueryOptions(
-        k=args.k,
-        gate_k=args.gate_k,
-        system=None if args.system == "all" else args.system,
-        sourcebooks=parse_books_arg(args.books),
-        use_vec=args.vec,
-        use_per_book=args.per_book,
-        use_gate=args.jev,
-        use_intent=not args.no_intent,
-        content_only=args.content_only,
-    )
-    res = retrieve(args.query, opts)
-    if _emit_answer(args.query, res.hits, PROVIDERS[args.provider](),
-                    list_all=res.list_all):
-        raise SystemExit(1)
+    # Thin wrapper over the public facade (ragout.api) — the same entry
+    # point ragout-server uses, so CLI and server cannot drift apart.
+    try:
+        req = AskRequest(
+            query=args.query, domain=args.domain,
+            sources=parse_books_arg(args.books), k=args.k,
+            gate_k=args.gate_k, provider=args.provider,
+            vector_only=args.vec, per_source=args.per_book,
+            use_gate=args.jev, use_intent=not args.no_intent,
+            content_only=args.content_only)
+    except ValidationError as e:
+        parser.error(str(e))
+    try:
+        result = RagEngine().ask(req, Credentials.from_env())
+    except RagoutError as e:
+        # Code + message, never a traceback (exit 1).
+        print(f"Error [{e.code}]: {e}", file=sys.stderr)
+        raise SystemExit(1) from None
+    print(result.answer)
 
 
 if __name__ == "__main__":

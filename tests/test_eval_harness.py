@@ -88,5 +88,125 @@ class CompareTest(unittest.TestCase):
             eval_run.compare({"junk": 0}, {"junk": 2}), "REGRESSION")
 
 
+
+class GateExitCodeTest(unittest.TestCase):
+    """evals/run.py is a CI gate (TZ C11.1): REGRESSION or ERROR -> exit 1.
+
+    Retrieval is faked; dataset and baseline are temp files.
+    """
+
+    def run_main(self, entries, baseline, fake_search, extra=(),
+                 manifest=None):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ds = Path(tmp) / "golden.json"
+            bl = Path(tmp) / "baseline.json"
+            ds.write_text(json.dumps(entries), encoding="utf-8")
+            bl.write_text(json.dumps(baseline), encoding="utf-8")
+            fp = (lambda path: (manifest or ("fp-now", {"books": ["b"]})))
+            with patch.object(eval_run, "DATASET", ds), \
+                    patch.object(eval_run, "BASELINE", bl), \
+                    patch.object(eval_run, "index_fingerprint", fp), \
+                    patch("ragout.settings.configure", lambda s: None), \
+                    patch("ragout.retrieve.hybrid_search", fake_search), \
+                    patch.object(sys, "argv", ["run.py", "--quiet",
+                                               "--mode", "hyb", *extra]):
+                try:
+                    eval_run.main()
+                    return 0
+                except SystemExit as e:
+                    return e.code
+
+    ENTRIES = [{"query": "q1", "system": "dnd-5e", "needles": ["x"]},
+               {"query": "q2", "system": "dnd-5e", "needles": ["y"]}]
+
+    def baseline(self, hit_q1=True, fingerprint=None, key="q1"):
+        m = {"hit": hit_q1, "recall": 1.0 if hit_q1 else 0.0,
+             "first_rank": 0 if hit_q1 else None, "junk": 0}
+        combo = {"mode": "hyb", "scope": "scoped", "entries": {key: m}}
+        if fingerprint:
+            combo["fingerprint"] = fingerprint
+        return {"combos": {"hyb/scoped": combo}}
+
+    def test_same_as_baseline_exits_zero(self):
+        code = self.run_main(self.ENTRIES, self.baseline(),
+                             lambda q, **kw: [hit("x y")])
+        self.assertEqual(code, 0)
+
+    def test_regression_exits_one(self):
+        code = self.run_main(self.ENTRIES, self.baseline(),
+                             lambda q, **kw: [hit("nothing")])
+        self.assertEqual(code, 1)
+
+    def test_error_entry_is_recorded_and_exits_one(self):
+        def flaky(q, **kw):
+            if q == "q2":
+                raise RuntimeError("index gone")
+            return [hit("x")]
+
+        code = self.run_main(self.ENTRIES, self.baseline(), flaky)
+        self.assertEqual(code, 1)
+
+
+    def test_baseline_from_other_index_is_not_compared(self):
+        code = self.run_main(self.ENTRIES, self.baseline(fingerprint="old"),
+                             lambda q, **kw: [hit("nothing")])
+        self.assertEqual(code, 2)
+
+    def test_compare_anyway_overrides_fingerprint_guard(self):
+        code = self.run_main(self.ENTRIES, self.baseline(fingerprint="old"),
+                             lambda q, **kw: [hit("x y")],
+                             extra=["--compare-anyway"])
+        self.assertEqual(code, 0)
+
+    def test_entries_keyed_by_stable_id(self):
+        entries = [dict(self.ENTRIES[0], id="g001", query="renamed q1")]
+        code = self.run_main(entries,
+                             self.baseline(fingerprint="fp-now", key="g001"),
+                             lambda q, **kw: [hit("nothing")])
+        self.assertEqual(code, 1)  # compared by id despite the new text
+
+
+class IndexFingerprintTest(unittest.TestCase):
+    def test_same_books_model_count_same_hash_regardless_of_paths(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "a.json", Path(tmp) / "b.json"
+            a.write_text(json.dumps({"books": ["/x/srd51.jsonl"],
+                                     "model": "m", "count": 3}))
+            b.write_text(json.dumps({"books": ["data/processed/srd51.jsonl"],
+                                     "model": "m", "count": 3}))
+            self.assertEqual(eval_run.index_fingerprint(a)[0],
+                             eval_run.index_fingerprint(b)[0])
+            b.write_text(json.dumps({"books": ["srd51.jsonl", "ru.jsonl"],
+                                     "model": "m", "count": 9}))
+            self.assertNotEqual(eval_run.index_fingerprint(a)[0],
+                                eval_run.index_fingerprint(b)[0])
+
+    def test_missing_manifest(self):
+        self.assertIsNone(eval_run.index_fingerprint("/nonexistent")[0])
+
+
+class PipelineHitsTest(unittest.TestCase):
+    def test_oracle_intent_drives_width_without_jev(self):
+        from unittest.mock import patch
+        seen = {}
+
+        def fake_fanout(query, **kw):
+            seen[query] = kw["k"]
+            return []
+
+        with patch("ragout.pipeline.fanout_search", fake_fanout):
+            eval_run.pipeline_hits({"query": "list q", "type": "list",
+                                    "system": "dnd-5e"}, None)
+            eval_run.pipeline_hits({"query": "fact q", "type": "factual",
+                                    "system": "dnd-5e"}, None)
+        self.assertEqual(seen, {"list q": 15, "fact q": 5})
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -100,10 +100,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | `LangMap`: per-book lang via fast_langdetect at index
   (`meta.json` + chunk `lang` metadata); numpy<2 pinned (fasttext breaks
   on numpy 2); fasttext+sentencepiece+transformers declared, Argos removed
-- `DONE` | Translation models auto-download at index time
-  (`ensure_translation_packs` pre-warm, `local_files_only=False`
-  overriding embedding `HF_HUB_OFFLINE=1`) + on first query; HF Hub cache
-  is the persistent shelf
+- `DONE` | Translation models cached on the HF Hub shelf. Correction
+  (2026-10-25): auto-download never worked (import-time HF_HUB_OFFLINE=1,
+  audit CORE-32); downloads now need `RAGOUT_HF_OFFLINE=0`; explicit
+  `models pull` = TZ task C7.1
 - `DONE` | Measured: UA cleric recall 0/4 -> 4/4 (p.105 #2 + p.107 #4);
   golden_qa parity (no regression); prompt softened (skip silently +
   total count): UA cleric 4/4 clean, RU classes 12/12
@@ -124,49 +124,41 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | Decision logged (decisions-log 2026-10-20): keep numpy;
   over-fetch n~200 + exact rerank deferred to 10-50x corpus growth
 
+## Done: known-issues pass ✅ (2026-10-21, KNOWN_ISSUES.md)
+
+- `DONE` | #1 running headers/footers stripped (`running_line_keys`:
+  margin band + repeat share); SRD footer 401/403 pages -> 0
+- `DONE` | #2 compound hyphens kept (Word `-\xad‐‑` run -> `-`, junk in
+  754 chunks -> 0; `hyphen_vocab` for lone ASCII `-` at breaks)
+- `DONE` | #4 scanned/OCR-layer PDFs refused (`ScannedPdfError`,
+  `--allow-scanned`)
+- `DONE` | #9 debug panel fields (`query_lang`, `intent_confidence`,
+  `gate_summary`) · #10 pre-warm logs + `/health` per-pair details ·
+  #11 closed (criterion lived outside the repo)
+- `DONE` | #12 `carry_terms`: user's book-script term survives translation
+  (UA `(grapple)` query: Grappling back in top-3) · #13 rule-based matter
+  scan without a Typesafe key
+- `DONE` | Measured, not shipped: #3 `find_tables` on SRD (header-only or
+  word-split tables)
+- Evals: fanout 19/16/6 before and after (zero verdict changes); hyb
+  20 -> 18 PASS (two UA raw-query Fireball entries at rank 5-6 behind the
+  cleaned `Necklace of Fireballs` chunk) — baseline NOT rewritten; 184 ->
+  225 unit tests
+
 ## Next
+
+- `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
+  Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
+- `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12)
 
 - `TODO` | Query-time `page_type` filtering (explicit `--content-only` flag;
   measured mixed — junk->0 but list recall 6/9->4/9, so NOT the default;
   revisit when list recall is fixed by other means)
 - `TODO` | Stopwords follow-up: shipped stopwordsiso+keep-list, harness
   verdict neutral — keep on ~zero cost/risk, kill criterion stays armed
-- `TODO` | **Step 6 — Web site (FastAPI + htmx/Alpine.js)** — real website, not Streamlit demo
-  - `TODO` | 6.1 FastAPI backend (`src/ragout/server.py`):
-    - `TODO` | Translation model pre-warm at server startup:
-      `ensure_translation_packs()` from LangMap (same call as build_index),
-      log fetched-vs-cached per pair so the UI can show download status;
-      first query must never stall 40-60s mid-request on a fresh machine
-    - `TODO` | SSE endpoint `/chat/stream` for token-by-token streaming (perceived speed)
-    - `TODO` | REST endpoint `/chat` for non-streaming fallback
-    - `TODO` | `/search` endpoint for debugging retrieved chunks (mirrors retrieve.py CLI)
-    - `TODO` | `/health` endpoint for monitoring
-    - `TODO` | Reuse `retrieve.py`, `llm.py`, `decide.py` unchanged — settings via request body
-    - `TODO` | Request model: query, system, k, provider, books, jev, no_intent, content_only, api_keys (optional override)
-    - `TODO` | CORS middleware for frontend
-    - `TODO` | Entry point: `uv run python -m ragout.server` + `ragout-server` script
-  - `TODO` | 6.2 htmx/Alpine.js frontend (`templates/chat.html` single template):
-    - `TODO` | Chat UI with streaming bubbles (Alpine.js state + SSE EventSource)
-    - `TODO` | Sidebar: system picker [dnd-5e], k slider, provider [gemini/groq]
-    - `TODO` | API key inputs (gemini/groq/typesafe) stored in localStorage (user BYOK)
-    - `TODO` | Book scope selector (comma-separated or "all", default all)
-    - `TODO` | Jev gate toggle, intent routing toggle, content-only filter
-    - `TODO` | "Show retrieved chunks" expander per message (htmx swap from /search)
-    - `TODO` | Loading skeletons/spinners during streaming (incl. translation
-      model download status from the startup pre-warm log)
-    - `TODO` | Primary-language setting (sidebar dropdown, default auto):
-      drives translation pairs as (user_lang <-> book_lang) instead of the
-      fixed uk/ru/en query set; auto = today's detector path
-  - `TODO` | 6.3 Configuration:
-    - `TODO` | `.env.example` with GEMINI_API_KEY, GROQ_API_KEY, TYPESAFE_API_KEY
-    - `TODO` | Frontend prefers localStorage keys; falls back to server .env
-    - `TODO` | pyproject.toml: add fastapi, uvicorn, jinja2, python-multipart
-  - `TODO` | 6.4 Chat log artifact (JSONL: query → chunks → answer →
-    sources → latency, one line per chat; same format feeds the UI debug
-    panel AND the answer harness; human promotes mined queries to golden,
-    never auto-add)
-  - `TODO` | 6.5 Debug panel fields: show wrong_book, junk, detected
-    language, intent + gate decisions per message (harness metrics reuse)
+- `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
+  backend in `ragout-server`, UI in `ragout-client` (ADR-0001). The core
+  only guarantees `run_query` as their entry point.
 - `TODO` | **Step 7 — Answer harness L1 (deterministic, $0)** — against the
   shared core fn (serves CLI + server): answer-language match (fasttext),
   needles-in-answer, honest `Sources:`, abstain contains refusal,
@@ -184,7 +176,6 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Backlog (after MVP)
 
-- FastAPI + SSE migration (replace `app.py`, reuse core untouched)
 - Conflict evidence block in prompt (false-premise retrieval evals DONE:
   5 entries 2026-10-14; prompt block + answer-harness correction check
   still TODO)

@@ -2,11 +2,14 @@
 
 Direct Helsinki-NLP models (uk<->ru) with fallback to
 the raw query. Heavy deps (transformers models, chromadb, encoder) are
-stubbed/mocked — except the two live MarianMT smoke tests, which use the
-already-cached HF models and assert real translation quality.
+stubbed/mocked. The live MarianMT smoke tests (LiveMarianMTTest) assert real
+translation quality; they need the HF models on disk, so they run only when
+the models are cached or RAGOUT_LIVE_MT=1 forces them (nightly / model CI),
+and skip on a clean runner instead of failing for a missing download.
 """
 
 import json
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -19,10 +22,27 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import index, translate
+from ragout import index, settings, translate
+from ragout.settings import Settings
 
 
-class TranslateCoreTest(unittest.TestCase):
+def _model_cached(repo: str) -> bool:
+    """True when the HF snapshot of `repo` is already on disk."""
+    try:
+        from huggingface_hub import try_to_load_from_cache
+    except ImportError:
+        return False
+    return isinstance(try_to_load_from_cache(repo, "config.json"), str)
+
+
+LIVE_MT = os.environ.get("RAGOUT_LIVE_MT") == "1" or all(
+    _model_cached(translate._MARIANMT_MODELS[pair])
+    for pair in (("uk", "ru"), ("ru", "uk")))
+
+
+@unittest.skipUnless(LIVE_MT, "MarianMT models not cached; "
+                     "set RAGOUT_LIVE_MT=1 to force")
+class LiveMarianMTTest(unittest.TestCase):
     def test_uk_ru_direct_model(self):
         # Arrange/Act: the previously broken pair, now direct (no pivot).
         out = translate.translate("Які підкласи у жреця", "uk", "ru")
@@ -37,6 +57,19 @@ class TranslateCoreTest(unittest.TestCase):
         self.assertNotEqual(out, "Какие подклассы у жреца")
         self.assertIn("підклас", out.lower())
 
+    def test_uppercase_codes_hit_model(self):
+        # Arrange/Act: codes arrive dirty (defensive: public fn normalizes).
+        out = translate.translate("Які підкласи у жреця", "UK", "RU")
+        # Assert: real translation, not raw fallback.
+        self.assertIn("подкласс", out.lower())
+
+    def test_default_translator_translates(self):
+        out = translate.create_translator().translate(
+            "Які підкласи у жреця", "uk", "ru")
+        self.assertIn("подкласс", out.lower())
+
+
+class TranslateCoreTest(unittest.TestCase):
     def test_same_language_returns_original(self):
         self.assertEqual(
             translate.translate("Які підкласи у жреця", "uk", "uk"),
@@ -86,20 +119,17 @@ class TranslateCoreTest(unittest.TestCase):
         out = translate.translate("тест", "uk", "ru", backend=boom)
         self.assertEqual(out, "тест")
 
-    def test_uppercase_codes_hit_model(self):
-        # Arrange/Act: codes arrive dirty (defensive: public fn normalizes).
-        out = translate.translate("Які підкласи у жреця", "UK", "RU")
-        # Assert: real translation, not raw fallback.
-        self.assertIn("подкласс", out.lower())
-
 
 class TranslatorProtocolTest(unittest.TestCase):
     def test_create_translator_satisfies_protocol(self):
-        t = translate.create_translator()
-        self.assertTrue(hasattr(t, "translate"))
-        out = t.translate("Які підкласи у жреця", "uk", "ru")
-        self.assertIsInstance(out, str)
-        self.assertIn("подкласс", out.lower())
+        # Arrange: recording backend instead of a real model.
+        calls = []
+        stub = lambda text, src, tgt: calls.append((text, src, tgt)) or "OK"
+        t = translate.create_translator(backend=stub)
+        # Act/Assert: protocol method exists and routes to the backend.
+        self.assertTrue(callable(getattr(t, "translate", None)))
+        self.assertEqual(t.translate("тест", "uk", "ru"), "OK")
+        self.assertEqual(calls, [("тест", "uk", "ru")])
 
 
 class PairsForBookLangTest(unittest.TestCase):
@@ -190,7 +220,8 @@ class BuildIndexEnsureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             jsonl = Path(tmp) / "book.jsonl"
             write_jsonl(jsonl)
-            meta = Path(tmp) / "meta.json"
+            data = Settings(data_dir=Path(tmp) / "data")
+            meta = data.meta_path
             encode = (lambda texts: np.ones((len(texts), 4),
                                             dtype=np.float32), None)
             with (patch.object(index, "load_encoder", return_value=encode),
@@ -198,7 +229,7 @@ class BuildIndexEnsureTest(unittest.TestCase):
                                return_value="ru"),
                   patch.object(index, "ensure_translation_packs",
                                side_effect=RuntimeError("model boom")),
-                  patch.object(index, "META_PATH", str(meta)),
+                  settings.override(data),
                   patch.dict(sys.modules, {"chromadb": FakeChromadb})):
                 index.build_index([str(jsonl)])
             manifest = json.loads(meta.read_text(encoding="utf-8"))

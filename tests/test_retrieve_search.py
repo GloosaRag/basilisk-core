@@ -12,7 +12,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import retrieve
+from ragout import retrieve, settings
+from ragout.settings import Settings
 
 DOCS = [
     ("d0", [1.0, 0.0], "alpha text"),
@@ -59,7 +60,8 @@ class SearchPaginationTest(unittest.TestCase):
 
 class ManifestMtimeTest(unittest.TestCase):
     def test_none_when_manifest_missing(self):
-        with patch.object(retrieve, "META_PATH", "/nonexistent/meta.json"):
+        missing = Settings(data_dir=Path("/nonexistent/ragout-data"))
+        with settings.override(missing):
             self.assertIsNone(retrieve._manifest_mtime())
 
     def test_cache_rebuilds_after_manifest_change(self):

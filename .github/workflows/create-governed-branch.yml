@@ -11,9 +11,9 @@ on:
         required: true
         type: string
       base_branch:
-        description: "main (default); topic branches may stack on another topic branch"
+        description: "development (default: topics, releases); main for hotfix/*; topics may stack on another topic"
         required: true
-        default: main
+        default: development
         type: string
 
 permissions:
@@ -40,12 +40,16 @@ jobs:
               core.setFailed('branch_name must match feature|fix|chore|hotfix|ci/<slug> or release/prod-vX.Y.Z');
               return;
             }
-            // Topic branches start from main (or a declared topic), never from
-            // development: development is dead-end, its unfinished work must not
-            // leak into a release through a branch cut from it.
-            if ((release.test(branch) && base !== 'main') ||
-                (!release.test(branch) && base !== 'main' && !topic.test(base))) {
-              core.setFailed('release/* starts from main; topic branches from main or another topic branch');
+            // docs/branching.md: development is the build-and-test line,
+            // main is production. Releases are cut from development, hotfixes
+            // from main, other topics from development or a declared topic.
+            const hotfix = /^hotfix\//.test(branch);
+            const ok = release.test(branch) ? base === 'development'
+              : hotfix ? base === 'main'
+              : base === 'development' || topic.test(base);
+            if (!ok) {
+              core.setFailed('release/* starts from development; hotfix/* from main; '
+                + 'other topics from development or another topic branch');
               return;
             }
 

@@ -1,41 +1,30 @@
 """Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
 
-Model: EMBEDDING_MODEL (multilingual: UA query finds EN text).
+Model: Settings.embedding_model (multilingual: UA query finds EN text).
 Encoder switch: load_encoder() -> (encode_docs, encode_queries);
 both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
-Storage: persistent Chroma in data/index/chroma/, cosine space,
+Storage: persistent Chroma in <data_dir>/index/chroma/, cosine space,
 idempotent rebuild (delete + recreate COLLECTION_NAME).
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 
 import numpy as np
 
+from .settings import get_settings
+
 log = logging.getLogger(__name__)
 
-EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
-CHROMA_DIR = "data/index/chroma"
 COLLECTION_NAME = "ragout"
-# Manifest of what the index actually holds (written by build_index()).
-META_PATH = "data/index/meta.json"
 
 # LangMap: book language ID for translation fan-out (Task query-translation-fanout).
 # Offline local detector (fast_langdetect); never a network call.
 UNKNOWN_LANG = "unknown"
 _LANG_SAMPLE_CHUNKS = 20
 _LANG_SAMPLE_CHARS = 8000
-# Query-side languages the fan-out in retrieve.py translates between
-# (retrieve._content_words stopword sets + fanout query detection: uk/ru/en).
-_FANOUT_QUERY_LANGS = ("uk", "ru", "en")
-
-# Offline-first: models resolve from the local HF cache only. A missing
-# model fails loudly instead of silently downloading (or hanging on
-# rate limits). Override by exporting HF_HUB_OFFLINE=0.
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -102,7 +91,7 @@ def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
     return detect_text_language(sample, detect_fn)
 
 
-def load_encoder(model_name: str = EMBEDDING_MODEL):
+def load_encoder(model_name: str | None = None):
     """Return (encode_docs, encode_queries) -> normalized np matrices.
 
     Supports sentence-transformers and model2vec (minishlab/*) checkpoints.
@@ -110,7 +99,9 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
     query and corpus live in different spaces and cosine is garbage.
     e5-family models need the query prefix on the query side only.
     Cached per process: model weights load once (~20s), not per query.
+    Default model: Settings.embedding_model.
     """
+    model_name = model_name or get_settings().embedding_model
     if model_name in _ENCODERS:
         return _ENCODERS[model_name]
     if "minishlab" in model_name or "model2vec" in model_name:
@@ -126,7 +117,11 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
         return _ENCODERS[model_name]
     from sentence_transformers import SentenceTransformer
 
-    m = SentenceTransformer(model_name)
+    # Offline-first (Settings.hf_offline): a missing model fails loudly
+    # instead of silently downloading or hanging on rate limits. Passed per
+    # call — the library never flips HF_HUB_OFFLINE for the whole process.
+    m = SentenceTransformer(model_name,
+                            local_files_only=get_settings().hf_offline)
 
     def encode_docs(texts):
         return m.encode(texts, batch_size=32, show_progress_bar=True,
@@ -153,7 +148,7 @@ def _normalize_jsonl_paths(jsonl_paths) -> list:
     if not paths:
         raise ValueError(
             "build_index: jsonl_paths is empty — provide at least one "
-            "JSONL chunk file (e.g. 'data/processed/srd51.jsonl')"
+            "JSONL chunk file (e.g. 'data/processed/book.jsonl')"
         )
     return paths
 
@@ -174,7 +169,7 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
     return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
 
 
-def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd51.jsonl") -> None:
+def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
 
     Accepts one JSONL or a list (multi-book index in one collection).
@@ -189,7 +184,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     # PART 1: texts -> embedding matrix, file by file.
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    encode_docs, _ = load_encoder()
+    settings = get_settings()
+    encode_docs, _ = load_encoder(settings.embedding_model)
     all_ids, all_texts, all_metas = [], [], []
     all_embs = []
     seen_ids: set[str] = set()
@@ -231,7 +227,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
              len(all_texts), len(jsonl_paths), embeddings.shape)
 
     # PART 2: matrix + metadata -> Chroma on disk.
-    client = chromadb.PersistentClient(path=CHROMA_DIR)
+    client = chromadb.PersistentClient(path=str(settings.chroma_dir))
     # Idempotency: drop the old collection so re-runs never duplicate rows.
     try:
         client.delete_collection(COLLECTION_NAME)
@@ -255,15 +251,18 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
         documents=all_texts,
         metadatas=all_metas,
     )
-    log.info("Indexed %d chunks -> %s", collection.count(), CHROMA_DIR)
+    log.info("Indexed %d chunks -> %s", collection.count(),
+             settings.chroma_dir)
     # Manifest: the single source of truth for "what is in the index".
     # retrieve.py builds its BM25 side from these files, so both halves of
     # hybrid search can never disagree about the corpus again.
     import json
 
-    Path(META_PATH).parent.mkdir(parents=True, exist_ok=True)
-    Path(META_PATH).write_text(
-        json.dumps({"books": [str(p) for p in jsonl_paths], "model": EMBEDDING_MODEL,
+    settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.meta_path.write_text(
+        # Absolute: readers may run from any cwd (audit CORE-45).
+        json.dumps({"books": [str(Path(p).resolve()) for p in jsonl_paths],
+                    "model": settings.embedding_model,
                     "count": collection.count(), "languages": lang_map},
                    ensure_ascii=False, indent=1),
         encoding="utf-8")
@@ -287,8 +286,16 @@ def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:
     lang = normalize_lang(book_lang)
     if lang == UNKNOWN_LANG:
         return []
-    return [(a, b) for q in _FANOUT_QUERY_LANGS
+    return [(a, b) for q in _query_languages()
             for (a, b) in ((lang, q), (q, lang)) if a != b]
+
+
+def _query_languages() -> tuple[str, ...]:
+    """Query languages of every registered domain, in adapter order."""
+    from .domain import list_adapters
+
+    return tuple(dict.fromkeys(
+        lang for a in list_adapters() for lang in a.query_languages))
 
 
 def ensure_translation_packs(lang_map: dict[str, str],
@@ -334,5 +341,14 @@ def ensure_translation_packs(lang_map: dict[str, str],
 if __name__ == "__main__":
     import sys
 
-    # Paths from argv (multi-book), default = SRD alone.
-    build_index(sys.argv[1:] or "data/processed/srd51.jsonl")
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
+
+    # Paths from argv (multi-book); no default book (ADR-0002).
+    if not sys.argv[1:]:
+        raise SystemExit("usage: python -m ragout.index CHUNKS.jsonl "
+                         "[MORE.jsonl ...]")
+    build_index(sys.argv[1:])

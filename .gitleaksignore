@@ -1,0 +1,3 @@
+# False positives only — each line is a gitleaks fingerprint with a reason.
+# Fake test constant in a historical commit (value replaced afterwards).
+2c97af0586aa90f63ce966d8c04b8148f77b2797:tests/test_credentials.py:generic-api-key:24

@@ -1,9 +1,9 @@
-"""Step 6 — Shared Q&A pipeline (CLI + web server).
+"""Step 6 — Shared Q&A pipeline (CLI + external consumers).
 
 ask.py's pipeline extracted verbatim: intent -> width ->
 fanout_search(mode_fn) -> gate -> answer. Zero behavior change:
 width-invariant + fail-safe rules live here once; ask.py is a thin CLI
-wrapper and server.py reuses run_query().
+wrapper and ragout-server (separate repo) reuses run_query().
 
 Core retrieve/llm/decide are called, never duplicated. Pure where possible:
 width/mode resolution are pure; intent/gate stages keep their fail-safe
@@ -19,8 +19,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .credentials import Credentials
+from .domain import (ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter,
+                     resolve_adapter)
 from .llm import LLMProvider, answer
-from .retrieve import fanout_search, hybrid_search, per_book_search, search
+from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
+                       per_book_search, search)
 
 log = logging.getLogger(__name__)
 
@@ -35,13 +39,18 @@ class QueryOptions:
 
     k: int | None = None
     gate_k: int | None = None
-    system: str | None = "dnd-5e"
+    # Domain filter: ONLY_DOMAIN = RAGOUT_DOMAIN or the only registered
+    # adapter (ADR-0002); None = every domain in the index.
+    system: DomainRef = ONLY_DOMAIN
     sourcebooks: list[str] | None = None
     use_vec: bool = False
     use_per_book: bool = False
     use_gate: bool = False
     use_intent: bool = True
     content_only: bool = False
+    # Per-request keys (BYOK): the Jev judge key comes from here, never from
+    # os.environ. LLM provider keys are bound when the provider is built.
+    credentials: Credentials = field(default_factory=Credentials)
     # Injectable deps (all optional, default to production behavior).
     detect_fn: Callable | None = None
     gate_fn: Callable | None = None
@@ -62,6 +71,8 @@ class Retrieval:
     list_all: bool = False
     k: int = 5
     width: int = 5
+    query_lang: str | None = None  # detected ISO code; None = undetectable
+    intent_confidence: float | None = None  # None = intent off/failed
 
 
 @dataclass(frozen=True)
@@ -76,29 +87,53 @@ class QueryResult:
     list_all: bool = False
     k: int = 5
     width: int = 5
+    query_lang: str | None = None
+    intent_confidence: float | None = None
 
 
 def resolve_intent(query: str, *, use_intent: bool = True,
-                   detect_fn: Callable | None = None) -> tuple[str, bool]:
+                   detect_fn: Callable | None = None,
+                   jev_api_key: str | None = None) -> tuple[str, bool]:
     """Intent label -> (intent, list_all). Fail-safe: any error -> default.
 
     list_all needs confidence >= INTENT_CONFIDENCE_MIN; out_of_scope/chitchat
     labels are detected but do NOT change behavior (measured false positives
     would refuse valid questions). Pure given detect_fn.
     """
+    intent, list_all, _ = resolve_intent_detail(query, use_intent=use_intent,
+                                                detect_fn=detect_fn,
+                                                jev_api_key=jev_api_key)
+    return intent, list_all
+
+
+def resolve_intent_detail(query: str, *, use_intent: bool = True,
+                          detect_fn: Callable | None = None,
+                          jev_api_key: str | None = None,
+                          adapter: DomainAdapter | None = None
+                          ) -> tuple[str, bool, float | None]:
+    """resolve_intent + the detector's confidence for the debug panel.
+
+    Confidence is reported even when the label does not change behavior
+    (low-confidence list_all, out_of_scope); None when intent is off or the
+    detector failed. Same fail-safe as resolve_intent.
+    """
     if not use_intent:
-        return "default", False
+        return "default", False, None
     try:
         from .decide import INTENT_CONFIDENCE_MIN, detect_intent
 
-        det = (detect_fn or detect_intent)(query)
+        det = (detect_fn(query) if detect_fn
+               else detect_intent(query, api_key=jev_api_key,
+                                  adapter=adapter))
         log.info("[intent: %s %.2f]", det["intent"], det["confidence"])
+        confidence = round(float(det["confidence"]), 3)
         if (det["intent"] == "list_all"
                 and det["confidence"] >= INTENT_CONFIDENCE_MIN):
-            return "list_all", True
+            return "list_all", True, confidence
+        return "default", False, confidence
     except Exception as e:
         log.warning("[intent routing skipped (%s)]", type(e).__name__)
-    return "default", False
+    return "default", False, None
 
 
 def resolve_width(intent: str, *, k: int | None = None,
@@ -134,14 +169,17 @@ def resolve_mode_fn(*, per_book: bool = False, vec: bool = False,
 
 def apply_gate(query: str, hits: list[dict], *, use_gate: bool = False,
                gate_fn: Callable | None = None,
-               kept_fn: Callable | None = None) -> tuple[list[dict], list[dict] | None]:
+               kept_fn: Callable | None = None,
+               jev_api_key: str | None = None
+               ) -> tuple[list[dict], list[dict] | None]:
     """Jev gate before generation. Fail-safe: errors -> ungated hits."""
     if not use_gate:
         return hits, None
     try:
         from .decide import gate, kept
 
-        gated = (gate_fn or gate)(query, hits)
+        gated = (gate_fn(query, hits) if gate_fn
+                 else gate(query, hits, api_key=jev_api_key))
         kept_n = len([r for r in gated if r["route"] == "include"])
         log.info("[jev gate: %d/%d kept]", kept_n, len(gated))
         return (kept_fn or kept)(gated), gated
@@ -159,32 +197,51 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
     query. Width-invariant: the gate never sees more than width candidates.
     """
-    intent, list_all = resolve_intent(query, use_intent=opts.use_intent,
-                                      detect_fn=opts.detect_fn)
+    system = domain_filter(opts.system)
+    adapter = resolve_adapter(system)
+    jev_key = opts.credentials.typesafe
+    intent, list_all, confidence = resolve_intent_detail(
+        query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
+        jev_api_key=jev_key, adapter=adapter)
     resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
                                       use_gate=opts.use_gate)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
                               list_all=list_all)
     fanout = opts.fanout_fn or fanout_search
-    hits = fanout(query, k=width, system=opts.system,
+    hits = fanout(query, k=width, system=system,
                   sourcebooks=opts.sourcebooks, content_only=opts.content_only,
                   search_fn=mode_fn, translator=opts.translator,
                   lang_map=opts.lang_map, detect_fn=opts.query_lang_detect_fn)
     hits, gated = apply_gate(query, hits, use_gate=opts.use_gate,
-                             gate_fn=opts.gate_fn, kept_fn=opts.kept_fn)
+                             gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
+                             jev_api_key=jev_key)
     return Retrieval(hits=hits, gated=gated, intent=intent,
-                     list_all=list_all, k=resolved_k, width=width)
+                     list_all=list_all, k=resolved_k, width=width,
+                     query_lang=detect_query_lang(
+                         query, opts.query_lang_detect_fn),
+                     intent_confidence=confidence)
+
+
+def generate(query: str, res: Retrieval, provider: LLMProvider,
+             opts: QueryOptions = QueryOptions()) -> str:
+    """Answer from a finished retrieval with the RAW query and the domain's
+    prompt. Split from run_query so callers can tell retrieval errors from
+    provider errors (ragout.api) without re-composing the pipeline."""
+    return answer(query, res.hits, provider, list_all=res.list_all,
+                  adapter=resolve_adapter(domain_filter(opts.system)))
 
 
 def run_query(query: str, provider: LLMProvider,
               opts: QueryOptions = QueryOptions()) -> QueryResult:
     """Full pipeline: retrieve() then answer() with the RAW query.
 
-    Answer errors propagate (CLI prints exit 1, server returns an error
-    envelope) — only intent/gate stages are fail-safe silenced.
+    Answer errors propagate (CLI prints exit 1, ragout-server returns an
+    error envelope) — only intent/gate stages are fail-safe silenced.
     """
     res = retrieve(query, opts)
-    text = answer(query, res.hits, provider, list_all=res.list_all)
+    text = generate(query, res, provider, opts)
     return QueryResult(query=query, answer=text, hits=res.hits,
                        gated=res.gated, intent=res.intent,
-                       list_all=res.list_all, k=res.k, width=res.width)
+                       list_all=res.list_all, k=res.k, width=res.width,
+                       query_lang=res.query_lang,
+                       intent_confidence=res.intent_confidence)

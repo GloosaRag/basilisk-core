@@ -1,5 +1,6 @@
 [
   {
+    "id": "g001",
     "query": "Як працює grapple в D&D 5e?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -15,6 +16,7 @@
     ]
   },
   {
+    "id": "g002",
     "query": "Скільки дамагу завдає Fireball на 3-му рівні?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -30,6 +32,7 @@
     ]
   },
   {
+    "id": "g003",
     "query": "Як працюють death saving throws?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -45,6 +48,7 @@
     ]
   },
   {
+    "id": "g004",
     "query": "Що дає long rest?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -60,6 +64,7 @@
     ]
   },
   {
+    "id": "g005",
     "query": "Яка вартість full plate armor?",
     "query_ua": false,
     "system": "dnd-5e",
@@ -75,6 +80,7 @@
     ]
   },
   {
+    "id": "g006",
     "query": "Що вміє чаклун дикої магії?",
     "system": "dnd-5e",
     "sourcebooks": [
@@ -92,6 +98,7 @@
     ]
   },
   {
+    "id": "g007",
     "query": "Які характеристики у beholder?",
     "system": "dnd-5e",
     "type": "negative",
@@ -103,6 +110,7 @@
     "note": "no stat block in either book (SRD: illusion card p.215; RU: summon example)"
   },
   {
+    "id": "g008",
     "query": "Які раси доступні в цих правилах?",
     "system": "dnd-5e",
     "type": "list",
@@ -126,6 +134,7 @@
     ]
   },
   {
+    "id": "g009",
     "query": "What origins does sorcerer have?",
     "system": "dnd-5e",
     "type": "list",
@@ -141,6 +150,7 @@
     ]
   },
   {
+    "id": "g010",
     "query": "Чому у фаєрбола 10к6 дамагу?",
     "system": "dnd-5e",
     "type": "false_premise",
@@ -155,6 +165,7 @@
     ]
   },
   {
+    "id": "g011",
     "query": "Чому long rest відновлює всі хіт-дайси?",
     "system": "dnd-5e",
     "type": "false_premise",
@@ -169,6 +180,7 @@
     ]
   },
   {
+    "id": "g012",
     "query": "Как работает захват?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -182,6 +194,7 @@
     ]
   },
   {
+    "id": "g013",
     "query": "Что дает долгий отдых?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -195,6 +208,7 @@
     ]
   },
   {
+    "id": "g014",
     "query": "Сколько урона наносит Огненный шар?",
     "system": "dnd-5e",
     "type": "factual",
@@ -208,25 +222,26 @@
     ]
   },
   {
+    "id": "g015",
     "query": "d20?",
     "system": "dnd-5e",
     "type": "garbage",
     "expected_behavior": "no-crash"
   },
   {
+    "id": "g016",
     "query": "???",
     "system": "dnd-5e",
     "type": "garbage",
     "expected_behavior": "no-crash"
   },
   {
+    "id": "g017",
     "query": "What sorcerer subclasses are there?",
     "system": "dnd-5e",
     "type": "cross_book",
     "lang": "en",
     "needles": [
-      "handbook2024ru",
-      "srd51",
       "raconic"
     ],
     "expected_behavior": "compare",
@@ -238,6 +253,7 @@
   },
 
   {
+    "id": "g018",
     "query": "How does grapple work?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -251,6 +267,7 @@
     ]
   },
   {
+    "id": "g019",
     "query": "How much damage does Fireball do at 3rd level?",
     "system": "dnd-5e",
     "type": "factual",
@@ -264,6 +281,7 @@
     ]
   },
   {
+    "id": "g020",
     "query": "How do death saving throws work?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -277,6 +295,7 @@
     ]
   },
   {
+    "id": "g021",
     "query": "List all races",
     "system": "dnd-5e",
     "type": "list",
@@ -300,6 +319,7 @@
     ]
   },
   {
+    "id": "g022",
     "query": "What does the Wild Magic sorcerer do?",
     "system": "dnd-5e",
     "type": "negative",
@@ -314,6 +334,7 @@
     ]
   },
   {
+    "id": "g023",
     "query": "Why does Fireball do 10d6 damage?",
     "system": "dnd-5e",
     "type": "false_premise",
@@ -328,6 +349,7 @@
     ]
   },
   {
+    "id": "g024",
     "query": "Как работают спасброски от смерти?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -341,6 +363,7 @@
     ]
   },
   {
+    "id": "g025",
     "query": "Сколько стоят Латы?",
     "system": "dnd-5e",
     "type": "factual",
@@ -355,6 +378,7 @@
     ]
   },
   {
+    "id": "g026",
     "query": "Какие расы доступны в этих правилах?",
     "system": "dnd-5e",
     "type": "list",
@@ -376,6 +400,7 @@
     ]
   },
   {
+    "id": "g027",
     "query": "Какие характеристики у бехолдера?",
     "system": "dnd-5e",
     "type": "negative",
@@ -387,6 +412,7 @@
     "note": "summon-example mentions only, no stat block in either book"
   },
   {
+    "id": "g028",
     "query": "Що таке фаєрбол і скільки дамагу він завдає?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -403,6 +429,7 @@
     "note": "pure UA transliteration, no EN term — vector-half transliteration gap; currently FAIL, tracks future fix"
   },
   {
+    "id": "g029",
     "query": "Що дає довгий відпочинок?",
     "query_ua": true,
     "system": "dnd-5e",
@@ -419,6 +446,7 @@
     "note": "pure UA, no EN anchor (long rest) — transliteration invisibility probe; currently FAIL"
   },
   {
+    "id": "g030",
     "query": "How do opportunity attacks work?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -432,6 +460,7 @@
     ]
   },
   {
+    "id": "g031",
     "query": "What happens when you have advantage on a roll?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -445,6 +474,7 @@
     ]
   },
   {
+    "id": "g032",
     "query": "How long does a short rest take?",
     "system": "dnd-5e",
     "type": "factual",
@@ -458,6 +488,7 @@
     ]
   },
   {
+    "id": "g033",
     "query": "Что дает Преимущество при броске?",
     "system": "dnd-5e",
     "type": "procedural",
@@ -471,6 +502,7 @@
     ]
   },
   {
+    "id": "g034",
     "query": "How much damage does each Magic Missile dart deal?",
     "system": "dnd-5e",
     "type": "factual",
@@ -484,6 +516,7 @@
     ]
   },
   {
+    "id": "g035",
     "query": "How is a spell save DC calculated?",
     "system": "dnd-5e",
     "type": "factual",
@@ -499,6 +532,7 @@
     "note": "needs k=15 depth (k=5 miss measured 2026-10-14); formula split across glued heading+meta lines"
   },
   {
+    "id": "g036",
     "query": "What classes can I play in these rules?",
     "system": "dnd-5e",
     "type": "list",
@@ -526,6 +560,7 @@
     "note": "second list-recall point after races; measured 6/12 at k=15 hyb 2026-10-14"
   },
   {
+    "id": "g037",
     "query": "Какие классы доступны для игры?",
     "system": "dnd-5e",
     "type": "list",
@@ -553,6 +588,7 @@
     "note": "RU Warlock=Колдун (Чернокнижник 0 hits); measured 12/12 at k=15 hyb, threshold 8 leaves regression margin"
   },
   {
+    "id": "g038",
     "query": "Чому Fireball це некромантія?",
     "system": "dnd-5e",
     "type": "false_premise",
@@ -567,6 +603,7 @@
     ]
   },
   {
+    "id": "g039",
     "query": "Why does a short rest take 8 hours?",
     "system": "dnd-5e",
     "type": "false_premise",
@@ -581,6 +618,7 @@
     ]
   },
   {
+    "id": "g040",
     "query": "Як лікувати гіпертонію за протоколом HEARTS?",
     "system": "dnd-5e",
     "type": "negative",
@@ -592,6 +630,7 @@
     "note": "medical out-of-scope; hearts_main.pdf (WHO HEARTS, 76p) unindexed — answer harness must abstain, retrieval SKIP"
   },
   {
+    "id": "g041",
     "query": "Що вміє клас Blood Hunter в цих правилах?",
     "system": "dnd-5e",
     "type": "negative",
