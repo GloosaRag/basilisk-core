@@ -5,6 +5,18 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-10-25
+
+TZ v2 phase 1 core: structured citations, grounding policy, diagnostics,
+cancellation, provider v2, a robust Jev gate, domain-driven languages,
+stopwords and text profiles, and an answer harness. Task ids refer to
+TZ v2. Upgrading: no re-index (SRD 5.1 ingest is byte-identical);
+query translation now decodes greedily (set RAGOUT_TRANSLATE_BEAMS=0 for
+the old 6 beams); ragout-server must add the new result fields
+(`gate_status`, `diagnostics`, `abstained`, `not_found`, `citations`,
+`invalid_citations`, `DomainInfo.settings_schema` / `disclaimer`) and
+the `citation` stream event to its strict port before bumping.
+
 ### Added
 - Domain settings schema and disclaimer (D1.6): `DomainAdapter
   .settings_schema` (JSON Schema object, checked at registration) and
@@ -83,6 +95,22 @@ All notable changes to the ragout core. Versions are git tags on `main`
   code without a trace pays nothing. ragout-server must add `diagnostics`
   and `gate_status` to its port on the next core bump.
 
+- CI `eval` workflow (C11.4): the $0 retrieval harness on the open
+  corpus — official SRD 5.1 (CC-BY-4.0, sha256-checked), `ragout models
+  pull` with a cached HF dir, ingest + index, `evals/run.py` scoped and
+  all; REGRESSION or a fingerprint change fails. Runs on changes to
+  `src/`, `evals/`, `pyproject.toml`, `uv.lock`.
+
+- Chunk schema 2 (C5.1, C4.2): `parse_pdf` adds `schema`, `chunk_id`
+  (sha256 of document bytes + page + start + text — re-chunking one page
+  never renames the others), `doc_id`, `doc_sha256`, `page_index`,
+  `page_label` (PDF page label, else the printed margin number, else
+  index + 1), `char_start`/`char_end` (into the heading-glued page text)
+  and `bbox` (rects of the PDF blocks the chunk spans). Chunk text is
+  unchanged: on SRD 5.1 all 2,643 texts, pages and page types equal the
+  schema-1 JSONL. The index uses `chunk_id` and keeps label, offsets and
+  bbox on each row; schema-1 JSONLs still index with their old ids.
+
 ### Changed
 - Intent only with a judge (C8.2): no Jev key means no intent judge —
   skipped at debug level instead of a warning on every request
@@ -138,13 +166,6 @@ All notable changes to the ragout core. Versions are git tags on `main`
   Eval: pipeline scoped/all SAME 34, BETTER 1 ("Яка вартість full plate
   armor?"), REGRESSION 0.
 
-### Added
-- CI `eval` workflow (C11.4): the $0 retrieval harness on the open
-  corpus — official SRD 5.1 (CC-BY-4.0, sha256-checked), `ragout models
-  pull` with a cached HF dir, ingest + index, `evals/run.py` scoped and
-  all; REGRESSION or a fingerprint change fails. Runs on changes to
-  `src/`, `evals/`, `pyproject.toml`, `uv.lock`.
-
 ### Fixed
 - Offline MarianMT loads called the Hugging Face API: given a hub id,
   transformers 5.x starts a background safetensors auto-conversion even
@@ -153,17 +174,6 @@ All notable changes to the ragout core. Versions are git tags on `main`
   never touches the hub; an uncached pair is `model_unavailable`.
 - Index rebuilt from a schema-2 re-ingest of SRD 5.1 (C4.7, local data):
   eval pipeline scoped/all SAME 35, REGRESSION 0, fingerprint unchanged.
-
-### Added
-- Chunk schema 2 (C5.1, C4.2): `parse_pdf` adds `schema`, `chunk_id`
-  (sha256 of document bytes + page + start + text — re-chunking one page
-  never renames the others), `doc_id`, `doc_sha256`, `page_index`,
-  `page_label` (PDF page label, else the printed margin number, else
-  index + 1), `char_start`/`char_end` (into the heading-glued page text)
-  and `bbox` (rects of the PDF blocks the chunk spans). Chunk text is
-  unchanged: on SRD 5.1 all 2,643 texts, pages and page types equal the
-  schema-1 JSONL. The index uses `chunk_id` and keeps label, offsets and
-  bbox on each row; schema-1 JSONLs still index with their old ids.
 
 ### Removed
 - `fasttext` (never imported — fast-langdetect bundles fasttext-predict;
