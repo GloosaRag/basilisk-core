@@ -5,6 +5,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Changed
+- Query language (C9.5): detected once per request behind guards
+  (`ragout.language`: >= 3 letters, the language's script must match the
+  text, score >= 0.5) — "d20?" was Korean at 0.998. The pipeline reuses
+  it for fan-out, `query_lang` and the answer prompt (was three
+  detections). `AskRequest.answer_lang` (ISO 639-1) overrides it.
+  Eval: pipeline scoped/all SAME 34, BETTER 1 ("Яка вартість full plate
+  armor?"), REGRESSION 0.
+
 ### Added
 - CI `eval` workflow (C11.4): the $0 retrieval harness on the open
   corpus — official SRD 5.1 (CC-BY-4.0, sha256-checked), `ragout models

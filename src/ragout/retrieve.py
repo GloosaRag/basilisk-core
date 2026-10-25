@@ -338,9 +338,12 @@ def detect_query_lang(query: str, detect_fn=None) -> str | None:
     """
     if not query or not query.strip():
         return None
+    if detect_fn is None:
+        # Guarded detector: letters, script and confidence (TZ C9.5).
+        from .language import detect_language
+
+        return detect_language(query)
     try:
-        if detect_fn is None:
-            from fast_langdetect import detect_language as detect_fn
         lang = detect_fn(query)
     except Exception:
         return None

@@ -57,6 +57,9 @@ class QueryOptions:
     translator: Any | None = None
     lang_map: dict[str, str] | None = None
     query_lang_detect_fn: Callable | None = None
+    # Answer language chosen by the caller; None -> the query language
+    # detected once by retrieve() (TZ C9.5).
+    answer_lang: str | None = None
     # Where intent/gate decisions are recorded (decisions.py); None = nowhere.
     decision_sink: Any | None = None
 
@@ -216,18 +219,20 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                                       use_gate=opts.use_gate)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
                               list_all=list_all)
+    # One language detection per request (TZ C9.5): fan-out and the answer
+    # prompt reuse it instead of detecting again.
+    query_lang = detect_query_lang(query, opts.query_lang_detect_fn)
     fanout = opts.fanout_fn or fanout_search
     hits = fanout(query, k=width, system=system,
                   sourcebooks=opts.sourcebooks, content_only=opts.content_only,
                   search_fn=mode_fn, translator=opts.translator,
-                  lang_map=opts.lang_map, detect_fn=opts.query_lang_detect_fn)
+                  lang_map=opts.lang_map, detect_fn=lambda _q: query_lang)
     hits, gated = apply_gate(query, hits, use_gate=opts.use_gate,
                              gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
                              jev_api_key=jev_key, sink=opts.decision_sink)
     return Retrieval(hits=hits, gated=gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
-                     query_lang=detect_query_lang(
-                         query, opts.query_lang_detect_fn),
+                     query_lang=query_lang,
                      intent_confidence=confidence)
 
 
@@ -237,14 +242,16 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     prompt. Split from run_query so callers can tell retrieval errors from
     provider errors (ragout.api) without re-composing the pipeline."""
     return answer(query, res.hits, provider, list_all=res.list_all,
-                  adapter=resolve_adapter(domain_filter(opts.system)))
+                  adapter=resolve_adapter(domain_filter(opts.system)),
+                  answer_lang=opts.answer_lang or res.query_lang)
 
 
 def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
                     opts: QueryOptions = QueryOptions()) -> Iterator[str]:
     """generate() as provider chunks (same prompt, same domain)."""
     return answer_stream(query, res.hits, provider, list_all=res.list_all,
-                         adapter=resolve_adapter(domain_filter(opts.system)))
+                         adapter=resolve_adapter(domain_filter(opts.system)),
+                         answer_lang=opts.answer_lang or res.query_lang)
 
 
 def run_query(query: str, provider: LLMProvider,

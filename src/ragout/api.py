@@ -96,6 +96,9 @@ class AskRequest(SearchRequest):
     """Retrieval + generation with the named provider."""
 
     provider: Literal["gemini", "groq"] = "gemini"
+    # ISO 639-1 code of the answer language; None -> the query's language
+    # (detected once per request, TZ C9.5), English when it is unknown.
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
 
 
 class Hit(_Model):
@@ -292,7 +295,8 @@ class RagEngine:
             gate_fn=p.gate_fn, kept_fn=p.kept_fn, fanout_fn=p.fanout_fn,
             translator=p.translator, lang_map=p.lang_map,
             query_lang_detect_fn=p.query_lang_detect_fn,
-            decision_sink=p.decision_sink)
+            decision_sink=p.decision_sink,
+            answer_lang=getattr(req, "answer_lang", None))
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:

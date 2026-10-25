@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, Final
 
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, resolve_adapter
@@ -161,18 +161,21 @@ _LANGUAGE_INSTRUCTIONS = {
 }
 
 
-def _language_instruction(query: str) -> str:
-    # fastText language ID (fast-langdetect, local, no API): measured 11/11
-    # on our query shapes incl. mixed UA+EN (see scratch/lang_probe_ft.py).
-    # Unknown codes -> English default; any detector error -> default too:
-    # language ID must never break answers.
-    from fast_langdetect import detect_language
+# Sentinel: "detect from the query" (direct callers). The pipeline passes
+# the language it detected once per request (TZ C9.5), possibly None.
+DETECT: Final = object()
 
-    try:
-        lang = detect_language(query).lower()
-    except Exception:
-        lang = "en"
-    return f"Respond in {_LANGUAGE_INSTRUCTIONS.get(lang, 'English')}."
+
+def _language_instruction(query: str, lang: object = DETECT) -> str:
+    # fastText language ID (fast-langdetect, local, no API) behind the
+    # guards of ragout.language. Unknown/untrusted -> English default:
+    # language ID must never break answers.
+    if lang is DETECT:
+        from .language import detect_language
+
+        lang = detect_language(query)
+    name = _LANGUAGE_INSTRUCTIONS.get(str(lang or "").lower(), "English")
+    return f"Respond in {name}."
 
 
 def _cap_context(ctx: str) -> str:
@@ -186,7 +189,8 @@ def _cap_context(ctx: str) -> str:
 
 def build_answer_prompts(query: str, contexts: list[dict],
                          list_all: bool = False,
-                         adapter: DomainAdapter | None = None
+                         adapter: DomainAdapter | None = None,
+                         answer_lang: object = DETECT
                          ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
@@ -208,7 +212,7 @@ def build_answer_prompts(query: str, contexts: list[dict],
              " anything relevant can be skipped silently. End with the total"
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
-                   f"{_language_instruction(query)}{extra}")
+                   f"{_language_instruction(query, answer_lang)}{extra}")
     return build_system_prompt(adapter), user_prompt
 
 
@@ -218,9 +222,11 @@ _EMPTY_ANSWER = ("LLM provider returned no content — "
 
 def answer(query: str, contexts: list[dict], provider: LLMProvider,
            list_all: bool = False,
-           adapter: DomainAdapter | None = None) -> str:
+           adapter: DomainAdapter | None = None,
+           answer_lang: object = DETECT) -> str:
     """Grounded answer in one piece (see build_answer_prompts)."""
-    system, user = build_answer_prompts(query, contexts, list_all, adapter)
+    system, user = build_answer_prompts(query, contexts, list_all, adapter,
+                                        answer_lang)
     result = provider.complete(system, user)
     if result is None or not str(result).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -229,11 +235,13 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
 
 def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
                   list_all: bool = False,
-                  adapter: DomainAdapter | None = None) -> Iterator[str]:
+                  adapter: DomainAdapter | None = None,
+                  answer_lang: object = DETECT) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
     Closing the iterator early closes the provider stream (cancellation)."""
-    system, user = build_answer_prompts(query, contexts, list_all, adapter)
+    system, user = build_answer_prompts(query, contexts, list_all, adapter,
+                                        answer_lang)
     produced = False
     for chunk in provider.stream(system, user):
         if chunk:
