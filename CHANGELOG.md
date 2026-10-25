@@ -14,6 +14,9 @@ All notable changes to the ragout core. Versions are git tags on `main`
   (query replaced by a hash + length unless `include_query`), `BoundSink`
   (e.g. request_id), `cli_sink()`; `Ports.decision_sink`,
   `QueryOptions.decision_sink`; `ask.py --log-queries` (C3.4).
+- `translate.translate_result()` → `TranslationResult(text, status)` with
+  status `translated` / `unchanged` / `unsupported_pair` /
+  `model_unavailable` / `failed`; `translate()` still returns text (C7.1).
 
 ### Changed
 - Ingest runs the local rule-based matter scan by default; the Jev judge
@@ -26,6 +29,10 @@ All notable changes to the ragout core. Versions are git tags on `main`
   intent fall back silently (C3.4, CORE-14).
 
 ### Fixed
+- Translation pre-warm (`ensure_translation_packs`, so also `warmup()`)
+  reported every pair ready: it checked `bool(translate("test"))`, and a
+  missing model returns the input unchanged. It now checks the status
+  (C7.1, CORE-32).
 - Book language (LangMap) came from the first chunks joined — title and
   legal pages — and fast_langdetect read only their first 80 characters.
   Now: up to 24 Content chunks spread over the book, each read whole,

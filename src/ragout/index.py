@@ -367,14 +367,12 @@ def ensure_translation_packs(lang_map: dict[str, str],
     retrieval falls back to the raw query. Injectable ensure_fn keeps
     tests offline.
     """
-    from .translate import translate as _translate
+    from .translate import translate_result
 
     def _default_ensure(src: str, tgt: str) -> bool:
-        try:
-            out = _translate("test", src, tgt)
-            return bool(out)
-        except Exception:
-            return False
+        # Status, not text: a missing model returns the input unchanged,
+        # and bool("test") reported every pair as ready.
+        return translate_result("test", src, tgt).translated
 
     ensure = ensure_fn or _default_ensure
     wanted: list[tuple[str, str]] = []

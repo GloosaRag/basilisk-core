@@ -24,7 +24,8 @@ means "fall back to raw query".
 from __future__ import annotations
 
 import logging
-from typing import Protocol, Callable
+from dataclasses import dataclass
+from typing import Callable, Literal, Protocol
 
 from ._cache import KeyedCache
 from .settings import get_settings
@@ -102,16 +103,58 @@ def _load_marianmt(src: str, tgt: str):
         return None
 
 
-def _marianmt_translate(text: str, src: str, tgt: str) -> str | None:
-    """Translate with the cached MarianMT model.
+TranslationStatus = Literal[
+    "translated",         # model (or injected backend) produced new text
+    "unchanged",          # nothing to do: empty text, same or invalid langs
+    "unsupported_pair",   # no direct model for src->tgt (no pivoting)
+    "model_unavailable",  # model not cached / failed to load (offline?)
+    "failed",             # model or backend raised / returned nothing
+]
 
-    Returns the translated text, or None if the model could not be loaded
-    / the pair is unsupported (which triggers the fallback).
-    """
-    cache = _load_marianmt(src, tgt)
+
+@dataclass(frozen=True)
+class TranslationResult:
+    """Translated text plus why — callers that only need text use
+    translate(); diagnostics and pre-warm need the status (TZ C7.1): a
+    raw-text fallback looks exactly like success otherwise."""
+
+    text: str
+    status: TranslationStatus
+
+    @property
+    def translated(self) -> bool:
+        return self.status == "translated"
+
+
+TranslateFn = Callable[[str, str, str], str]
+
+
+def translate_result(text: str, src: str, tgt: str,
+                     backend: TranslateFn | None = None) -> TranslationResult:
+    """translate() with its outcome. Never raises; on any non-"translated"
+    status the text is the original (the multilingual encoder still
+    retrieves on it)."""
+    if not text:
+        return TranslationResult(text, "unchanged")
+    src_code, tgt_code = _normalize_code(src), _normalize_code(tgt)
+    if not src_code or not tgt_code or src_code == tgt_code:
+        return TranslationResult(text, "unchanged")
+
+    # Injected backend (tests, special configs) replaces the models.
+    if backend is not None:
+        try:
+            out = backend(text, src_code, tgt_code)
+        except Exception:
+            return TranslationResult(text, "failed")
+        return (TranslationResult(out, "translated") if out
+                else TranslationResult(text, "failed"))
+
+    # Direct MarianMT, no pivot.
+    if (src_code, tgt_code) not in _MARIANMT_MODELS:
+        return TranslationResult(text, "unsupported_pair")
+    cache = _load_marianmt(src_code, tgt_code)
     if cache is None:
-        return None  # fallback: raw query
-
+        return TranslationResult(text, "model_unavailable")
     tokenizer, model = cache
     try:
         import torch
@@ -121,15 +164,12 @@ def _marianmt_translate(text: str, src: str, tgt: str) -> str | None:
         with torch.no_grad():
             translated = model.generate(**tokens)
         out = tokenizer.decode(translated[0], skip_special_tokens=True)
-        return out if out else None
     except Exception as exc:
-        log.warning("MarianMT translate failed for %s->%s: %s", src, tgt, exc)
-        return None
-
-
-# -- Public translate function -----------------------------------------------------
-
-TranslateFn = Callable[[str, str, str], str]
+        log.warning("MarianMT translate failed for %s->%s: %s",
+                    src_code, tgt_code, type(exc).__name__)
+        return TranslationResult(text, "failed")
+    return (TranslationResult(out, "translated") if out
+            else TranslationResult(text, "failed"))
 
 
 def translate(text: str, src: str, tgt: str,
@@ -144,33 +184,10 @@ def translate(text: str, src: str, tgt: str,
          is raised.
 
     Fail-safe: empty text, identical languages, unknown codes, or any
-    unexpected error returns the original text unchanged. Needs
-    transformers+torch for the MarianMT path (hard deps, see
-    pyproject.toml); the backend parameter stays injectable for tests.
+    unexpected error returns the original text unchanged. The outcome is
+    available from translate_result().
     """
-    if not text:
-        return text
-    src_code, tgt_code = _normalize_code(src), _normalize_code(tgt)
-    if not src_code or not tgt_code or src_code == tgt_code:
-        return text
-
-    # Step 1: injected backend (dependency injection for tests).
-    if backend is not None:
-        try:
-            out = backend(text, src_code, tgt_code)
-        except Exception:
-            return text
-        return out if out else text
-
-    # Step 2: Direct MarianMT
-    mar_result = _marianmt_translate(text, src_code, tgt_code)
-    if mar_result is not None:
-        return mar_result
-
-    # Step 3: Fallback -- keep the original query
-    # This is not an error; it simply means the query stays in its original
-    # language for the multilingual encoder (e5-small) to handle.
-    return text
+    return translate_result(text, src, tgt, backend).text
 
 
 # -- Protocol + injected backend ---------------------------------------------------
