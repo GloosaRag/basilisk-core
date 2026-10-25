@@ -169,6 +169,20 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
     return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
 
 
+def manifest_book_path(path: str | Path, data_dir: Path) -> str:
+    """How a book file is recorded in the manifest. Pure.
+
+    Inside the data dir -> relative to it ("processed/x.jsonl"), so the
+    whole data dir can move (another machine, a /data volume in Docker);
+    outside -> absolute. Never cwd-relative (audit CORE-45).
+    """
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(data_dir.resolve()).as_posix()
+    except ValueError:
+        return str(resolved)
+
+
 def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
 
@@ -260,8 +274,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
 
     settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
     settings.meta_path.write_text(
-        # Absolute: readers may run from any cwd (audit CORE-45).
-        json.dumps({"books": [str(Path(p).resolve()) for p in jsonl_paths],
+        json.dumps({"books": [manifest_book_path(p, settings.data_dir)
+                              for p in jsonl_paths],
                     "model": settings.embedding_model,
                     "count": collection.count(), "languages": lang_map},
                    ensure_ascii=False, indent=1),

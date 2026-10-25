@@ -197,11 +197,22 @@ def _index_books() -> list[str]:
             f"index manifest missing or invalid at {path} "
             f"({type(e).__name__}); build the index first: "
             "python -m ragout.index CHUNKS.jsonl") from None
-    # Manifests written before 2026-10-25 hold cwd-relative paths like
-    # "data/processed/x.jsonl" (index built from the repo root): anchor
-    # them at the data root's parent instead of the reader's cwd.
-    root = get_settings().data_dir.parent
-    return [str(b if Path(b).is_absolute() else root / b) for b in books]
+    return [str(resolve_book_path(b, get_settings().data_dir)) for b in books]
+
+
+def resolve_book_path(book: str, data_dir: Path) -> Path:
+    """Manifest entry -> file. Absolute stays; relative is relative to the
+    data dir (index.manifest_book_path). Manifests written before
+    2026-10-25 hold repo-relative "data/processed/x.jsonl" (built from the
+    repo root): those fall back to the data dir's parent."""
+    path = Path(book)
+    if path.is_absolute():
+        return path
+    inside = data_dir / path
+    if inside.exists():
+        return inside
+    legacy = data_dir.parent / path
+    return legacy if legacy.exists() else inside
 
 
 def _manifest_mtime() -> int | None:
