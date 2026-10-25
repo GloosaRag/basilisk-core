@@ -148,7 +148,7 @@ def _normalize_jsonl_paths(jsonl_paths) -> list:
     if not paths:
         raise ValueError(
             "build_index: jsonl_paths is empty — provide at least one "
-            "JSONL chunk file (e.g. 'data/processed/srd51.jsonl')"
+            "JSONL chunk file (e.g. 'data/processed/book.jsonl')"
         )
     return paths
 
@@ -169,7 +169,7 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
     return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
 
 
-def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd51.jsonl") -> None:
+def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
     """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
 
     Accepts one JSONL or a list (multi-book index in one collection).
@@ -346,5 +346,8 @@ if __name__ == "__main__":
 
     load_dotenv()
 
-    # Paths from argv (multi-book), default = SRD alone.
-    build_index(sys.argv[1:] or "data/processed/srd51.jsonl")
+    # Paths from argv (multi-book); no default book (ADR-0002).
+    if not sys.argv[1:]:
+        raise SystemExit("usage: python -m ragout.index CHUNKS.jsonl "
+                         "[MORE.jsonl ...]")
+    build_index(sys.argv[1:])

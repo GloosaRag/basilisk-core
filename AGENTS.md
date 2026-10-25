@@ -165,7 +165,7 @@ uv run python ask.py "..." [--jev] [--books srd51] [--provider groq]   # CLI pip
 uv run python -m ragout.retrieve "query" --k 5 [--hybrid]             # retrieval only, no LLM
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
 uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
-uv run python -m ragout.ingest data/raw/Book.pdf            # PDF -> JSONL
+uv run python -m ragout.ingest data/raw/Book.pdf --source-id book  # PDF -> JSONL
 uv run python -m ragout.index data/processed/book.jsonl     # JSONL -> Chroma
 ```
 

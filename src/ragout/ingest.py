@@ -471,24 +471,58 @@ def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
     log.info("Saved %d chunks -> %s", len(chunks), out)
 
 
-if __name__ == "__main__":
-    # Example: python -m ragout.ingest data/raw/srd51.pdf
-    import sys
+_SOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+def main(argv: list[str] | None = None) -> None:
+    """CLI: PDF -> <processed_dir>/<source-id>.jsonl for one domain.
+
+    Example: python -m ragout.ingest data/raw/Book.pdf --source-id book
+    The source id lands in every chunk id, so it is explicit (no default):
+    the old CLI wrote every book as "srd51" over the SRD file (CORE-56).
+    """
+    import argparse
+    import logging as _logging
 
     # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
     # never loads .env, so an importing server never inherits these keys.
     from dotenv import load_dotenv
 
+    from .credentials import Credentials
+    from .settings import get_settings
+
     load_dotenv()
-
-    args = [a for a in sys.argv[1:] if a != "--allow-scanned"]
-    pdf = args[0] if args else "data/raw/SRD_CC_v5.1.pdf"
+    _logging.basicConfig(level=_logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description="PDF -> JSONL chunks")
+    parser.add_argument("pdf", help="path to the PDF")
+    parser.add_argument("--source-id", required=True,
+                        help="short book id, e.g. mybook (lowercase, -, _)")
+    parser.add_argument("--domain", default=None,
+                        help="domain id; default: RAGOUT_DOMAIN, else the "
+                             "only registered domain")
+    parser.add_argument("--out", default=None,
+                        help="output JSONL (default: "
+                             "<data_dir>/processed/<source-id>.jsonl)")
+    parser.add_argument("--allow-scanned", action="store_true",
+                        help="ingest even when most pages are scans")
+    args = parser.parse_args(argv)
+    if not _SOURCE_ID_RE.match(args.source_id):
+        parser.error(f"--source-id must match {_SOURCE_ID_RE.pattern}, "
+                     f"got {args.source_id!r}")
     try:
-        from .credentials import Credentials
-
-        chunks = parse_pdf(pdf, system="dnd-5e", sourcebook="srd51",
-                           allow_scanned="--allow-scanned" in sys.argv,
+        domain = resolve_adapter(args.domain).id
+    except ValueError as e:
+        parser.error(str(e))
+    out = (Path(args.out) if args.out else
+           get_settings().processed_dir / f"{args.source_id}.jsonl")
+    try:
+        chunks = parse_pdf(args.pdf, system=domain, sourcebook=args.source_id,
+                           allow_scanned=args.allow_scanned,
                            jev_api_key=Credentials.from_env().typesafe)
     except ScannedPdfError as e:
-        sys.exit(f"ingest refused: {e}")
-    save_jsonl(chunks, "data/processed/srd51.jsonl")
+        raise SystemExit(f"ingest refused: {e}") from None
+    save_jsonl(chunks, out)
+
+
+if __name__ == "__main__":
+    main()

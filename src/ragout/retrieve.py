@@ -31,9 +31,6 @@ from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
 
-# Fallback corpus if the index has no manifest (built before manifests).
-# Relative to Settings.processed_dir; removed with the D&D defaults (C2.4).
-_FALLBACK_JSONL = "srd51.jsonl"
 # (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
 # per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
@@ -190,15 +187,17 @@ def _index_books() -> list[str]:
     # (observed: KeyError on handbook2024ru-* ids against an srd51 pool).
     import json
 
-    settings = get_settings()
+    path = get_settings().meta_path
     try:
-        books = json.loads(
-            settings.meta_path.read_text(encoding="utf-8"))["books"]
-        if books:
-            return [str(b) for b in books]
-    except (OSError, ValueError, KeyError):
-        pass  # no/invalid manifest -> legacy default below
-    return [str(settings.processed_dir / _FALLBACK_JSONL)]
+        books = json.loads(path.read_text(encoding="utf-8"))["books"]
+    except (OSError, ValueError, KeyError) as e:
+        # Loud, not a guessed default corpus: a silent fallback served
+        # one domain's book for every query (TZ C6.2).
+        raise RuntimeError(
+            f"index manifest missing or invalid at {path} "
+            f"({type(e).__name__}); build the index first: "
+            "python -m ragout.index CHUNKS.jsonl") from None
+    return [str(b) for b in books]
 
 
 def _manifest_mtime() -> int | None:
