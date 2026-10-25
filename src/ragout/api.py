@@ -278,6 +278,9 @@ class WarmupReport(_Model):
     bm25: bool
     translation: dict[str, bool]  # "src->tgt" -> model usable
     seconds: float
+    # Query language detection works; False means every query searches
+    # with the raw text only (no translation fan-out).
+    language: bool = True
 
 
 # ----------------------------------------------------------------- ports
@@ -389,6 +392,7 @@ class RagEngine:
         and degrades at query time, as the pipeline already guarantees.
         Safe to call from several threads (loaders are single-flight)."""
         from .index import ensure_translation_packs, load_encoder
+        from .language import probe as detector_probe
         from .retrieve import _bm25_for_system, load_lang_map
 
         started = time.perf_counter()
@@ -403,6 +407,7 @@ class RagEngine:
                 return False
 
         encoder = stage("encoder", load_encoder)
+        language = stage("language", detector_probe)
         bm25 = index_ready and stage(
             "bm25", lambda: _bm25_for_system(domain_filter(ONLY_DOMAIN)))
         pairs: dict[tuple[str, str], bool] = {}
@@ -414,7 +419,7 @@ class RagEngine:
         return WarmupReport(
             index_ready=index_ready, encoder=encoder, bm25=bm25,
             translation={f"{a}->{b}": ok for (a, b), ok in pairs.items()},
-            seconds=round(time.perf_counter() - started, 3))
+            seconds=round(time.perf_counter() - started, 3), language=language)
 
     def _options(self, req: SearchRequest, system: DomainRef,
                  credentials: Credentials) -> QueryOptions:

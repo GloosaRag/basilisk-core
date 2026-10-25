@@ -75,6 +75,23 @@ def _fast_langdetect(text: str) -> tuple[str, float]:
     return str(best["lang"]), float(best["score"])
 
 
+PROBE_TEXT = "Як працює захоплення в бою?"
+
+
+def probe(detector: Detector | None = None) -> None:
+    """Raise unless the detector names a language for a plain sentence.
+
+    detect_language() swallows every failure (it must never break a
+    query), so a detector that cannot even load — measured: a venv
+    upgraded in place lost fasttext-predict's `fasttext` module — looked
+    like "language unknown" on every request and silently turned the
+    cross-language fan-out off. Warm-up calls this to make it visible.
+    """
+    lang, _ = (detector or _fast_langdetect)(PROBE_TEXT)
+    if not lang:
+        raise RuntimeError("language detector returned no language")
+
+
 def detect_language(text: str, detector: Detector | None = None) -> str | None:
     """ISO code of `text`, or None when it cannot be trusted. Never raises."""
     if not text or not text.strip():

@@ -5,6 +5,13 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Added
+- Warm-up probes the language detector (`WarmupReport.language`,
+  `language.probe()`): detection never raises, so a detector that could
+  not load (a venv upgraded in place from 0.4 lost the `fasttext` module)
+  looked like "unknown language" on every query and silently turned the
+  translation fan-out off. Found in a live ragout-server smoke test.
+
 ## [0.5.1] — 2026-10-25
 
 ### Fixed
