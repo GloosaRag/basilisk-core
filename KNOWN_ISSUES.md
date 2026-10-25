@@ -116,8 +116,11 @@ from commits and docs keep pointing at the right entry.
     the stored `hyb/scoped` baseline predates fingerprints (measured with the
     RU book indexed) — rewriting it needs approval.
 
-15. **int8 translation rides on a deprecated torch API (2026-10-25).**
-    `torch.ao.quantization.quantize_dynamic` warns that it moves to
-    `torchao`. If a torch upgrade removes it, `_quantize` falls back to the
-    fp32 model with a warning (p95 341 -> 478 ms on the measured CPU);
-    nothing breaks. Migrate to `torchao` when the pin moves past 2.14.
+15. **int8 translation is opt-in and rides on a deprecated torch API
+    (2026-10-25).** Its output depends on the CPU's quantized engine (the
+    x86 CI eval moved one golden query down a rank; Apple M did not), so
+    `RAGOUT_TRANSLATE_INT8` defaults to 0 and the warm p95 stays 478 ms
+    instead of 341 ms (criterion: 300). `torch.ao.quantization
+    .quantize_dynamic` also moves to `torchao`: if a torch upgrade removes
+    it, `_quantize` falls back to fp32 with a warning. Next: a golden run
+    on x86 with int8, then `torchao`.

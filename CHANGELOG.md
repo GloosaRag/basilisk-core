@@ -78,9 +78,11 @@ All notable changes to the ragout core. Versions are git tags on `main`
   12,000, Groq 4,000; estimate 3 chars/token); a passage that does not
   fit is dropped whole, never cut — the 12,000-char cap cut list_all k=15
   mid-passage. `diagnostics.used_hits` / `dropped_hits` report it.
-- Translation service (C7.3): greedy decoding + int8 MarianMT by default
-  (warm p50 286 -> 132 ms, p95 800 -> 341 ms; 300 ms with
-  `RAGOUT_TORCH_THREADS=6`; golden set SAME 33, BETTER 2, REGRESSION 0),
+- Translation service (C7.3): greedy decoding by default (warm p50
+  286 -> 179 ms, p95 800 -> 478 ms; golden set SAME 33, BETTER 2,
+  REGRESSION 0 on Mac and Linux), opt-in int8 (`RAGOUT_TRANSLATE_INT8=1`:
+  p95 341 ms, 300 ms with `RAGOUT_TORCH_THREADS=6`; its output differs on
+  x86 — one golden rank lower — so it is not the default),
   an LRU of translations, a negative cache for slowly failed loads, a
   per-request budget (`RAGOUT_TRANSLATE_BUDGET_MS`, 2000), output capped
   at 2 x input + 16 tokens, a warning when a query is cut at 128 tokens

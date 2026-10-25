@@ -205,16 +205,16 @@ class SettingsTest(unittest.TestCase):
         s = Settings.from_env({}, cwd=Path("/tmp"))
         self.assertEqual((s.translate_beams, s.translate_int8,
                           s.translate_budget_ms, s.torch_threads),
-                         (1, True, 2000, None))
+                         (1, False, 2000, None))
 
     def test_env_values(self):
         s = Settings.from_env({"RAGOUT_TRANSLATE_BEAMS": "0",
-                               "RAGOUT_TRANSLATE_INT8": "0",
+                               "RAGOUT_TRANSLATE_INT8": "1",
                                "RAGOUT_TRANSLATE_BUDGET_MS": "0",
                                "RAGOUT_TORCH_THREADS": "6"}, cwd=Path("/tmp"))
         self.assertEqual((s.translate_beams, s.translate_int8,
                           s.translate_budget_ms, s.torch_threads),
-                         (None, False, 0, 6))
+                         (None, True, 0, 6))
 
     def test_junk_fails_loudly(self):
         for name, value in (("RAGOUT_TRANSLATE_BEAMS", "many"),

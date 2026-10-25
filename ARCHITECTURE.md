@@ -436,13 +436,20 @@ out). Five uk queries (5-27 words) x uk->ru/en, result cache cleared:
 | **1** | **int8** | **132** | **341** | **SAME 33 BETTER 2 REGRESSION 0** |
 | 1 + 6 threads | int8 | 118 | 300 | same translations |
 
-Decision: greedy + dynamic int8 (`torch.ao` quantize_dynamic on Linear)
-by default; `RAGOUT_TRANSLATE_BEAMS=0` / `RAGOUT_TRANSLATE_INT8=0` restore
-the model's own decoding. Threads: 1 -> p95 527, 2 -> 370, 4 -> 325,
+Decision: greedy decoding by default; dynamic int8 (`torch.ao`
+quantize_dynamic on Linear) is opt-in (`RAGOUT_TRANSLATE_INT8=1`). int8
+first shipped as default too, but its translations depend on the CPU's
+quantized engine: identical golden verdicts on Apple M (qnnpack), while
+the Linux x86 CI eval (fbgemm) moved "Чому long rest відновлює всі хіти…"
+down a rank (REGRESSION 1, still PASS) — production runs on x86, so the
+default stays fp32. `RAGOUT_TRANSLATE_BEAMS=0` restores the model's own
+6 beams. Threads: 1 -> p95 527, 2 -> 370, 4 -> 325,
 6 -> 290-300, 8 (torch default) -> 341: the efficiency cores slow it, so
 `RAGOUT_TORCH_THREADS` = performance cores is a deployment setting, not a
 code default. The criterion (p95 <= 300 ms, <= 30 words, warm) holds with
-6 threads on this machine. Also: an LRU of 1024 translations (regenerate
+int8 + 6 threads on this machine; the fp32 default measures p95 478 ms
+(411 ms at 4 threads) — int8 needs its own x86 golden run before it can
+become the default again. Also: an LRU of 1024 translations (regenerate
 and retries translate once), single-flight loads, a 60 s negative cache
 for loads that failed slowly (a fast offline cache miss retries at once,
 so `models pull` is picked up), a 2 s budget for all fan-out translations

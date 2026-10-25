@@ -20,7 +20,7 @@ Env vars (all optional):
   RAGOUT_TRANSLATE_BEAMS  MarianMT beam count; default 1 (greedy), 0 -> the
                           model's own (6); measured in ARCHITECTURE §5
   RAGOUT_TRANSLATE_INT8   1/0 — dynamic int8 quantization of MarianMT
-                          (default 1)
+                          (default 0: translations differ by CPU engine)
   RAGOUT_TRANSLATE_BUDGET_MS  time for all fan-out translations of one
                           request (default 2000); later targets get the raw query;
                           0 = no limit
@@ -78,7 +78,7 @@ class Settings:
     hf_offline: bool = True
     default_domain: str | None = None
     translate_beams: int | None = 1  # None: the model's generation config
-    translate_int8: bool = True
+    translate_int8: bool = False  # opt-in: platform-dependent output
     translate_budget_ms: int = 2000  # 0: no budget
     torch_threads: int | None = None  # None: torch decides
 
@@ -140,7 +140,7 @@ class Settings:
             translate_beams=_env_int("RAGOUT_TRANSLATE_BEAMS",
                                      env.get("RAGOUT_TRANSLATE_BEAMS"), 1) or None,
             translate_int8=_env_bool("RAGOUT_TRANSLATE_INT8",
-                                     env.get("RAGOUT_TRANSLATE_INT8"), True),
+                                     env.get("RAGOUT_TRANSLATE_INT8"), False),
             translate_budget_ms=_env_int(
                 "RAGOUT_TRANSLATE_BUDGET_MS",
                 env.get("RAGOUT_TRANSLATE_BUDGET_MS"), 2000) or 0,
