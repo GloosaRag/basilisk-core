@@ -23,7 +23,8 @@ Reruns compare against evals/baseline.json SAME / BETTER / REGRESSION
 within the same (mode, scope) combo. Baselines for all combos live in
 one file under `combos` (legacy single-combo files read as scoped).
 --quiet prints only the final summary line (no per-query table).
-Exit code is always 0 (human reads the table; gate-ready later).
+Exit code (CI gate): 0 ok; 1 any REGRESSION vs baseline or any ERROR entry
+(an exception inside one entry is recorded as ERROR, the run continues).
 """
 
 import argparse
@@ -31,9 +32,9 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, 'src')
-
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# Anchored at the repo, not the cwd: the harness runs from anywhere.
+sys.path.insert(0, str(PROJECT_ROOT / 'src'))
 DATASET = PROJECT_ROOT / 'evals' / 'golden_qa.json'
 BASELINE = PROJECT_ROOT / 'evals' / 'baseline.json'
 
@@ -131,7 +132,12 @@ def main() -> None:
     if args.k < 1:
         parser.error(f"--k must be >= 1, got {args.k}")
 
+    from ragout import settings as ragout_settings
     from ragout.retrieve import fanout_search, hybrid_search, per_book_search, search
+
+    # Data root: RAGOUT_DATA_DIR, else <repo>/data (not the caller's cwd).
+    ragout_settings.configure(
+        ragout_settings.Settings.from_env(cwd=PROJECT_ROOT))
 
     fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search,
            'fanout': fanout_search}
@@ -154,7 +160,7 @@ def main() -> None:
               f'(known: {known}), comparing anyway)\n')
 
     results = {}
-    counts = {'PASS': 0, 'FAIL': 0, 'SKIP': 0}
+    counts = {'PASS': 0, 'FAIL': 0, 'SKIP': 0, 'ERROR': 0}
     cmps = {'SAME': 0, 'BETTER': 0, 'REGRESSION': 0, 'new': 0}
     if not args.quiet:
         print(f"mode={args.mode} scope={args.scope} entries={len(dataset)}\n"
@@ -165,9 +171,17 @@ def main() -> None:
         # In all-mode the entry's own sourcebooks stay the expectation
         # for the wrong_book diagnostic inside check_entry.
         scope = None if args.scope == 'all' else e.get('sourcebooks')
-        hits = fn(e['query'], k=k, system=e['system'],
-                  sourcebooks=scope)
-        verdict, metrics = check_entry(e, hits)
+        try:
+            hits = fn(e['query'], k=k, system=e['system'],
+                      sourcebooks=scope)
+            verdict, metrics = check_entry(e, hits)
+        except Exception as exc:  # one broken entry must not stop the run
+            verdict, metrics = 'ERROR', {}
+            if not args.quiet:
+                print(f"{e['query'][:42]:42s} | ERROR  "
+                      f"{type(exc).__name__}: {exc}")
+            counts['ERROR'] += 1
+            continue
         results[e['query']] = metrics
         counts[verdict] += 1
         cmp = ''
@@ -195,6 +209,7 @@ def main() -> None:
     rate = counts['PASS'] / decided if decided else 0.0
     print(f"\nsummary [{args.mode}/{args.scope}]: "
           f"PASS {counts['PASS']} FAIL {counts['FAIL']} SKIP {counts['SKIP']} "
+          f"ERROR {counts['ERROR']} "
           f"| success {counts['PASS']}/{decided} = {rate:.1%} "
           f"| SAME {cmps['SAME']} BETTER {cmps['BETTER']} "
           f"REGRESSION {cmps['REGRESSION']} new {cmps['new']}")
@@ -208,6 +223,9 @@ def main() -> None:
               f'(combo={combo}, {len(results)} entries)')
     elif not baseline:
         print('\n(no baseline to compare — first run, use --write-baseline)')
+    failed = cmps['REGRESSION'] > 0 or counts['ERROR'] > 0
+    if failed and not args.write_baseline:
+        sys.exit(1)
 
 
 if __name__ == '__main__':

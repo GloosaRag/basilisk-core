@@ -88,5 +88,62 @@ class CompareTest(unittest.TestCase):
             eval_run.compare({"junk": 0}, {"junk": 2}), "REGRESSION")
 
 
+
+class GateExitCodeTest(unittest.TestCase):
+    """evals/run.py is a CI gate (TZ C11.1): REGRESSION or ERROR -> exit 1.
+
+    Retrieval is faked; dataset and baseline are temp files.
+    """
+
+    def run_main(self, entries, baseline, fake_search):
+        import json
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ds = Path(tmp) / "golden.json"
+            bl = Path(tmp) / "baseline.json"
+            ds.write_text(json.dumps(entries), encoding="utf-8")
+            bl.write_text(json.dumps(baseline), encoding="utf-8")
+            with patch.object(eval_run, "DATASET", ds), \
+                    patch.object(eval_run, "BASELINE", bl), \
+                    patch("ragout.settings.configure", lambda s: None), \
+                    patch("ragout.retrieve.hybrid_search", fake_search), \
+                    patch.object(sys, "argv", ["run.py", "--quiet"]):
+                try:
+                    eval_run.main()
+                    return 0
+                except SystemExit as e:
+                    return e.code
+
+    ENTRIES = [{"query": "q1", "system": "dnd-5e", "needles": ["x"]},
+               {"query": "q2", "system": "dnd-5e", "needles": ["y"]}]
+
+    def baseline(self, hit_q1=True):
+        m = {"hit": hit_q1, "recall": 1.0 if hit_q1 else 0.0,
+             "first_rank": 0 if hit_q1 else None, "junk": 0}
+        return {"combos": {"hyb/scoped": {"mode": "hyb", "scope": "scoped",
+                                          "entries": {"q1": m}}}}
+
+    def test_same_as_baseline_exits_zero(self):
+        code = self.run_main(self.ENTRIES, self.baseline(),
+                             lambda q, **kw: [hit("x y")])
+        self.assertEqual(code, 0)
+
+    def test_regression_exits_one(self):
+        code = self.run_main(self.ENTRIES, self.baseline(),
+                             lambda q, **kw: [hit("nothing")])
+        self.assertEqual(code, 1)
+
+    def test_error_entry_is_recorded_and_exits_one(self):
+        def flaky(q, **kw):
+            if q == "q2":
+                raise RuntimeError("index gone")
+            return [hit("x")]
+
+        code = self.run_main(self.ENTRIES, self.baseline(), flaky)
+        self.assertEqual(code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
