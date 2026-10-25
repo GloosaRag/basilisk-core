@@ -326,3 +326,26 @@ user asked for that). Releases: `release/prod-vX.Y.Z` cut from
 Branch per feature. PR description: what changed + unittest count + eval
 numbers (`evals/run.py` summary) + which docs were updated. Review with the
 `code-review` skill before asking a human.
+
+---
+
+## 12. Definition of Done (TZ v2 §7)
+
+**Task** — done only when all hold:
+
+1. The task's own "done when" criterion (TZ v2 roadmap) is met and shown.
+2. New tests for the new behaviour; no existing test weakened.
+3. The repo's full gate is green in CI (an actual run, not a guess).
+4. Retrieval / language change: eval harness 0 REGRESSION (+ language
+   slices). Web change: the business-process e2e is green.
+5. `codegraph impact` run for changed shared symbols; consumers checked.
+6. No secrets in code, logs, output or commits.
+7. README / TODO / ARCHITECTURE / KNOWN_ISSUES / ADR updated when
+   behaviour changed.
+8. Reviewed (`code-review` skill + a human for `main`); the commit or PR
+   names the TZ task id (`Task: C5.3`).
+
+**Phase** (Ф0…Ф4) — done when every P0 task is closed and every P1 is
+closed or explicitly moved; the three repos are tagged together and
+deployed (stage; prod from Ф1); the phase gate metrics are measured and a
+go / no-go is recorded; a short retro adjusts the next phase's estimates.
