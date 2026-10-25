@@ -6,6 +6,12 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Domain settings schema and disclaimer (D1.6): `DomainAdapter
+  .settings_schema` (JSON Schema object, checked at registration) and
+  `disclaimer` (per UI language), served in `DomainInfo` by
+  `list_domains()`. D&D offers `sources`, `content_only`, `k` (all real
+  request fields) and the SRD 5.1 CC-BY-4.0 notice; `edition` arrives
+  with SRD 5.2 (D1.3). ragout-server must add both fields to its port.
 - Answer harness L1 (C11.7): `evals/answers.py` judges answers to the
   golden set — citation validity (every marker resolves to a carried
   passage, answers cite at least one), honest refusals on negatives,

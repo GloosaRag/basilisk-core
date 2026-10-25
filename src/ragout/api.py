@@ -254,6 +254,10 @@ class DomainInfo(_Model):
     version: str
     query_languages: list[str]
     grounding: str
+    # JSON Schema of the domain's per-request settings and its licence
+    # notice per UI language (D1.6); {} when the domain declares none.
+    settings_schema: dict[str, Any] = Field(default_factory=dict)
+    disclaimer: dict[str, str] = Field(default_factory=dict)
 
 
 class Status(_Model):
@@ -318,6 +322,17 @@ def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
             "not_found": citations.says_not_found(answer)}
 
 
+def _plain(value: Any) -> Any:
+    """Read-only mappings (adapter values) as plain JSON-ready data. Pure."""
+    from collections.abc import Mapping
+
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
 def _token_usage(reported: list[Usage]) -> TokenUsage | None:
     """The provider's last usage report (streams report a running total)."""
     if not reported:
@@ -349,7 +364,9 @@ class RagEngine:
     def list_domains(self) -> list[DomainInfo]:
         return [DomainInfo(id=a.id, title=dict(a.title), version=a.version,
                            query_languages=list(a.query_languages),
-                           grounding=a.grounding.value)
+                           grounding=a.grounding.value,
+                           settings_schema=_plain(a.settings_schema),
+                           disclaimer=dict(a.disclaimer))
                 for a in list_adapters()]
 
     def status(self) -> Status:

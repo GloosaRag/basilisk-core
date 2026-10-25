@@ -14,6 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
+from typing import Any
 
 # Core-owned taxonomies: the pipeline branches on these labels, so an
 # adapter must describe every one of them and may not invent new ones.
@@ -76,6 +77,28 @@ def _frozen_map(name: str, value: Mapping[str, str],
     return MappingProxyType(dict(value))
 
 
+_JSON_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
+
+
+def _check_schema(schema: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A settings schema is an object schema whose every property names a
+    JSON type or an enum; {} = the domain offers no settings. Pure."""
+    import copy
+
+    if not schema:
+        return MappingProxyType({})
+    if schema.get("type") != "object" or not isinstance(
+            schema.get("properties"), Mapping):
+        raise ValueError("settings_schema must be a JSON Schema object with "
+                         "'type': 'object' and 'properties'")
+    for name, prop in schema["properties"].items():
+        if not isinstance(prop, Mapping) or not (
+                prop.get("type") in _JSON_TYPES or "enum" in prop):
+            raise ValueError(f"settings_schema property {name!r} needs a JSON "
+                             f"'type' or an 'enum'")
+    return MappingProxyType(copy.deepcopy(dict(schema)))
+
+
 @dataclass(frozen=True)
 class TextProfile:
     """How a domain's books write entries (C4.9): ingest glues a heading
@@ -122,6 +145,10 @@ class DomainAdapter:
     translation_models: Mapping[tuple[str, str], str] = field(
         default_factory=dict)
     language_scripts: Mapping[str, str] = field(default_factory=dict)
+    # Per-request settings a client may offer for this domain, as a JSON
+    # Schema object (D1.6), and the licence/usage notice per UI language.
+    settings_schema: Mapping[str, Any] = field(default_factory=dict)
+    disclaimer: Mapping[str, str] = field(default_factory=dict)
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
     text_profile: TextProfile = field(default_factory=TextProfile)
@@ -178,6 +205,8 @@ class DomainAdapter:
             raise ValueError(f"language_scripts keys must be language codes, "
                              f"got {sorted(scripts)}")
         set_(self, "language_scripts", MappingProxyType(scripts))
+        set_(self, "settings_schema", _check_schema(self.settings_schema))
+        set_(self, "disclaimer", _frozen_map("disclaimer", self.disclaimer))
 
     def __repr__(self) -> str:
         return f"DomainAdapter(id={self.id!r}, version={self.version!r})"

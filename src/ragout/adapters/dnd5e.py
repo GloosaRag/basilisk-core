@@ -55,4 +55,32 @@ ADAPTER = DomainAdapter(
                    "all rights reserved", "copyright", "isbn", "©",
                    "все права защищены", "усі права захищені"),
     grounding=GroundingPolicy.LOOSE,
+    # What a client may let the user set for D&D (D1.6). An `edition`
+    # setting arrives with SRD 5.2 (D1.3): chunks carry no edition yet,
+    # and a setting that filters nothing would mislead.
+    settings_schema={
+        "type": "object",
+        "properties": {
+            "sources": {"type": "array", "items": {"type": "string"},
+                        "description": "Books to search; omit for all, "
+                                       "[] for none."},
+            "content_only": {"type": "boolean", "default": False,
+                             "description": "Skip front matter, TOC and index."},
+            "k": {"type": "integer", "minimum": 1, "maximum": 50,
+                  "description": "Passages per answer; default by intent "
+                                 "(5, lists 15)."},
+        },
+        "additionalProperties": False,
+    },
+    disclaimer={
+        "en": "Rules text: System Reference Document 5.1 by Wizards of the "
+              "Coast, CC-BY-4.0. Books you add yourself are your "
+              "responsibility. Not affiliated with Wizards of the Coast.",
+        "uk": "Тексти правил: System Reference Document 5.1 від Wizards of "
+              "the Coast, CC-BY-4.0. За книги, які ви додаєте самі, "
+              "відповідаєте ви. Проєкт не пов'язаний з Wizards of the Coast.",
+        "ru": "Тексты правил: System Reference Document 5.1 от Wizards of "
+              "the Coast, CC-BY-4.0. За книги, которые вы добавляете сами, "
+              "отвечаете вы. Проект не связан с Wizards of the Coast.",
+    },
 )

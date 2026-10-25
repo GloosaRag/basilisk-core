@@ -56,6 +56,9 @@ a re-index and a new baseline, which this change must not require.
      languages the core's script table lacks (C7.4): adding a language is
      adapter config; `ragout models pull`, fan-out and stopwords follow;
    - `blank_markers`, `legal_markers` — rule-based page classification;
+   - `settings_schema` (JSON Schema object of per-request settings a
+     client may offer) and `disclaimer` (licence notice per UI language),
+     served by `list_domains()` (D1.6);
    - `text_profile` — `TextProfile(entry_end, bullets, heading_max_chars)`:
      how ingest glues headings to entries and splits lists (C4.9; the
      default reproduces SRD 5.1 ingest byte for byte);
