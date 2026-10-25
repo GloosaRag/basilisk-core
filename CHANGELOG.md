@@ -6,6 +6,13 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Grounding policy (C9.6): STANDARD / STRICT domains get stricter answer
+  rules (no outside knowledge, a bare "Not found" instead of a guess) and
+  answer an empty CONTEXT with a fixed localized refusal without calling
+  the provider; `AskResult.abstained` is the machine signal. LOOSE (D&D)
+  keeps its prompt byte for byte. With C8.1 a STRICT domain whose judge
+  is down fails closed into a refusal. The 100% "Not found" on negative
+  golden queries needs the answer harness (C11.7) to be measured.
 - Text profile from the adapter (C4.9): `DomainAdapter.text_profile`
   (`TextProfile`: entry-end punctuation, list bullets, heading length)
   drives heading gluing and list splitting in ingest. The default equals

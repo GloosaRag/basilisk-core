@@ -35,6 +35,7 @@ from .domain import (
 from .llm import (
     LLMProvider,
     Usage,
+    abstains,
     context_budget,
     make_provider,
     pack_context,
@@ -192,6 +193,10 @@ class AskResult(SearchResult):
     provider: str
     model: str
     latency_ms: int
+    # Machine refusal signal (C9.6): a STANDARD/STRICT domain had no
+    # passage, so `answer` is the fixed "not found" text and no provider
+    # was called.
+    abstained: bool = False
 
 
 class StreamMeta(_Model):
@@ -507,6 +512,7 @@ class RagEngine:
             yield StreamDone(result=AskResult(
                 **fields, answer="".join(parts), provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
+                abstained=self._abstained(res, opts),
                 diagnostics=self._diagnostics(
                     trace, request_id, usage=_token_usage(usage),
                     **answer_info)))
@@ -539,12 +545,16 @@ class RagEngine:
             raise ProviderError(f"{type(e).__name__}: {e}") from e
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
-            provider=req.provider,
+            provider=req.provider, abstained=self._abstained(res, opts),
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
             diagnostics=self._diagnostics(
                 trace, request_id, usage=_token_usage(usage),
                 **self._answer_info(res, provider, opts)))
+
+    @staticmethod
+    def _abstained(res: Retrieval, opts: QueryOptions) -> bool:
+        return abstains(res.hits, resolve_adapter(domain_filter(opts.system)))
 
     @staticmethod
     def _answer_info(res: Retrieval, provider: LLMProvider,
