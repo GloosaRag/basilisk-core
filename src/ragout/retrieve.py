@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import diagnostics
+from . import cancel, diagnostics
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .index import UNKNOWN_LANG
@@ -475,6 +475,7 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
     texts, skipped = [], []
     with diagnostics.stage("translate"):
         for lang in target_langs:
+            cancel.check("translate")  # outside the fail-safe try below
             if deadline is not None and clock() >= deadline:
                 texts.append(query)
                 skipped.append(lang)

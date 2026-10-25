@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any, Literal, Protocol
 
+from . import cancel
 from ._cache import KeyedCache
 from .credentials import require_key
 from .decisions import DecisionSink, emit
@@ -175,7 +176,8 @@ def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
     pool = ThreadPoolExecutor(max_workers=max_workers)
     futures = [pool.submit(_gate_one, client, questions, query, h, model, sink)
                for h in hits]
-    done, _ = wait(futures, timeout=deadline_s)
+    _wait_for(futures, deadline_s, pool)
+    done = {f for f in futures if f.done()}
     pool.shutdown(wait=False, cancel_futures=True)
     out = []
     for h, f in zip(hits, futures, strict=True):
@@ -188,6 +190,29 @@ def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
         out.append({"hit": h, "answers": None, "route": "error",
                     "error": type(exc).__name__})
     return out
+
+
+def _wait_for(futures: list, deadline_s: float, pool: ThreadPoolExecutor) -> None:
+    """Wait up to deadline_s; with a request CancelToken, poll it every
+    0.1 s so a cancelled request leaves the gate at once (C10.3)."""
+    token = cancel.current()
+    end = time.monotonic() + deadline_s
+    pending = set(futures)
+    while pending:
+        left = end - time.monotonic()
+        if token is not None:
+            remaining = token.remaining()
+            if remaining is not None:
+                left = min(left, remaining)
+        if left <= 0:
+            break
+        _, pending = wait(pending, timeout=min(left, 0.1) if token else left)
+        if token is not None and token.reason() is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
+            token.check("gate")
+    if token is not None and token.reason() is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
+        token.check("gate")
 
 
 def gate_status(gated: list[dict]) -> GateStatus:

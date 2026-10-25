@@ -6,6 +6,14 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Cancellation and deadlines (C10.3): `CancelToken` (`cancel()` from any
+  thread, optional `deadline_s`) for `search` / `ask` / `ask_stream`,
+  checked before intent, search and gate, per translation target, while
+  the gate waits (0.1 s poll) and after every streamed chunk; the provider
+  stream is closed. New errors `CancelledError` (`CANCELLED`) and
+  `DeadlineExceededError` (`DEADLINE_EXCEEDED`). Measured in tests: a
+  cancelled stream frees its worker in <= 1 s. `ask()` honors the token
+  up to the provider call (a one-piece generation cannot be interrupted).
 - Language registry from adapters (C7.4): `DomainAdapter.translation_models`
   and `language_scripts`; `translate.model_for()` resolves a pair (adapter
   first, then the core's uk/ru/en set) for translation, `models pull` and

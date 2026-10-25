@@ -21,7 +21,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import __version__, diagnostics
+from . import __version__, cancel, diagnostics
+from .cancel import CancelToken, OperationCancelled
 from .credentials import Credentials
 from .domain import (
     ONLY_DOMAIN,
@@ -74,6 +75,23 @@ class ProviderError(RagoutError):
 
 class MissingCredentialsError(ProviderError):
     code = "MISSING_API_KEY"
+
+
+class CancelledError(RagoutError):
+    """The caller cancelled the request (CancelToken.cancel())."""
+
+    code = "CANCELLED"
+
+
+class DeadlineExceededError(RagoutError):
+    """The request ran past its CancelToken deadline."""
+
+    code = "DEADLINE_EXCEEDED"
+
+
+def _stopped(e: OperationCancelled) -> RagoutError:
+    cls = CancelledError if e.reason == "cancelled" else DeadlineExceededError
+    return cls(str(e))
 
 
 # ------------------------------------------------------------------ DTOs
@@ -362,15 +380,17 @@ class RagEngine:
             raise UnknownDomainError(str(e)) from None
 
     def _retrieve(self, req: SearchRequest, credentials: Credentials,
-                  trace: diagnostics.Trace
+                  trace: diagnostics.Trace, token: CancelToken | None = None
                   ) -> tuple[QueryOptions, Retrieval, str | None]:
         resolved = self._resolve_domain(req)
         opts = self._options(req, resolved, credentials)
         try:
-            with diagnostics.tracing(trace):
+            with diagnostics.tracing(trace), cancel.scope(token):
                 res = retrieve(req.query, opts)
         except RagoutError:
             raise
+        except OperationCancelled as e:
+            raise _stopped(e) from None
         except IndexFormatError as e:
             # No index, an older format or another encoder (store.py).
             raise IndexNotReadyError(str(e)) from None
@@ -407,13 +427,16 @@ class RagEngine:
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None, *,
-               request_id: str | None = None) -> SearchResult:
+               request_id: str | None = None,
+               cancel: CancelToken | None = None) -> SearchResult:
         """Retrieval only (no LLM). Credentials feed the optional Jev
         intent/gate; without a key those stages fall back (fail-safe).
         `request_id` (e.g. the server's X-Request-ID) is echoed in
-        diagnostics."""
+        diagnostics; `cancel` stops the request between stages
+        (CancelledError / DeadlineExceededError)."""
         trace = diagnostics.Trace()
-        _, res, domain = self._retrieve(req, credentials or Credentials(), trace)
+        _, res, domain = self._retrieve(req, credentials or Credentials(),
+                                        trace, cancel)
         return SearchResult(**self._result_fields(req, res, domain),
                             diagnostics=self._diagnostics(trace, request_id))
 
@@ -431,19 +454,25 @@ class RagEngine:
 
     def ask_stream(self, req: AskRequest, credentials: Credentials,
                    provider: LLMProvider | None = None, *,
-                   request_id: str | None = None
+                   request_id: str | None = None,
+                   cancel: CancelToken | None = None
                    ) -> Iterator[StreamEvent]:
         """Streaming ask: StreamMeta, StreamToken..., StreamDone.
 
         Domain/key/retrieval errors raise HERE, before the iterator is
         returned, so a server can still answer with a plain HTTP error.
         Provider failures surface while iterating, as ProviderError.
-        Stopping iteration early closes the provider stream.
+        Stopping iteration early closes the provider stream. `cancel`
+        (C10.3) is checked between stages and after every chunk: a
+        cancelled or late request closes the provider stream and raises
+        CancelledError / DeadlineExceededError — from any thread, the
+        worker is free within one chunk.
         """
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
-        opts, res, domain = self._retrieve(req, credentials, trace)
+        token = cancel
+        opts, res, domain = self._retrieve(req, credentials, trace, token)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
@@ -455,12 +484,24 @@ class RagEngine:
             usage: list[Usage] = []
             try:
                 with trace.stage("generate"):
-                    for chunk in generate_stream(req.query, res, provider,
-                                                 opts, on_usage=usage.append):
-                        parts.append(chunk)
-                        yield StreamToken(text=chunk)
+                    if token is not None:
+                        token.check("generate")
+                    chunks = generate_stream(req.query, res, provider, opts,
+                                             on_usage=usage.append)
+                    try:
+                        for chunk in chunks:
+                            if token is not None:
+                                token.check("generate")
+                            parts.append(chunk)
+                            yield StreamToken(text=chunk)
+                    finally:
+                        close = getattr(chunks, "close", None)
+                        if close is not None:
+                            close()  # stops the provider stream
             except GeneratorExit:
                 raise
+            except OperationCancelled as e:
+                raise _stopped(e) from None
             except Exception as e:
                 raise ProviderError(f"{type(e).__name__}: {e}") from e
             yield StreamDone(result=AskResult(
@@ -474,13 +515,21 @@ class RagEngine:
 
     def ask(self, req: AskRequest, credentials: Credentials,
             provider: LLMProvider | None = None, *,
-            request_id: str | None = None) -> AskResult:
+            request_id: str | None = None,
+            cancel: CancelToken | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
-        `credentials` (or an injected provider, e.g. a test fake)."""
+        `credentials` (or an injected provider, e.g. a test fake).
+        `cancel` is honored up to the provider call; a generation in one
+        piece cannot be interrupted — use ask_stream for that."""
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
-        opts, res, domain = self._retrieve(req, credentials, trace)
+        opts, res, domain = self._retrieve(req, credentials, trace, cancel)
+        if cancel is not None:
+            try:
+                cancel.check("generate")
+            except OperationCancelled as e:
+                raise _stopped(e) from None
         usage: list[Usage] = []
         try:
             with trace.stage("generate"):
@@ -511,7 +560,10 @@ class RagEngine:
 __all__ = [
     "AskRequest",
     "AskResult",
+    "CancelToken",
+    "CancelledError",
     "Credentials",
+    "DeadlineExceededError",
     "Diagnostics",
     "DomainInfo",
     "Hit",

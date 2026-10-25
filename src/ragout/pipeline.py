@@ -19,7 +19,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import diagnostics
+from . import cancel, diagnostics
+from .cancel import OperationCancelled
 from .credentials import Credentials, MissingKeyError
 from .domain import (
     ONLY_DOMAIN,
@@ -157,6 +158,8 @@ def resolve_intent_detail(query: str, *, use_intent: bool = True,
         if det["intent"] in refuse and sure:
             return det["intent"], False, confidence
         return "default", False, confidence
+    except OperationCancelled:
+        raise
     except MissingKeyError:
         log.debug("[intent routing off: no judge key]")
     except Exception as e:
@@ -225,6 +228,8 @@ def run_gate(query: str, hits: list[dict], *, use_gate: bool = False,
                  else gate(query, hits, api_key=jev_api_key,
                            **_sink_kw(sink)))
         status = gate_status(gated)
+    except OperationCancelled:
+        raise
     except Exception as e:
         log.warning("[jev gate failed (%s)]", type(e).__name__)
         status, gated = "failed", None
@@ -259,6 +264,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     system = domain_filter(opts.system)
     adapter = resolve_adapter(system)
     jev_key = opts.credentials.typesafe
+    cancel.check("intent")
     with diagnostics.stage("intent"):
         intent, list_all, confidence = resolve_intent_detail(
             query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
@@ -276,6 +282,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
         return Retrieval(intent=intent, k=resolved_k, width=width,
                          query_lang=query_lang, intent_confidence=confidence)
     fanout = opts.fanout_fn or fanout_search
+    cancel.check("search")
     # "search" includes the fan-out translations, also timed as "translate".
     with diagnostics.stage("search"):
         hits = fanout(query, k=width, system=system,
@@ -283,6 +290,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                       content_only=opts.content_only, search_fn=mode_fn,
                       translator=opts.translator, lang_map=opts.lang_map,
                       detect_fn=lambda _q: query_lang)
+    cancel.check("gate")
     with diagnostics.stage("gate"):
         gated = run_gate(query, hits, use_gate=opts.use_gate,
                          gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
