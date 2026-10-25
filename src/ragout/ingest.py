@@ -253,7 +253,8 @@ def _check_text_layer(doc, allow_scanned: bool) -> None:
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
               chunk_size: int = 800, chunk_overlap: int = 120,
               allow_scanned: bool = False,
-              jev_api_key: str | None = None) -> list[dict]:
+              jev_api_key: str | None = None,
+              decision_sink=None) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -284,7 +285,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
 
             matter = scan_matter_boundaries(
                 lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook,
-                api_key=jev_api_key, adapter=adapter)
+                api_key=jev_api_key, adapter=adapter, sink=decision_sink)
             counts: dict[str, int] = {}
             for v in matter.values():
                 counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
@@ -489,6 +490,7 @@ def main(argv: list[str] | None = None) -> None:
     from dotenv import load_dotenv
 
     from .credentials import Credentials
+    from .decisions import cli_sink
     from .settings import get_settings
 
     load_dotenv()
@@ -518,7 +520,8 @@ def main(argv: list[str] | None = None) -> None:
     try:
         chunks = parse_pdf(args.pdf, system=domain, sourcebook=args.source_id,
                            allow_scanned=args.allow_scanned,
-                           jev_api_key=Credentials.from_env().typesafe)
+                           jev_api_key=Credentials.from_env().typesafe,
+                           decision_sink=cli_sink())
     except ScannedPdfError as e:
         raise SystemExit(f"ingest refused: {e}") from None
     save_jsonl(chunks, out)

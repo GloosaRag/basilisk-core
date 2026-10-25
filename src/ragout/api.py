@@ -193,6 +193,8 @@ class Ports:
     translator: Any | None = None
     lang_map: dict[str, str] | None = None
     query_lang_detect_fn: Callable | None = None
+    # Jev decision trail (ragout.decisions); None = record nothing.
+    decision_sink: Any | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -290,7 +292,8 @@ class RagEngine:
             credentials=credentials, detect_fn=p.detect_fn,
             gate_fn=p.gate_fn, kept_fn=p.kept_fn, fanout_fn=p.fanout_fn,
             translator=p.translator, lang_map=p.lang_map,
-            query_lang_detect_fn=p.query_lang_detect_fn)
+            query_lang_detect_fn=p.query_lang_detect_fn,
+            decision_sink=p.decision_sink)
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:

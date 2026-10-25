@@ -197,7 +197,12 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
   relevant<0.45 exclude; evidence>0.55 include; else exclude). Policy =
   constants: re-routing costs zero API calls.
 - DecisionLog JSONL (their JsonCache idea = our DecisionLog): every
-  decision + confidence + tokens + latency; replay/debug free.
+  decision + confidence + tokens + latency; replay/debug free. Since TZ
+  C3.4 it is a port (`ragout.decisions.DecisionSink`): the library records
+  nothing by default, CLIs install `cli_sink()` (query hashed unless
+  `--log-queries`), a server binds a per-request sink; a sink failure
+  never changes a decision (a read-only data volume used to make every
+  gate call fail and silently fall back to ungated hits).
 - Wire point: ask.py flow between `hybrid_search` and `answer()`,
   behind `--jev`. Model version pinned (`jev-1.13.0`; 1.12 retired mid-pilot —
   the fallback it forced is why pins exist).

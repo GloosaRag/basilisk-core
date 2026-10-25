@@ -10,7 +10,8 @@ nothing here writes os.environ.
 Env vars (all optional):
   RAGOUT_DATA_DIR         data root; default <cwd>/data, resolved absolute
   RAGOUT_EMBEDDING_MODEL  encoder used for both indexing and queries
-  RAGOUT_DECISION_LOG     1/0 — append Jev decisions to decisions.jsonl
+  RAGOUT_DECISION_LOG     1/0 — CLIs append Jev decisions to decisions.jsonl
+                          (the library itself records nothing: decisions.py)
   RAGOUT_DOMAIN           domain used when a caller names none (ADR-0002);
                           unset -> the only registered domain
   RAGOUT_HF_OFFLINE       1/0 — models load from the local HF cache only

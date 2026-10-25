@@ -14,7 +14,9 @@ import sys
 
 from pydantic import ValidationError
 
-from ragout.api import AskRequest, Credentials, RagEngine, RagoutError
+from ragout.api import (AskRequest, Credentials, Ports, RagEngine,
+                        RagoutError)
+from ragout.decisions import cli_sink
 from ragout.llm import PROVIDERS
 
 
@@ -69,6 +71,9 @@ def main() -> None:
     parser.add_argument("--content-only", action="store_true",
                         help="filter non-Content page types (opt-in: kills junk, "
                              "may cost list recall — measured mixed)")
+    parser.add_argument("--log-queries", action="store_true",
+                        help="keep raw query text in decisions.jsonl "
+                             "(default: a hash and the length only)")
     args = parser.parse_args()
 
     # Thin wrapper over the public facade (ragout.api) — the same entry
@@ -84,7 +89,9 @@ def main() -> None:
     except ValidationError as e:
         parser.error(str(e))
     try:
-        result = RagEngine().ask(req, Credentials.from_env())
+        sink = cli_sink(include_query=args.log_queries)
+        result = RagEngine(ports=Ports(decision_sink=sink)).ask(
+            req, Credentials.from_env())
     except RagoutError as e:
         # Code + message, never a traceback (exit 1).
         print(f"Error [{e.code}]: {e}", file=sys.stderr)

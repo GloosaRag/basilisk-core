@@ -16,7 +16,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import decide, retrieve, settings
+from ragout import retrieve, settings
+from ragout.decisions import cli_sink
 from ragout.settings import DEFAULT_EMBEDDING_MODEL, Settings
 
 
@@ -90,11 +91,13 @@ class CwdIndependenceTest(unittest.TestCase):
 
 
 class DecisionLogTest(unittest.TestCase):
+    # Since TZ C3.4 the library records nothing by itself; the CLI sink
+    # carries the Settings.decision_log switch and path.
     def test_log_goes_to_settings_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = Settings(data_dir=Path(tmp))
             with settings.override(s):
-                decide._log({"k": 1})
+                cli_sink().record({"k": 1})
             rows = s.decision_log_path.read_text(encoding="utf-8")
         self.assertEqual(json.loads(rows), {"k": 1})
 
@@ -102,7 +105,7 @@ class DecisionLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             s = Settings(data_dir=Path(tmp), decision_log=False)
             with settings.override(s):
-                decide._log({"k": 1})
+                cli_sink().record({"k": 1})
             self.assertFalse(s.decision_log_path.exists())
 
 

@@ -10,6 +10,16 @@ All notable changes to the ragout core. Versions are git tags on `main`
   MarianMT pairs by `src->tgt`): loads the slow per-process state before
   the first query; never raises, a failed stage is reported and degrades
   at query time (C3.3).
+- `ragout.decisions`: `DecisionSink` port with `NullSink`, `JsonlSink`
+  (query replaced by a hash + length unless `include_query`), `BoundSink`
+  (e.g. request_id), `cli_sink()`; `Ports.decision_sink`,
+  `QueryOptions.decision_sink`; `ask.py --log-queries` (C3.4).
+
+### Changed
+- The library no longer writes `decisions.jsonl` by itself; only the CLIs
+  do (RAGOUT_DECISION_LOG), with hashed queries by default. A failing
+  sink (e.g. read-only data volume) no longer makes the Jev gate and
+  intent fall back silently (C3.4, CORE-14).
 
 ### Fixed
 - Concurrent cold requests (the server's worker threads) loaded the
