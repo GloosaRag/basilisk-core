@@ -84,7 +84,8 @@ class CwdIndependenceTest(unittest.TestCase):
                 mtime = retrieve._manifest_mtime()
         # Assert
         self.assertEqual(langs, {"b": "en"})
-        self.assertEqual(books, ["b.jsonl"])
+        # Legacy relative path anchors at the data root's parent, not cwd.
+        self.assertEqual(books, [str(s.data_dir.parent / "b.jsonl")])
         self.assertIsNotNone(mtime)
 
 

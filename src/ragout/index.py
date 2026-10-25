@@ -260,7 +260,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
 
     settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
     settings.meta_path.write_text(
-        json.dumps({"books": [str(p) for p in jsonl_paths],
+        # Absolute: readers may run from any cwd (audit CORE-45).
+        json.dumps({"books": [str(Path(p).resolve()) for p in jsonl_paths],
                     "model": settings.embedding_model,
                     "count": collection.count(), "languages": lang_map},
                    ensure_ascii=False, indent=1),
