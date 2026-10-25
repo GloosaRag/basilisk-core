@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .domain import DomainAdapter, resolve_adapter
+from .domain import DomainAdapter, TextProfile, resolve_adapter
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,8 @@ _HYPHENS = "-\xad\u2010\u2011"
 _VISIBLE_HYPHENS = "-\u2010\u2011"
 # word + hyphen run + optional whitespace; the right word is a lookahead so
 # chains ("hand-to-mouth") match link by link.
+# D&D's measured entry/list conventions; adapters override (C4.9).
+_DEFAULT_PROFILE = TextProfile()
 _HYPHEN_RUN = re.compile(r"(\w+)([" + _HYPHENS + r"]+)(\s*)(?=(\w+))")
 # Running header/footer detection: the band at the top/bottom of the page and
 # the share of pages a block must repeat on. SRD 5.1: footer at y 750/792
@@ -54,7 +56,8 @@ _INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$
 
 
 def clean_block(raw_block: str,
-                keep_hyphen: Callable[[str, str], bool] | None = None) -> str:
+                keep_hyphen: Callable[[str, str], bool] | None = None,
+                profile: TextProfile | None = None) -> str:
     """Clean ONE block (a paragraph or a heading).
 
     FLOW: raw block -> clean paragraph.
@@ -98,8 +101,10 @@ def clean_block(raw_block: str,
 
     # 4. Буллети — кожен з нового рядка: fitz кладе весь список
     #    одним блоком ("• a • b • c"), розрізаємо на окремі рядки.
-    text = re.sub(r'\s*•\s*', '\n• ', text).strip()
-    text = re.sub(r'^\n• ', '• ', text)
+    for bullet in (profile or _DEFAULT_PROFILE).bullets:
+        mark = re.escape(bullet)
+        text = re.sub(rf'\s*{mark}\s*', f'\n{bullet} ', text).strip()
+        text = re.sub(rf'^\n{mark} ', f'{bullet} ', text)
     return text.strip()
 
 def _join_hyphen(m: re.Match,
@@ -206,7 +211,8 @@ _PAGE_NUMBER_EDGE = 0.15
 
 
 def page_blocks(page, drop_keys: frozenset[str] = frozenset(),
-                keep_hyphen: Callable[[str, str], bool] | None = None
+                keep_hyphen: Callable[[str, str], bool] | None = None,
+                profile: TextProfile | None = None
                 ) -> tuple[list[PageBlock], str | None]:
     """Cleaned blocks of a page (same cleaning as clean_page_blocks) plus
     the printed page number found in a margin block, if any (TZ C4.2)."""
@@ -227,7 +233,7 @@ def page_blocks(page, drop_keys: frozenset[str] = frozenset(),
             continue
         if drop_keys and _block_key(txt) in drop_keys:
             continue
-        c = clean_block(txt, keep_hyphen)
+        c = clean_block(txt, keep_hyphen, profile)
         if c:
             blocks.append(PageBlock(c, (float(b[0]), float(b[1]),
                                         float(b[2]), float(b[3]))))
@@ -287,13 +293,14 @@ def block_spans(glued: str, blocks: list[PageBlock]) -> list[tuple[int, int, Pag
 
 def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
                 doc_sha256: str, page_index: int, label: str,
-                chunk_size: int, chunk_overlap: int) -> list[dict]:
+                chunk_size: int, chunk_overlap: int,
+                profile: TextProfile | None = None) -> list[dict]:
     """Schema-2 fields for each chunk of one page (text unchanged from
     chunk_text). Offsets are into the heading-glued page text; bbox lists
     the rects of the blocks the chunk overlaps."""
-    glued = _glue_headings(text)
+    glued = _glue_headings(text, profile)
     spans = block_spans(glued, blocks)
-    pieces = chunk_text(text, chunk_size, chunk_overlap)
+    pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
     out = []
     for piece, start in zip(pieces, piece_offsets(glued, pieces), strict=True):
         end = start + len(piece)
@@ -431,7 +438,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         chunks: list[dict] = []
         for n in range(len(doc)):
             page = doc.load_page(n)
-            blocks, printed = page_blocks(page, drop_keys, keep_hyphen)
+            blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
+                                          adapter.text_profile)
             text = "\n\n".join(b.text for b in blocks)
             if len(text) < 100:
                 continue
@@ -439,7 +447,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             for fields in page_chunks(
                     text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                     page_index=page.number, label=page_label(page, printed),
-                    chunk_size=chunk_size, chunk_overlap=chunk_overlap):
+                    chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+                    profile=adapter.text_profile):
                 chunks.append({**fields, "system": system,
                                "sourcebook": sourcebook,
                                "page": page.number, "page_type": page_type})
@@ -545,7 +554,7 @@ def heuristic_matter(get_text, n_pages: int,
     return out
 
 
-def _glue_headings(page_text: str) -> str:
+def _glue_headings(page_text: str, profile: TextProfile | None = None) -> str:
     """Glue a heading to its whole entry (meta lines + body).
 
     A heading atom must never close a chunk: greedy merge would strand it
@@ -560,12 +569,15 @@ def _glue_headings(page_text: str) -> str:
     makes the entry atomic — the splitter sees one block and keeps it whole
     while it fits chunk_size. Joining with \\n\\n would be a no-op.
     """
+    prof = profile or _DEFAULT_PROFILE
+    bullets = tuple(prof.bullets)
     paras = [p.strip() for p in page_text.split("\n\n") if p.strip()]
 
     def is_heading(p: str) -> bool:
         # bool(p) first: p[-1] below must never see an empty string,
         # whatever upstream filtering does in the future.
-        return bool(p) and len(p) < 80 and not p.startswith("•") and p[-1] not in ".?!"
+        return (bool(p) and len(p) < prof.heading_max_chars
+                and not p.startswith(bullets) and p[-1] not in prof.entry_end)
 
     glued = []
     i = 0
@@ -579,23 +591,24 @@ def _glue_headings(page_text: str) -> str:
         i += 1
         while i < len(paras):
             nxt = paras[i]
-            if nxt.startswith("•"):
+            if nxt.startswith(bullets):
                 break
             entry.append(nxt)
             i += 1
-            if nxt[-1] in ".?!":
+            if nxt[-1] in prof.entry_end:
                 break
         glued.append("\n".join(entry))
     return "\n\n".join(glued)
 
 
-def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120) -> list[str]:
+def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120,
+               profile: TextProfile | None = None) -> list[str]:
     """Split long page text into smaller pieces."""
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
     # Headings first (see _glue_headings), then the standard split —
     # separators still mirror the cleaning output below.
-    text = _glue_headings(text)
+    text = _glue_headings(text, profile)
     # Separators mirror the cleaning output: clean_page_blocks() emits
     # paragraphs joined by \n\n and bullet lines joined by \n, so the
     # splitter cuts on paragraph boundaries first.

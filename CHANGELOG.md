@@ -6,6 +6,11 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Text profile from the adapter (C4.9): `DomainAdapter.text_profile`
+  (`TextProfile`: entry-end punctuation, list bullets, heading length)
+  drives heading gluing and list splitting in ingest. The default equals
+  the old constants — SRD 5.1 re-parsed in memory gives the same 2,643
+  chunks, ids and texts, so no re-index.
 - Eval metrics and datasets (C11.6): report-only reciprocal rank and
   nDCG@k (relevance = needle text, `gold_pages` or `gold_ids`), latency,
   a slice table by entry type and language (`--report run.md|run.json`),

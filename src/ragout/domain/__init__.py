@@ -6,6 +6,7 @@ from .model import (
     DomainAdapter,
     GroundingPolicy,
     StopwordPolicy,
+    TextProfile,
 )
 from .registry import (
                        ENTRY_POINT_GROUP,
@@ -28,6 +29,7 @@ __all__ = [
                        "DomainRef",
                        "GroundingPolicy",
                        "StopwordPolicy",
+                       "TextProfile",
                        "domain_filter",
                        "get_adapter",
                        "list_adapters",

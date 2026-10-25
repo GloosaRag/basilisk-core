@@ -76,6 +76,28 @@ def _frozen_map(name: str, value: Mapping[str, str],
     return MappingProxyType(dict(value))
 
 
+@dataclass(frozen=True)
+class TextProfile:
+    """How a domain's books write entries (C4.9): ingest glues a heading
+    to its entry up to the first paragraph ending in `entry_end`, splits
+    lists on `bullets`, and treats a short unterminated line (< heading
+    _max_chars) as a heading. The defaults are D&D's, measured on SRD 5.1.
+    """
+
+    entry_end: str = ".?!"
+    bullets: tuple[str, ...] = ("•",)
+    heading_max_chars: int = 80
+
+    def __post_init__(self) -> None:
+        if not self.entry_end:
+            raise ValueError("entry_end must name at least one character")
+        if not self.bullets or not all(b.strip() for b in self.bullets):
+            raise ValueError(f"bullets must be non-blank markers, got {self.bullets!r}")
+        if self.heading_max_chars < 1:
+            raise ValueError(
+                f"heading_max_chars must be >= 1, got {self.heading_max_chars}")
+
+
 @dataclass(frozen=True, eq=False)
 class DomainAdapter:
     """One domain (D&D, law, ...): values the core reads, never code paths."""
@@ -102,6 +124,7 @@ class DomainAdapter:
     language_scripts: Mapping[str, str] = field(default_factory=dict)
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
+    text_profile: TextProfile = field(default_factory=TextProfile)
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
 
     def __post_init__(self) -> None:

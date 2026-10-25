@@ -56,6 +56,9 @@ a re-index and a new baseline, which this change must not require.
      languages the core's script table lacks (C7.4): adding a language is
      adapter config; `ragout models pull`, fan-out and stopwords follow;
    - `blank_markers`, `legal_markers` — rule-based page classification;
+   - `text_profile` — `TextProfile(entry_end, bullets, heading_max_chars)`:
+     how ingest glues headings to entries and splits lists (C4.9; the
+     default reproduces SRD 5.1 ingest byte for byte);
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
      current behavior, `LOOSE`, is implemented in this step).
 
