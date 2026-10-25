@@ -42,6 +42,16 @@ def build_system_prompt(adapter: DomainAdapter) -> str:
             f"{_LANGUAGE_RULE}")
 
 
+def prompt_version(adapter: DomainAdapter) -> str:
+    """Identifies the exact system prompt an answer used (diagnostics,
+    C10.2): adapter id@version + a hash of the rendered text, so a
+    wording change shows up even when nobody bumps a version. Pure."""
+    import hashlib
+
+    digest = hashlib.sha256(build_system_prompt(adapter).encode()).hexdigest()
+    return f"{adapter.id}@{adapter.version}:{digest[:10]}"
+
+
 class LLMProvider:
     """Base interface. All providers swap in one line."""
 

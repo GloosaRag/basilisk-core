@@ -95,17 +95,18 @@ class AskReportsContextUseTest(unittest.TestCase):
         res = eng.ask(AskRequest(query="List all rules", use_intent=False),
                       Credentials(), provider=p)
         shown = context_block(p.user).count("[srd51, p.")
-        self.assertEqual(res.used_hits, shown)
-        self.assertEqual(res.used_hits + res.dropped_hits, 15)
-        self.assertGreater(res.dropped_hits, 0)
+        d = res.diagnostics
+        self.assertEqual(d.used_hits, shown)
+        self.assertEqual(d.used_hits + d.dropped_hits, 15)
+        self.assertGreater(d.dropped_hits, 0)
 
     def test_stream_done_reports_the_same(self):
         eng = RagEngine(ports=Ports(fanout_fn=lambda q, **kw: list(K15),
                                     query_lang_detect_fn=lambda q: "en"))
         events = list(eng.ask_stream(AskRequest(query="q", use_intent=False),
                                      Credentials(), provider=Prompt(1000)))
-        done = events[-1].result
-        self.assertEqual(done.used_hits + done.dropped_hits, 15)
+        d = events[-1].result.diagnostics
+        self.assertEqual(d.used_hits + d.dropped_hits, 15)
 
 
 if __name__ == "__main__":

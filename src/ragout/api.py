@@ -21,10 +21,17 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import __version__
+from . import __version__, diagnostics
 from .credentials import Credentials
-from .domain import ONLY_DOMAIN, DomainRef, domain_filter, get_adapter, list_adapters
-from .llm import LLMProvider, context_budget, make_provider, pack_context
+from .domain import (
+    ONLY_DOMAIN,
+    DomainRef,
+    domain_filter,
+    get_adapter,
+    list_adapters,
+    resolve_adapter,
+)
+from .llm import LLMProvider, context_budget, make_provider, pack_context, prompt_version
 from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
@@ -111,6 +118,25 @@ class Hit(_Model):
     score: float
 
 
+class Diagnostics(_Model):
+    """Why the result looks the way it does (C10.2): the client's debug
+    panel is built from these fields only."""
+
+    request_id: str | None = None
+    # Fail-safe stages that fell back: "translate" (raw query where a
+    # translation was due), "intent" (judge failed), "gate".
+    degraded: list[str] = Field(default_factory=list)
+    # Stage wall time: intent, language, search (incl. translate),
+    # translate, gate, generate (ask only).
+    timings_ms: dict[str, int] = Field(default_factory=dict)
+    # Target language -> the text searched for it (fan-out variants).
+    retrieval_queries: dict[str, str] = Field(default_factory=dict)
+    # ask only: the system prompt used, and the CONTEXT packing (C9.4).
+    prompt_version: str | None = None
+    used_hits: int | None = None
+    dropped_hits: int | None = None
+
+
 class SearchResult(_Model):
     query: str
     domain: str | None  # resolved domain id; None = every domain
@@ -126,6 +152,7 @@ class SearchResult(_Model):
     # off / ok / degraded (some passages unjudged or a fallback model) /
     # failed (nothing judged: fail open, or closed under STRICT) — C8.1.
     gate_status: Literal["off", "ok", "degraded", "failed"] = "off"
+    diagnostics: Diagnostics | None = None
 
 
 class AskResult(SearchResult):
@@ -133,10 +160,6 @@ class AskResult(SearchResult):
     provider: str
     model: str
     latency_ms: int
-    # Passages the answer prompt carried / left out whole for the
-    # provider's context budget (C9.4). None: not reported.
-    used_hits: int | None = None
-    dropped_hits: int | None = None
 
 
 class StreamMeta(_Model):
@@ -315,12 +338,14 @@ class RagEngine:
         except ValueError as e:  # ambiguous default domain
             raise UnknownDomainError(str(e)) from None
 
-    def _retrieve(self, req: SearchRequest, credentials: Credentials
+    def _retrieve(self, req: SearchRequest, credentials: Credentials,
+                  trace: diagnostics.Trace
                   ) -> tuple[QueryOptions, Retrieval, str | None]:
         resolved = self._resolve_domain(req)
         opts = self._options(req, resolved, credentials)
         try:
-            res = retrieve(req.query, opts)
+            with diagnostics.tracing(trace):
+                res = retrieve(req.query, opts)
         except RagoutError:
             raise
         except IndexFormatError as e:
@@ -348,12 +373,26 @@ class RagEngine:
                 1 for r in gated if r.get("route") == "include"),
             gate_status=res.gate_status)
 
+    @staticmethod
+    def _diagnostics(trace: diagnostics.Trace, request_id: str | None,
+                     **extra: Any) -> Diagnostics:
+        return Diagnostics(request_id=request_id,
+                           degraded=list(trace.degraded),
+                           timings_ms=dict(trace.timings_ms),
+                           retrieval_queries=dict(trace.retrieval_queries),
+                           **extra)
+
     def search(self, req: SearchRequest,
-               credentials: Credentials | None = None) -> SearchResult:
+               credentials: Credentials | None = None, *,
+               request_id: str | None = None) -> SearchResult:
         """Retrieval only (no LLM). Credentials feed the optional Jev
-        intent/gate; without a key those stages fall back (fail-safe)."""
-        _, res, domain = self._retrieve(req, credentials or Credentials())
-        return SearchResult(**self._result_fields(req, res, domain))
+        intent/gate; without a key those stages fall back (fail-safe).
+        `request_id` (e.g. the server's X-Request-ID) is echoed in
+        diagnostics."""
+        trace = diagnostics.Trace()
+        _, res, domain = self._retrieve(req, credentials or Credentials(), trace)
+        return SearchResult(**self._result_fields(req, res, domain),
+                            diagnostics=self._diagnostics(trace, request_id))
 
     def _provider(self, req: AskRequest, credentials: Credentials,
                   provider: LLMProvider | None) -> LLMProvider:
@@ -368,7 +407,8 @@ class RagEngine:
         return make_provider(req.provider, credentials)
 
     def ask_stream(self, req: AskRequest, credentials: Credentials,
-                   provider: LLMProvider | None = None
+                   provider: LLMProvider | None = None, *,
+                   request_id: str | None = None
                    ) -> Iterator[StreamEvent]:
         """Streaming ask: StreamMeta, StreamToken..., StreamDone.
 
@@ -379,59 +419,71 @@ class RagEngine:
         """
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
-        opts, res, domain = self._retrieve(req, credentials)
+        trace = diagnostics.Trace()
+        opts, res, domain = self._retrieve(req, credentials, trace)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
-        usage = self._context_use(res, provider)
+        answer_info = self._answer_info(res, provider, opts)
 
         def events() -> Iterator[StreamEvent]:
-            yield StreamMeta(result=SearchResult(**fields))
+            yield StreamMeta(result=SearchResult(
+                **fields, diagnostics=self._diagnostics(trace, request_id)))
             parts: list[str] = []
             try:
-                for chunk in generate_stream(req.query, res, provider, opts):
-                    parts.append(chunk)
-                    yield StreamToken(text=chunk)
+                with trace.stage("generate"):
+                    for chunk in generate_stream(req.query, res, provider, opts):
+                        parts.append(chunk)
+                        yield StreamToken(text=chunk)
             except GeneratorExit:
                 raise
             except Exception as e:
                 raise ProviderError(f"{type(e).__name__}: {e}") from e
             yield StreamDone(result=AskResult(
-                **fields, **usage, answer="".join(parts),
-                provider=req.provider, model=model,
-                latency_ms=int((time.monotonic() - t0) * 1000)))
+                **fields, answer="".join(parts), provider=req.provider,
+                model=model, latency_ms=int((time.monotonic() - t0) * 1000),
+                diagnostics=self._diagnostics(trace, request_id,
+                                              **answer_info)))
 
         return events()
 
     def ask(self, req: AskRequest, credentials: Credentials,
-            provider: LLMProvider | None = None) -> AskResult:
+            provider: LLMProvider | None = None, *,
+            request_id: str | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
         `credentials` (or an injected provider, e.g. a test fake)."""
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
-        opts, res, domain = self._retrieve(req, credentials)
+        trace = diagnostics.Trace()
+        opts, res, domain = self._retrieve(req, credentials, trace)
         try:
-            text = generate(req.query, res, provider, opts)
+            with trace.stage("generate"):
+                text = generate(req.query, res, provider, opts)
         except Exception as e:
             raise ProviderError(f"{type(e).__name__}: {e}") from e
         return AskResult(
-            **self._result_fields(req, res, domain),
-            **self._context_use(res, provider), answer=text,
+            **self._result_fields(req, res, domain), answer=text,
             provider=req.provider,
             model=str(getattr(provider, "model", type(provider).__name__)),
-            latency_ms=int((time.monotonic() - t0) * 1000))
+            latency_ms=int((time.monotonic() - t0) * 1000),
+            diagnostics=self._diagnostics(
+                trace, request_id, **self._answer_info(res, provider, opts)))
 
     @staticmethod
-    def _context_use(res: Retrieval, provider: LLMProvider) -> dict[str, int]:
-        """used/dropped counts of the very packing the prompt used (the
-        same pure pack_context over the same hits and budget)."""
+    def _answer_info(res: Retrieval, provider: LLMProvider,
+                     opts: QueryOptions) -> dict[str, Any]:
+        """Prompt version and the CONTEXT packing the prompt used (the same
+        pure pack_context over the same hits and budget)."""
         pack = pack_context(res.hits, context_budget(provider))
-        return {"used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
+        adapter = resolve_adapter(domain_filter(opts.system))
+        return {"prompt_version": prompt_version(adapter),
+                "used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
 
 
 __all__ = [
     "AskRequest",
     "AskResult",
     "Credentials",
+    "Diagnostics",
     "DomainInfo",
     "Hit",
     "IndexNotReadyError",

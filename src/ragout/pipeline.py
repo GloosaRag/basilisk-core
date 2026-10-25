@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import diagnostics
 from .credentials import Credentials, MissingKeyError
 from .domain import (
     ONLY_DOMAIN,
@@ -160,6 +161,7 @@ def resolve_intent_detail(query: str, *, use_intent: bool = True,
         log.debug("[intent routing off: no judge key]")
     except Exception as e:
         log.warning("[intent routing skipped (%s)]", type(e).__name__)
+        diagnostics.degrade("intent")
     return "default", False, None
 
 
@@ -257,29 +259,37 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     system = domain_filter(opts.system)
     adapter = resolve_adapter(system)
     jev_key = opts.credentials.typesafe
-    intent, list_all, confidence = resolve_intent_detail(
-        query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
-        jev_api_key=jev_key, adapter=adapter, sink=opts.decision_sink)
+    with diagnostics.stage("intent"):
+        intent, list_all, confidence = resolve_intent_detail(
+            query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
+            jev_api_key=jev_key, adapter=adapter, sink=opts.decision_sink)
     resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
                                       use_gate=opts.use_gate)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
                               list_all=list_all)
     # One language detection per request (TZ C9.5): fan-out and the answer
     # prompt reuse it instead of detecting again.
-    query_lang = detect_query_lang(query, opts.query_lang_detect_fn)
+    with diagnostics.stage("language"):
+        query_lang = detect_query_lang(query, opts.query_lang_detect_fn)
     if intent in adapter.refuse_intents:
         # The domain answers this intent without context (C8.2).
         return Retrieval(intent=intent, k=resolved_k, width=width,
                          query_lang=query_lang, intent_confidence=confidence)
     fanout = opts.fanout_fn or fanout_search
-    hits = fanout(query, k=width, system=system,
-                  sourcebooks=opts.sourcebooks, content_only=opts.content_only,
-                  search_fn=mode_fn, translator=opts.translator,
-                  lang_map=opts.lang_map, detect_fn=lambda _q: query_lang)
-    gated = run_gate(query, hits, use_gate=opts.use_gate,
-                     gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
-                     jev_api_key=jev_key, sink=opts.decision_sink,
-                     fail_closed=adapter.grounding is GroundingPolicy.STRICT)
+    # "search" includes the fan-out translations, also timed as "translate".
+    with diagnostics.stage("search"):
+        hits = fanout(query, k=width, system=system,
+                      sourcebooks=opts.sourcebooks,
+                      content_only=opts.content_only, search_fn=mode_fn,
+                      translator=opts.translator, lang_map=opts.lang_map,
+                      detect_fn=lambda _q: query_lang)
+    with diagnostics.stage("gate"):
+        gated = run_gate(query, hits, use_gate=opts.use_gate,
+                         gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
+                         jev_api_key=jev_key, sink=opts.decision_sink,
+                         fail_closed=adapter.grounding is GroundingPolicy.STRICT)
+    if gated.status in ("degraded", "failed"):
+        diagnostics.degrade("gate")
     return Retrieval(hits=gated.hits, gated=gated.gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
                      query_lang=query_lang,

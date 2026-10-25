@@ -5,6 +5,17 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Added
+- Result diagnostics (C10.2): `SearchResult.diagnostics` (`Diagnostics`)
+  — `request_id` (pass `request_id=` to search/ask/ask_stream), fail-safe
+  stages that `degraded` (translate / intent / gate), `timings_ms` per
+  stage (intent, language, search, translate, gate, generate), the
+  `retrieval_queries` searched per language, and for answers the
+  `prompt_version` (adapter@version:hash) and CONTEXT `used_hits` /
+  `dropped_hits`. Collected through a ContextVar trace (`ragout.diagnostics`);
+  code without a trace pays nothing. ragout-server must add `diagnostics`
+  and `gate_status` to its port on the next core bump.
+
 ### Changed
 - Intent only with a judge (C8.2): no Jev key means no intent judge —
   skipped at debug level instead of a warning on every request
@@ -24,8 +35,7 @@ All notable changes to the ragout core. Versions are git tags on `main`
   passages packed by rank into `LLMProvider.context_tokens` (Gemini
   12,000, Groq 4,000; estimate 3 chars/token); a passage that does not
   fit is dropped whole, never cut — the 12,000-char cap cut list_all k=15
-  mid-passage. `AskResult.used_hits` / `dropped_hits` (optional) report
-  it. ragout-server must add both fields to its port when it bumps core.
+  mid-passage. `diagnostics.used_hits` / `dropped_hits` report it.
 - Translation service (C7.3): greedy decoding + int8 MarianMT by default
   (warm p50 286 -> 132 ms, p95 800 -> 341 ms; 300 ms with
   `RAGOUT_TORCH_THREADS=6`; golden set SAME 33, BETTER 2, REGRESSION 0),

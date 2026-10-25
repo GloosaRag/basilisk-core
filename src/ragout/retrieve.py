@@ -24,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import diagnostics
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .index import UNKNOWN_LANG
@@ -450,7 +451,8 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
                    translator: Translator, budget_ms: int = 0,
                    clock: Callable[[], float] = time.monotonic) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
-    given translator and clock (stub both in tests).
+    given translator and clock (stub both in tests); notes the searched
+    texts and raw fallbacks into the request's trace, if one is active.
 
     Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
     query as one variant (short queries translate poorly), and any backend
@@ -462,20 +464,26 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
     """
     deadline = clock() + budget_ms / 1000 if budget_ms > 0 else None
     texts, skipped = [], []
-    for lang in target_langs:
-        if deadline is not None and clock() >= deadline:
-            texts.append(query)
-            skipped.append(lang)
-            continue
-        try:
-            texts.append(translator.translate(query, query_lang, lang))
-        except Exception:
-            texts.append(query)
+    with diagnostics.stage("translate"):
+        for lang in target_langs:
+            if deadline is not None and clock() >= deadline:
+                texts.append(query)
+                skipped.append(lang)
+                continue
+            try:
+                texts.append(translator.translate(query, query_lang, lang))
+            except Exception:
+                texts.append(query)
     if skipped:
         log.warning("translation budget of %d ms spent; raw query for: %s",
                     budget_ms, ", ".join(skipped))
-    return [carry_terms(query, t) if t and t != query else query
-            for t in texts]
+    out = [carry_terms(query, t) if t and t != query else query
+           for t in texts]
+    for lang, text in zip(target_langs, out, strict=True):
+        diagnostics.note_query(lang, text)
+        if lang != query_lang and text == query:
+            diagnostics.degrade("translate")  # raw query where one was due
+    return out
 
 
 def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
