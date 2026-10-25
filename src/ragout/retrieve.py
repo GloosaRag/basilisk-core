@@ -326,7 +326,11 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
         # injects phantom votes for insertion-ordered docs and drowns the
         # vector ranking (observed: 7/7 -> 0/7 on RU queries). Degrade to vec.
         return vec_hits[:k]
-    order = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)[:depth]
+    # Only docs that match a query term vote (TZ C6.1): with some signal,
+    # the zero-score tail still filled the BM25 top-`depth` in insertion
+    # order and handed each of those docs a phantom RRF vote.
+    order = [i for i in sorted(range(len(scores)), key=lambda i: scores[i],
+                               reverse=True)[:depth] if scores[i] > 0]
     rrf: dict[str, float] = {}
     for rank, h in enumerate(vec_hits):
         rrf[h["id"]] = rrf.get(h["id"], 0.0) + 1.0 / (RRF_K + rank + 1)

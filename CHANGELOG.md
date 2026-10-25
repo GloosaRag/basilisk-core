@@ -21,6 +21,9 @@ All notable changes to the ragout core. Versions are git tags on `main`
   search after an unfiltered query — breaking honest empties. Keys now
   keep them apart; the cache is bounded (32 filters) (C3.3, CORE-54).
 - No tqdm progress bar on the query encoder (it printed per request).
+- Hybrid search: BM25 docs with score 0 no longer get RRF votes; with
+  partial signal the zero tail used to fill the BM25 top-`depth` in
+  insertion order (C6.1, CORE-33). Golden set unchanged (pipeline SAME 35).
 - Index manifest stores book paths relative to the data dir, so a moved
   or containerised data dir keeps working (legacy layouts still load).
 

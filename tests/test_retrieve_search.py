@@ -127,6 +127,24 @@ class HybridRRFTest(unittest.TestCase):
             hits = retrieve.hybrid_search("query", k=2, depth=3)
         self.assertEqual(hits, vec_hits[:2])
 
+    def test_zero_score_docs_get_no_bm25_vote(self):
+        # TZ C6.1: with some BM25 signal, docs that match no query term
+        # (score 0) must not fill the BM25 ranking and earn RRF votes.
+        vec_hits = [{"id": "x", "text": "vec x", "metadata": {},
+                     "score": 0.9, "page": 0}]
+        pool = [{"text": t, "system": "dnd-5e", "sourcebook": "s", "page": i}
+                for i, t in enumerate(["bm25 x", "bm25 y", "bm25 z"])]
+        bm25 = MagicMock()
+        bm25.get_scores.return_value = [0.0, 2.0, 0.0]
+        with patch.object(retrieve, "search", return_value=vec_hits), \
+             patch.object(retrieve, "_bm25_for_system",
+                          return_value=(bm25, pool, ["x", "y", "z"])), \
+             patch.object(retrieve, "_content_words", return_value="query"):
+            hits = retrieve.hybrid_search("query", k=3, depth=3)
+        self.assertEqual(sorted(h["id"] for h in hits), ["x", "y"])
+        x = next(h for h in hits if h["id"] == "x")
+        self.assertAlmostEqual(x["score"], 1.0 / 61)  # vector vote only
+
 
 class PerBookSearchTest(unittest.TestCase):
     def test_round_robin_interleaves_and_caps(self):
