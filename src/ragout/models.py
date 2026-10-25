@@ -47,7 +47,7 @@ def translation_pairs(lang_map: dict[str, str] | None) -> list[tuple[str, str]]:
     machine can pull before its first index build.
     """
     from .index import _query_languages, pairs_for_book_lang
-    from .translate import _MARIANMT_MODELS
+    from .translate import model_for
 
     if lang_map:
         wanted = [p for lang in dict.fromkeys(lang_map.values())
@@ -55,15 +55,15 @@ def translation_pairs(lang_map: dict[str, str] | None) -> list[tuple[str, str]]:
     else:
         langs = _query_languages()
         wanted = [(a, b) for a in langs for b in langs if a != b]
-    return [p for p in dict.fromkeys(wanted) if p in _MARIANMT_MODELS]
+    return [p for p in dict.fromkeys(wanted) if model_for(*p) is not None]
 
 
 def required_models(lang_map: dict[str, str] | None = None) -> list[ModelSpec]:
     """Encoder + MarianMT pairs this installation needs."""
-    from .translate import _MARIANMT_MODELS
+    from .translate import model_for
 
     specs = [ModelSpec("encoder", get_settings().embedding_model)]
-    specs += [ModelSpec("translation", _MARIANMT_MODELS[p], p)
+    specs += [ModelSpec("translation", model_for(*p) or "", p)
               for p in translation_pairs(lang_map)]
     return specs
 

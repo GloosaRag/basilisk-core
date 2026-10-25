@@ -114,6 +114,11 @@ def _keep_words(system: str | None) -> frozenset[str]:
     return frozenset().union(*(a.keep_words for a in list_adapters()))
 
 
+def _stopword_languages() -> frozenset[str]:
+    """Languages any registered domain queries in (C7.4; was uk/en/ru)."""
+    return frozenset(lang for a in list_adapters() for lang in a.query_languages)
+
+
 def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
     """Strip stopwords for RETRIEVAL paths only (vector encode + BM25).
 
@@ -127,7 +132,7 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
         from fast_langdetect import detect_language
 
         lang = detect_language(query).lower()
-        if lang not in ("uk", "en", "ru"):
+        if lang not in _stopword_languages():
             return query
         stops = _STOP_SETS.get_or_create(
             lang, lambda: stopwords.stopwords(lang))
@@ -415,8 +420,12 @@ def books_by_language(books: list[str], lang_map: dict[str, str],
     return groups
 
 
-_LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
-_CYRILLIC_WORD = re.compile(r"[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}")
+# Words of 3+ letters, or 2-letter acronyms (AC, HP, DC; КД) — short rule
+# terms MarianMT drops or paraphrases (C7.4).
+_LATIN_WORD = re.compile(r"\b(?:[A-Za-z][A-Za-z'\-]{2,}|[A-Z]{2})\b")
+_CYRILLIC_WORD = re.compile(
+    r"(?<![\u0400-\u04ff])(?:[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}"
+    r"|[\u0400-\u042f\u0401\u0404\u0406\u0407\u0490]{2})(?![\u0400-\u04ff])")
 
 
 def carry_terms(query: str, translated: str) -> str:

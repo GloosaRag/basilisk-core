@@ -6,6 +6,12 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Language registry from adapters (C7.4): `DomainAdapter.translation_models`
+  and `language_scripts`; `translate.model_for()` resolves a pair (adapter
+  first, then the core's uk/ru/en set) for translation, `models pull` and
+  fan-out; stopword languages are the adapters' query languages (were
+  hard-coded uk/en/ru). `carry_terms` keeps 2-letter acronyms (AC, HP,
+  КД) that MarianMT drops. Eval SAME 33, BETTER 2, REGRESSION 0.
 - LLMProvider v2 (C9.2): `generate(messages, *, stream, max_tokens,
   timeout, schema)` -> `Completion` | `Iterator[Delta]` with `Usage`
   (input/output tokens, model) for Gemini and Groq (stream usage via the

@@ -54,9 +54,18 @@ _MARIANMT_MODELS: dict[tuple[str, str], str] = {
     ("uk", "en"): "Helsinki-NLP/opus-mt-uk-en",
 }
 
-# The language set this map covers (same-lang pairs need no model).
-_SUPPORTED_LANGS = frozenset(
-    {lang for pair in _MARIANMT_MODELS for lang in pair})
+
+
+def model_for(src: str, tgt: str) -> str | None:
+    """MarianMT model id for src->tgt: an adapter's translation_models
+    first (C7.4), then the core's set above; None = no direct model."""
+    from .domain import list_adapters
+
+    for adapter in list_adapters():
+        model_id = adapter.translation_models.get((src, tgt))
+        if model_id:
+            return model_id
+    return _MARIANMT_MODELS.get((src, tgt))
 
 # Per-pair caches: (tokenizer, model) after first load, or None if the pair
 # is not supported (fallback path kicks in). Single flight per pair: two
@@ -116,7 +125,7 @@ def _load_marianmt(src: str, tgt: str):
     text (fail-safe). Downloads need RAGOUT_HF_OFFLINE=0 (explicit
     `models pull` step: task C7.1).
     """
-    model_id = _MARIANMT_MODELS.get((src, tgt))
+    model_id = model_for(src, tgt)
     if model_id is None:
         return _marianmt_cache.get_or_create((src, tgt), lambda: None)
     pair = (src, tgt)
@@ -255,7 +264,7 @@ def translate_result(text: str, src: str, tgt: str,
                 else TranslationResult(text, "failed"))
 
     # Direct MarianMT, no pivot.
-    if (src_code, tgt_code) not in _MARIANMT_MODELS:
+    if model_for(src_code, tgt_code) is None:
         return TranslationResult(text, "unsupported_pair")
     cache = _load_marianmt(src_code, tgt_code)
     if cache is None:
@@ -322,7 +331,7 @@ def service_status() -> ServiceStatus:
     """Snapshot for diagnostics; loads nothing."""
     settings = get_settings()
     loaded = tuple(f"{a}->{b}" for a, b in _marianmt_cache.snapshot_keys()
-                   if (a, b) in _MARIANMT_MODELS)
+                   if model_for(a, b) is not None)
     with _failed_lock:
         pairs = list(_failed_at)
     retry = {f"{a}->{b}": round(w, 1) for a, b in pairs

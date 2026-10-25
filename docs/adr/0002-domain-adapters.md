@@ -51,6 +51,10 @@ a re-index and a new baseline, which this change must not require.
      stopwords (C6.7; default `off`, D&D `all` as measured);
    - `refuse_intents` — subset of `out_of_scope`, `chitchat` answered
      without retrieval when the judge is confident (C8.2; D&D: none);
+   - `translation_models` — `{(src, tgt): model id}` on top of the core's
+     uk/ru/en MarianMT set, and `language_scripts` — `{lang: script}` for
+     languages the core's script table lacks (C7.4): adding a language is
+     adapter config; `ragout models pull`, fan-out and stopwords follow;
    - `blank_markers`, `legal_markers` — rule-based page classification;
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
      current behavior, `LOOSE`, is implemented in this step).

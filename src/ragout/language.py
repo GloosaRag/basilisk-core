@@ -33,6 +33,17 @@ _SCRIPT = {
 Detector = Callable[[str], tuple[str, float]]
 
 
+def expected_script(lang: str) -> str | None:
+    """Script of a language: an adapter's language_scripts (C7.4), then
+    the core's table; None = not script-checked."""
+    from .domain import list_adapters
+
+    for adapter in list_adapters():
+        if lang in adapter.language_scripts:
+            return adapter.language_scripts[lang]
+    return _SCRIPT.get(lang)
+
+
 def _script(ch: str) -> str:
     name = unicodedata.name(ch, "")
     for script in ("CYRILLIC", "LATIN", "HANGUL", "ARABIC", "HEBREW", "GREEK"):
@@ -79,7 +90,7 @@ def detect_language(text: str, detector: Detector | None = None) -> str | None:
     lang = (lang or "").strip().lower()
     if not lang or score < MIN_CONFIDENCE:
         return None
-    expected = _SCRIPT.get(lang)
+    expected = expected_script(lang)
     if expected is not None and expected != script:
         return None
     return lang

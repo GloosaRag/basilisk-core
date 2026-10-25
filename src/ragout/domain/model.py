@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
 
@@ -94,6 +94,12 @@ class DomainAdapter:
     # Intents answered without retrieval when the judge is confident
     # (out_of_scope, chitchat): empty context -> "Not found" (C8.2).
     refuse_intents: frozenset[str] = frozenset()
+    # Language registry (C7.4): MarianMT model per (src, tgt) pair on top
+    # of the core's uk/ru/en set, and the script of any language the core
+    # does not know — adding a language is a change here, not in code.
+    translation_models: Mapping[tuple[str, str], str] = field(
+        default_factory=dict)
+    language_scripts: Mapping[str, str] = field(default_factory=dict)
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
@@ -133,6 +139,22 @@ class DomainAdapter:
             raise ValueError(f"refuse_intents must be within "
                              f"{sorted(_REFUSABLE)}, got {sorted(refuse)}")
         set_(self, "refuse_intents", refuse)
+        models = dict(self.translation_models)
+        for pair, model_id in models.items():
+            if (not isinstance(pair, tuple) or len(pair) != 2
+                    or not all(_LANG_RE.match(code) for code in pair)
+                    or pair[0] == pair[1]):
+                raise ValueError(f"translation_models key must be a (src, tgt) "
+                                 f"pair of language codes, got {pair!r}")
+            if not isinstance(model_id, str) or not model_id.strip():
+                raise ValueError(f"translation_models[{pair!r}] must be a model id")
+        set_(self, "translation_models", MappingProxyType(models))
+        scripts = {lang.lower(): script.upper()
+                   for lang, script in self.language_scripts.items()}
+        if not all(_LANG_RE.match(lang) for lang in scripts):
+            raise ValueError(f"language_scripts keys must be language codes, "
+                             f"got {sorted(scripts)}")
+        set_(self, "language_scripts", MappingProxyType(scripts))
 
     def __repr__(self) -> str:
         return f"DomainAdapter(id={self.id!r}, version={self.version!r})"
