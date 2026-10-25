@@ -283,9 +283,10 @@ Calibrate by size:
 - ❌ Keep dead code "just in case" (commented-out, `legacy_*`) — delete it;
   git history keeps it.
 - ❌ Run `codegraph install` (wires MCP) — this repo uses the CLI only.
-- ❌ Branch from `development` or open a PR `development → main`.
-- ❌ Push, open PRs, or commit to `main`/`development` without being asked; work on a
-  feature branch.
+- ❌ Push or commit to `main`, or open a PR `development → main` — production
+  only receives `release/prod-vX.Y.Z` (cut from `development`) and
+  `hotfix/<slug>` via a human-reviewed PR.
+- ❌ Push, open PRs, or commit to `development` without being asked.
 
 ---
 
@@ -307,11 +308,13 @@ Calibrate by size:
 
 ## 11. Branches and PRs
 
-Branching model: `docs/branching.md`. Topic branches
-`feature|fix|chore|hotfix|ci/<slug>` start from `main` and merge into
-`development`; only `release/prod-vX.Y.Z` and `hotfix/<slug>` merge into
-`main`. The `promotion-policy` check rejects other directions — never open
-`development → main`.
+Branching model: `docs/branching.md`. `development` = build and test,
+`main` = production. Tasks land in `development` (topic branch
+`feature|fix|chore|ci/<slug>` from `development`, or a direct commit when the
+user asked for that). Releases: `release/prod-vX.Y.Z` cut from
+`development` (version + CHANGELOG) → PR into `main` → tag `vX.Y.Z` on
+`main` → back-merge `main → development`. Hotfixes: `hotfix/<slug>` from
+`main` → `main`. The `promotion-policy` check rejects other directions.
 
 
 Branch per feature. PR description: what changed + unittest count + eval

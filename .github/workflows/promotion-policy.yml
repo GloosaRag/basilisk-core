@@ -9,9 +9,10 @@ name: Promotion policy
 #   hotfix/<slug>                       -> main          incident, no release branch
 #   release-please--*                   -> main          version bump + changelog
 #
-# `development` is a dead-end integration branch: it is never the head of a
-# PR. Releases are assembled in release/prod-vX.Y.Z cut from main, so an
-# unfinished task sitting in development never reaches production.
+# `development` is the build-and-test line; `main` is production. A release
+# is cut from development as release/prod-vX.Y.Z (version bump + CHANGELOG,
+# fixes only) and that branch — never `development` itself — is merged into
+# main, so every release has a frozen, reviewed scope.
 
 on:
   pull_request:
@@ -71,7 +72,7 @@ jobs:
               elif [[ "$HEAD_REF" == release-please--* ]]; then
                 echo "Release PR: $HEAD_REF -> main"
               elif [[ "$HEAD_REF" == "development" ]]; then
-                fail "development is a dead-end integration branch. Pick tasks into release/prod-vX.Y.Z (cut from main) and merge that."
+                fail "Release through a branch: cut release/prod-vX.Y.Z from development (version + CHANGELOG) and open that PR into main."
               elif [[ "$HEAD_REF" == release/prod-v* ]]; then
                 fail "Name does not match release/prod-vX.Y.Z. Use Actions -> Create governed branch."
               else
