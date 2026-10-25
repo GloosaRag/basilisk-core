@@ -23,19 +23,21 @@ from pathlib import Path
 
 import numpy as np
 
-from .index import CHROMA_DIR, COLLECTION_NAME, META_PATH, UNKNOWN_LANG
+from .index import COLLECTION_NAME, UNKNOWN_LANG
+from .settings import get_settings
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
 
 # Fallback corpus if the index has no manifest (built before manifests).
-JSONL_PATH = "data/processed/srd51.jsonl"
+# Relative to Settings.processed_dir; removed with the D&D defaults (C2.4).
+_FALLBACK_JSONL = "srd51.jsonl"
 # (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
 # per process: tokenizing docs costs ~1s and must not repeat on every query.
 # Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
 _BM25_CACHE: dict = {}
 # (system, manifest mtime) -> distinct sourcebooks. Same invalidation signal
-# as _BM25_CACHE: a rebuild changes META_PATH's mtime, so stale lists
+# as _BM25_CACHE: a rebuild changes the manifest's mtime, so stale lists
 # refresh automatically instead of persisting for the process lifetime.
 _SOURCEBOOKS_CACHE: dict = {}
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
@@ -102,7 +104,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
     _, encode_queries = load_encoder()
     q_emb = encode_queries([_content_words(query)])
-    client = chromadb.PersistentClient(path=CHROMA_DIR)
+    client = chromadb.PersistentClient(path=str(get_settings().chroma_dir))
     # get_collection (not get_or_create): searching a missing index must fail
     # loudly and tell you to run Step 3, not silently create an empty one.
     collection = client.get_collection(COLLECTION_NAME)
@@ -180,13 +182,15 @@ def _index_books() -> list[str]:
     # (observed: KeyError on handbook2024ru-* ids against an srd51 pool).
     import json
 
+    settings = get_settings()
     try:
-        books = json.loads(Path(META_PATH).read_text(encoding="utf-8"))["books"]
+        books = json.loads(
+            settings.meta_path.read_text(encoding="utf-8"))["books"]
         if books:
             return [str(b) for b in books]
     except (OSError, ValueError, KeyError):
         pass  # no/invalid manifest -> legacy default below
-    return [JSONL_PATH]
+    return [str(settings.processed_dir / _FALLBACK_JSONL)]
 
 
 def _manifest_mtime() -> int | None:
@@ -196,7 +200,7 @@ def _manifest_mtime() -> int | None:
     different chunks, and a stale side-index would fuse wrong docs.
     """
     try:
-        return Path(META_PATH).stat().st_mtime_ns
+        return get_settings().meta_path.stat().st_mtime_ns
     except OSError:
         return None
 
@@ -319,14 +323,17 @@ def _round_robin(ranked: list[list[dict]], k: int) -> list[dict]:
     return out[:k]
 
 
-def load_lang_map(manifest_path: str = META_PATH) -> dict[str, str]:
+def load_lang_map(manifest_path: str | Path | None = None) -> dict[str, str]:
     """sourcebook -> language from the index manifest (LangMap, Step 02).
 
-    Missing/invalid manifest -> {} (fail-safe: fanout collapses to the raw
-    single-search path instead of failing the query).
+    Default manifest: Settings.meta_path. Missing/invalid manifest -> {}
+    (fail-safe: fanout collapses to the raw single-search path instead of
+    failing the query).
     """
     import json
 
+    if manifest_path is None:
+        manifest_path = get_settings().meta_path
     try:
         langs = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         langs = langs.get("languages", {})

@@ -22,7 +22,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import index, translate
+from ragout import index, settings, translate
+from ragout.settings import Settings
 
 
 def _model_cached(repo: str) -> bool:
@@ -219,7 +220,8 @@ class BuildIndexEnsureTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             jsonl = Path(tmp) / "book.jsonl"
             write_jsonl(jsonl)
-            meta = Path(tmp) / "meta.json"
+            data = Settings(data_dir=Path(tmp) / "data")
+            meta = data.meta_path
             encode = (lambda texts: np.ones((len(texts), 4),
                                             dtype=np.float32), None)
             with (patch.object(index, "load_encoder", return_value=encode),
@@ -227,7 +229,7 @@ class BuildIndexEnsureTest(unittest.TestCase):
                                return_value="ru"),
                   patch.object(index, "ensure_translation_packs",
                                side_effect=RuntimeError("model boom")),
-                  patch.object(index, "META_PATH", str(meta)),
+                  settings.override(data),
                   patch.dict(sys.modules, {"chromadb": FakeChromadb})):
                 index.build_index([str(jsonl)])
             manifest = json.loads(meta.read_text(encoding="utf-8"))

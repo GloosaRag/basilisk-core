@@ -1,9 +1,9 @@
 """Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
 
-Model: EMBEDDING_MODEL (multilingual: UA query finds EN text).
+Model: Settings.embedding_model (multilingual: UA query finds EN text).
 Encoder switch: load_encoder() -> (encode_docs, encode_queries);
 both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
-Storage: persistent Chroma in data/index/chroma/, cosine space,
+Storage: persistent Chroma in <data_dir>/index/chroma/, cosine space,
 idempotent rebuild (delete + recreate COLLECTION_NAME).
 """
 
@@ -15,13 +15,11 @@ from pathlib import Path
 
 import numpy as np
 
+from .settings import get_settings
+
 log = logging.getLogger(__name__)
 
-EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
-CHROMA_DIR = "data/index/chroma"
 COLLECTION_NAME = "ragout"
-# Manifest of what the index actually holds (written by build_index()).
-META_PATH = "data/index/meta.json"
 
 # LangMap: book language ID for translation fan-out (Task query-translation-fanout).
 # Offline local detector (fast_langdetect); never a network call.
@@ -102,7 +100,7 @@ def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
     return detect_text_language(sample, detect_fn)
 
 
-def load_encoder(model_name: str = EMBEDDING_MODEL):
+def load_encoder(model_name: str | None = None):
     """Return (encode_docs, encode_queries) -> normalized np matrices.
 
     Supports sentence-transformers and model2vec (minishlab/*) checkpoints.
@@ -110,7 +108,9 @@ def load_encoder(model_name: str = EMBEDDING_MODEL):
     query and corpus live in different spaces and cosine is garbage.
     e5-family models need the query prefix on the query side only.
     Cached per process: model weights load once (~20s), not per query.
+    Default model: Settings.embedding_model.
     """
+    model_name = model_name or get_settings().embedding_model
     if model_name in _ENCODERS:
         return _ENCODERS[model_name]
     if "minishlab" in model_name or "model2vec" in model_name:
@@ -189,7 +189,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
     # PART 1: texts -> embedding matrix, file by file.
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    encode_docs, _ = load_encoder()
+    settings = get_settings()
+    encode_docs, _ = load_encoder(settings.embedding_model)
     all_ids, all_texts, all_metas = [], [], []
     all_embs = []
     seen_ids: set[str] = set()
@@ -231,7 +232,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
              len(all_texts), len(jsonl_paths), embeddings.shape)
 
     # PART 2: matrix + metadata -> Chroma on disk.
-    client = chromadb.PersistentClient(path=CHROMA_DIR)
+    client = chromadb.PersistentClient(path=str(settings.chroma_dir))
     # Idempotency: drop the old collection so re-runs never duplicate rows.
     try:
         client.delete_collection(COLLECTION_NAME)
@@ -255,15 +256,17 @@ def build_index(jsonl_paths: str | Path | list[str | Path] = "data/processed/srd
         documents=all_texts,
         metadatas=all_metas,
     )
-    log.info("Indexed %d chunks -> %s", collection.count(), CHROMA_DIR)
+    log.info("Indexed %d chunks -> %s", collection.count(),
+             settings.chroma_dir)
     # Manifest: the single source of truth for "what is in the index".
     # retrieve.py builds its BM25 side from these files, so both halves of
     # hybrid search can never disagree about the corpus again.
     import json
 
-    Path(META_PATH).parent.mkdir(parents=True, exist_ok=True)
-    Path(META_PATH).write_text(
-        json.dumps({"books": [str(p) for p in jsonl_paths], "model": EMBEDDING_MODEL,
+    settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
+    settings.meta_path.write_text(
+        json.dumps({"books": [str(p) for p in jsonl_paths],
+                    "model": settings.embedding_model,
                     "count": collection.count(), "languages": lang_map},
                    ensure_ascii=False, indent=1),
         encoding="utf-8")

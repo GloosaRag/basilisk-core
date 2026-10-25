@@ -15,14 +15,14 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 from dotenv import load_dotenv
+
+from .settings import get_settings
 
 load_dotenv()
 
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
-DECISION_LOG = "data/decisions.jsonl"  # gitignored; replay/debug trail
 MATTER_TEXT_CAP = 1500  # first chars per page (titles/headers live at the top)
 MATTER_SCAN_CAP = 10  # max pages judged per end; bounds cost on foreword-heavy books
 
@@ -80,9 +80,14 @@ _LOG_LOCK = threading.Lock()
 
 
 def _log(record: dict) -> None:
+    """Append to the replay/debug trail (Settings.decision_log_path)."""
+    settings = get_settings()
+    if not settings.decision_log:
+        return
+    path = settings.decision_log_path
     with _LOG_LOCK:
-        Path(DECISION_LOG).parent.mkdir(parents=True, exist_ok=True)
-        with Path(DECISION_LOG).open("a", encoding="utf-8") as f:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
