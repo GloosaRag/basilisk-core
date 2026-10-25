@@ -15,11 +15,12 @@ Hyphens: real compound hyphens survive line breaks (hyphen_vocab()).
 
 from __future__ import annotations
 
+import logging
+import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
-import logging
+
 import pymupdf
-import re
 
 from .domain import DomainAdapter, resolve_adapter
 
@@ -253,7 +254,9 @@ def _check_text_layer(doc, allow_scanned: bool) -> None:
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
               chunk_size: int = 800, chunk_overlap: int = 120,
               allow_scanned: bool = False,
-              jev_api_key: str | None = None) -> list[dict]:
+              jev_api_key: str | None = None,
+              decision_sink=None,
+              matter_judge: bool = False) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -263,8 +266,11 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         chunk_size: max chars per chunk (RecursiveCharacterTextSplitter)
         chunk_overlap: overlap chars between consecutive chunks
         allow_scanned: ingest even when most pages are scans/OCR layers
-        jev_api_key: TypeSafe key for the Jev matter scan; None -> the
-            local rule-based scan (no page text leaves the machine)
+        jev_api_key: TypeSafe key for the Jev matter scan (matter_judge)
+        decision_sink: where Jev matter decisions are recorded (decisions.py)
+        matter_judge: judge boundary pages with Jev — sends their text to
+            TypeSafe. Off by default: the local rule-based scan runs and no
+            page text leaves the machine, key or not (TZ C4.4)
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
@@ -275,34 +281,25 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
     doc = pymupdf.open(path)
     try:
         _check_text_layer(doc, allow_scanned)
-        # Matter scan: Jev judges boundary pages (while-scan both ends), every
-        # chunk gets its page_type as metadata. No key / API failure -> {} and
-        # every page defaults to Content (fail-safe: never eat content blindly).
-        # Nothing is deleted here — filtering by page_type happens at query time.
-        try:
-            from .decide import scan_matter_boundaries
-
-            matter = scan_matter_boundaries(
-                lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook,
-                api_key=jev_api_key, adapter=adapter)
-            counts: dict[str, int] = {}
-            for v in matter.values():
-                counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
-            log.info("matter scan (%s): %s", sourcebook, counts)
-        except Exception as e:
-            # No key / API failure -> rule-based scan; if even that fails,
-            # every page defaults to Content (never eat content blindly).
+        # Matter scan: boundary pages (while-scan both ends) get a page_type,
+        # every chunk carries it as metadata. Nothing is deleted here —
+        # filtering by page_type happens at query time. Default: local rules.
+        matter = (_judge_matter(doc, sourcebook, adapter, jev_api_key,
+                                decision_sink) if matter_judge else None)
+        if matter is None:
+            # Rules (default, or the judge failed); if even they fail, every
+            # page defaults to Content (fail-safe: never eat content blindly).
             try:
                 matter = heuristic_matter(
                     lambda n: doc.load_page(n).get_text(), len(doc),
                     adapter=adapter)
                 tagged = {n: v["page_type"] for n, v in matter.items()
                           if v["page_type"] != "Content"}
-                log.warning("Jev matter scan skipped (%s); rule-based scan "
-                            "tagged %s", type(e).__name__, tagged)
-            except Exception as e2:
-                log.warning("matter scan skipped (%s, %s); all pages default "
-                            "Content", type(e).__name__, type(e2).__name__)
+                log.info("rule-based matter scan (%s) tagged %s",
+                         sourcebook, tagged)
+            except Exception as e:
+                log.warning("matter scan skipped (%s); all pages default "
+                            "Content", type(e).__name__)
                 matter = {}
 
         drop_keys, keep_hyphen = _book_layout(doc)
@@ -311,7 +308,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         for n in range(len(doc)):
             page = doc.load_page(n)
             text = clean_page_blocks(page, drop_keys, keep_hyphen)
-            if len(text) < 100: continue
+            if len(text) < 100:
+                continue
             page_type = matter.get(n, {}).get("page_type", "Content")
             for piece in chunk_text(text, chunk_size, chunk_overlap):
                 chunk = {
@@ -326,6 +324,33 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         return chunks
     finally:
         doc.close()
+
+
+def _judge_matter(doc, sourcebook: str, adapter: DomainAdapter,
+                  api_key: str | None, sink) -> dict[int, dict] | None:
+    """Jev matter scan of the boundary pages; None when it fails.
+
+    Page texts are read here, in the calling thread: the judge fans out to
+    worker threads, and a PyMuPDF document must not be touched from them
+    (TZ C4.3, CORE-60).
+    """
+    from .decide import MATTER_SCAN_CAP, boundary_ranges, scan_matter_boundaries
+
+    try:
+        front, back = boundary_ranges(len(doc), MATTER_SCAN_CAP)
+        texts = {n: doc.load_page(n).get_text() for n in (*front, *back)}
+        matter = scan_matter_boundaries(
+            texts.__getitem__, len(doc), book=sourcebook, api_key=api_key,
+            adapter=adapter, sink=sink)
+    except Exception as e:
+        log.warning("Jev matter scan failed (%s); rule-based scan instead",
+                    type(e).__name__)
+        return None
+    counts: dict[str, int] = {}
+    for v in matter.values():
+        counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
+    log.info("Jev matter scan (%s): %s", sourcebook, counts)
+    return matter
 
 
 def _book_layout(doc) -> tuple[frozenset[str], Callable[[str, str], bool] | None]:
@@ -385,9 +410,10 @@ def heuristic_matter(get_text, n_pages: int,
     """While-scan both ends until the first Content (inclusive), like the
     Jev scan, but with heuristic_page_type. Same {n: {page_type, confidence}}
     shape; confidence is None (rules, not a model)."""
+    from .decide import boundary_ranges
+
     out: dict[int, dict] = {}
-    for indices in (range(0, min(cap, n_pages)),
-                    range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)):
+    for indices in boundary_ranges(n_pages, cap):
         for n in indices:
             kind = heuristic_page_type(get_text(n), adapter)
             out[n] = {"page_type": kind, "confidence": None}
@@ -489,6 +515,7 @@ def main(argv: list[str] | None = None) -> None:
     from dotenv import load_dotenv
 
     from .credentials import Credentials
+    from .decisions import cli_sink
     from .settings import get_settings
 
     load_dotenv()
@@ -505,6 +532,10 @@ def main(argv: list[str] | None = None) -> None:
                              "<data_dir>/processed/<source-id>.jsonl)")
     parser.add_argument("--allow-scanned", action="store_true",
                         help="ingest even when most pages are scans")
+    parser.add_argument("--jev-matter", action="store_true",
+                        help="judge front/back matter pages with Jev (sends "
+                             "their text to TypeSafe; needs TYPESAFE_API_KEY). "
+                             "Default: local rules, nothing leaves the machine")
     args = parser.parse_args(argv)
     if not _SOURCE_ID_RE.match(args.source_id):
         parser.error(f"--source-id must match {_SOURCE_ID_RE.pattern}, "
@@ -518,7 +549,10 @@ def main(argv: list[str] | None = None) -> None:
     try:
         chunks = parse_pdf(args.pdf, system=domain, sourcebook=args.source_id,
                            allow_scanned=args.allow_scanned,
-                           jev_api_key=Credentials.from_env().typesafe)
+                           jev_api_key=(Credentials.from_env().typesafe
+                                        if args.jev_matter else None),
+                           decision_sink=cli_sink(),
+                           matter_judge=args.jev_matter)
     except ScannedPdfError as e:
         raise SystemExit(f"ingest refused: {e}") from None
     save_jsonl(chunks, out)

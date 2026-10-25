@@ -3,6 +3,100 @@
 All notable changes to the ragout core. Versions are git tags on `main`
 (`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
 
+## [0.4.0] — 2026-10-25
+
+Index storage without Chroma, a thread-safe core for the server, one CLI.
+Task ids refer to TZ v2. Upgrading: run `ragout index --migrate` once on
+an existing index (or rebuild it), and `ragout models pull` on a fresh
+machine.
+
+### Breaking
+- Index format 2 (C5.2-C5.4): an index is a versioned build under
+  `<data>/index/builds/<id>/` (`vectors.npy` + `chunks.jsonl`) activated by
+  an atomic `meta.json` switch (`format`, `build`, `model`, `dim`, `books`,
+  `count`, `languages`, `adapters`). Search, BM25 and book lists are served
+  from the loaded build (`store.ExactStore`); no JSONL is read on a query.
+  A format-1 (Chroma) index raises `INDEX_NOT_READY` with the fix:
+  `ragout index --migrate` (reuses the stored vectors — no re-encoding)
+  or rebuild. `chromadb` is no longer a dependency (extra `migrate`).
+- `build_index()` returns the build id; a failure before the switch
+  leaves the previous index serving; the previous build is kept one round.
+- An index built with another encoder is refused (`IndexFormatError`,
+  mapped to `INDEX_NOT_READY`) instead of serving garbage similarities.
+
+### Added
+- `ragout` CLI (`ragout/cli.py`, also `python -m ragout`): `ask`, `search`
+  (retrieval only, $0), `ingest`, `index`, `status`, `warmup`,
+  `models pull|status`; ask/search go through `ragout.api`; exit codes by
+  error class (1 failure, 2 usage/invalid/unknown domain, 3 index not
+  ready, 4 missing key). `ask.py` is a wrapper for `ragout ask` (C1.7).
+- `ragout.models`: required models (encoder + MarianMT pairs for the
+  index's or the adapters' languages), cache status without loading
+  weights, `pull_models()` that allows downloads only for that call
+  (C7.1).
+- `RagEngine.warmup()` → `WarmupReport` (index ready, encoder, BM25 pool,
+  MarianMT pairs by `src->tgt`): loads the slow per-process state before
+  the first query; never raises, a failed stage is reported and degrades
+  at query time (C3.3).
+- `ragout.decisions`: `DecisionSink` port with `NullSink`, `JsonlSink`
+  (query replaced by a hash + length unless `include_query`), `BoundSink`
+  (e.g. request_id), `cli_sink()`; `Ports.decision_sink`,
+  `QueryOptions.decision_sink`; `ask.py --log-queries` (C3.4).
+- `translate.translate_result()` → `TranslationResult(text, status)` with
+  status `translated` / `unchanged` / `unsupported_pair` /
+  `model_unavailable` / `failed`; `translate()` still returns text (C7.1).
+
+### Changed
+- Lint and types (C1.3): Ruff over the repo (E/F/W/I/B/UP/S/SIM/RUF;
+  Cyrillic text rules off) and mypy strict on the public facade, settings,
+  credentials, domain and the new modules; both in CI and pre-commit.
+  Fixes on the way: `zip(strict=True)` where lengths must match, no
+  `assert` for control flow, typed `Ports`.
+- The `ragout` console script is the unified CLI; the old retrieval
+  debug entry (`python -m ragout.retrieve`, `--hybrid`) is replaced by
+  `ragout search` (hybrid by default, `--vec` for vector only).
+- Ingest runs the local rule-based matter scan by default; the Jev judge
+  (which sends page text to TypeSafe) needs `--jev-matter` /
+  `parse_pdf(matter_judge=True)` — a key alone no longer triggers it
+  (C4.4, CORE-28).
+- The library no longer writes `decisions.jsonl` by itself; only the CLIs
+  do (RAGOUT_DECISION_LOG), with hashed queries by default. A failing
+  sink (e.g. read-only data volume) no longer makes the Jev gate and
+  intent fall back silently (C3.4, CORE-14).
+
+### Fixed
+- Translation pre-warm (`ensure_translation_packs`, so also `warmup()`)
+  reported every pair ready: it checked `bool(translate("test"))`, and a
+  missing model returns the input unchanged. It now checks the status
+  (C7.1, CORE-32).
+- Book language (LangMap) came from the first chunks joined — title and
+  legal pages — and fast_langdetect read only their first 80 characters.
+  Now: up to 24 Content chunks spread over the book, each read whole,
+  majority vote with a 60% share, else `unknown` (C4.5, CORE-65). Applies
+  at the next index build; the current index is unchanged.
+- Ingest: the Jev matter judge read the PyMuPDF document from two worker
+  threads (PyMuPDF is not thread-safe); boundary page texts are now read
+  in the calling thread and the judge gets strings (C4.3, CORE-60).
+- Matter scan ranges no longer overlap on books shorter than 2×cap, so no
+  page is judged twice (C4.4, CORE-61).
+- Concurrent cold requests (the server's worker threads) loaded the
+  encoder and each MarianMT pair once per thread: loaders are now
+  single-flight per key (`ragout._cache.KeyedCache`); a failed load is
+  not cached and retries (C3.3, CORE-24/77).
+- The BM25 cache keyed `sourcebooks=None` (all books) and `[]` (no book)
+  alike, so an empty book filter could get the all-books pool in hybrid
+  search after an unfiltered query — breaking honest empties. Keys now
+  keep them apart; the cache is bounded (32 filters) (C3.3, CORE-54).
+- No tqdm progress bar on the query encoder (it printed per request).
+- Hybrid search: BM25 docs with score 0 no longer get RRF votes; with
+  partial signal the zero tail used to fill the BM25 top-`depth` in
+  insertion order (C6.1, CORE-33). Golden set unchanged (pipeline SAME 35).
+- `per_book_search` with a single book in scope dropped `content_only`.
+  Fan-out and per-book searches now forward one `retrieve.Filter`
+  (domain, books, content_only) to every inner search (C6.3, CORE-13).
+- Index manifest stores book paths relative to the data dir, so a moved
+  or containerised data dir keeps working (legacy layouts still load).
+
 ## [0.3.0] — 2026-10-25
 
 Streaming answers for the server's `/v1/ask/stream`.

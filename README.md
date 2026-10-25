@@ -17,7 +17,7 @@ Every domain RAG rebuilds the same plumbing: chunking, embeddings, hybrid search
 
 ```
 PDF -> ingest (clean, chunk 800/120, page-type tags)
-  -> index (multilingual-e5-small embeddings -> Chroma, LangMap: book -> language)
+  -> index (multilingual-e5-small embeddings -> versioned build, LangMap: book -> language)
   -> retrieve: intent route -> translate query per book language (MarianMT, direct pairs, no pivot)
      -> equal-split vector search + BM25 RRF fusion, round-robin merge
   -> [optional] Jev passage gate (hosted discriminator, --jev)
@@ -26,9 +26,9 @@ PDF -> ingest (clean, chunk 800/120, page-type tags)
 
 Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
-- **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50); at 5k vectors exact search costs milliseconds. Chroma stays as store + filter + persistence.
+- **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50). Since 0.4 the index is a versioned snapshot (`vectors.npy` + chunk rows) served from memory: ~2 ms p50 / 5 ms p95 per search at 10k chunks, vs 123 / 155 ms for the old Chroma read at 2.6k. Builds switch atomically; a failed build leaves the previous one serving.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
-- **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§6. Don't retry blindly.
+- **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§5. Don't retry blindly.
 
 ## Quickstart (first answer in ~10 minutes)
 
@@ -44,42 +44,49 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 
 ```bash
 # 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
-# 2. PDF -> JSONL chunks
-uv run python -m ragout.ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e]
-# 3. JSONL -> embeddings -> Chroma (few minutes; translation models pre-warm on first use)
-uv run python -m ragout.index data/processed/yourbook.jsonl
-# 4. Ask
-uv run python ask.py "Які підкласи є у жерця?"
+# 2. Models (encoder + MarianMT pairs) — once per machine; queries never download
+uv run ragout models pull
+# 3. PDF -> JSONL chunks
+uv run ragout ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
+# 4. JSONL -> embeddings -> index build (few minutes); an index from <0.4: `ragout index --migrate`
+uv run ragout index data/processed/yourbook.jsonl
+# 5. Ask
+uv run ragout ask "Які підкласи є у жерця?"
 ```
 
 ## Usage
 
-CLI (full pipeline, best for evals):
+One CLI, `ragout` (also `python -m ragout`; `ask.py` = `ragout ask`), going
+through the same facade as the server:
 
 ```bash
-uv run python ask.py "How does grapple work?" --books srd51 --provider groq
-uv run python ask.py "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
-uv run python ask.py "..." --vec        # vector-only (lists) | --hybrid via fanout default
-uv run python ask.py "..." --no-intent --content-only --gate-k 10 --k 5
+uv run ragout ask "How does grapple work?" --books srd51 --provider groq
+uv run ragout ask "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
+uv run ragout ask "..." --vec           # vector-only (lists); hybrid is the default
+uv run ragout ask "..." --no-intent --content-only --gate-k 10 --k 5
+uv run ragout search "query" --k 5      # retrieval only, no LLM ($0); same flags
+uv run ragout status                    # index state (JSON) · ragout warmup
+uv run ragout models status             # which models are cached (no download)
 ```
+
+Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
+unknown domain · 3 index not ready · 4 missing API key.
 
 Web: this repo is the core only. The web app lives in separate repos —
 `ragout-server` (FastAPI backend, imports `ragout.api`) and `ragout-client` (React UI).
-
-Retrieval debug without LLM: `uv run python -m ragout.retrieve "query" --k 5 [--hybrid]`.
 
 ## Evals & tests (the culture of this repo)
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
-- `uv run python -m unittest discover -s tests` — **178 tests**, must stay green. Rule: fix nothing silently — report failures first.
+- `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
 
 ## Project layout
 
-- `ask.py` — CLI (thin wrapper over the pipeline)
+- `src/ragout/cli.py` — the `ragout` command (ask / search / ingest / index / status / warmup / models); `ask.py` — compatibility wrapper
 - `src/ragout/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `ragout-server` · `pipeline.py` — shared retrieve + generate
-- `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → Chroma · `retrieve.py` — search/hybrid/fan-out
+- `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → index build · `store.py` — snapshots + exact serving · `retrieve.py` — search/hybrid/fan-out
 - `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol
 - `src/ragout/decide.py` — Jev intent + passage gate + matter scan
 - `src/ragout/llm.py` — Gemini/Groq providers

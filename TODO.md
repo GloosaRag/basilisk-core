@@ -88,7 +88,7 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | Per-entry `sourcebooks` in evals (SRD/RU entries scoped, garbage +
   cross_book unscoped); run.py passes scope + shows it; mode-keyed baseline
 
-## Done: query translation fan-out ✅ (ARCHITECTURE.md §6)
+## Done: query translation fan-out ✅ (ARCHITECTURE.md §5)
 
 - `DONE` | Direct MarianMT (Helsinki-NLP opus-mt, all 6 ordered uk/ru/en
   pairs, local CPU, no pivot) behind `Translator` protocol
@@ -158,7 +158,7 @@ Architecture ideas live in `ARCHITECTURE.md`.
   verdict neutral — keep on ~zero cost/risk, kill criterion stays armed
 - `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
   backend in `ragout-server`, UI in `ragout-client` (ADR-0001). The core
-  only guarantees `run_query` as their entry point.
+  only guarantees `ragout.api.RagEngine` as their entry point.
 - `TODO` | **Step 7 — Answer harness L1 (deterministic, $0)** — against the
   shared core fn (serves CLI + server): answer-language match (fasttext),
   needles-in-answer, honest `Sources:`, abstain contains refusal,

@@ -1,20 +1,34 @@
-"""Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
+"""Step 3 — Index: JSONL chunks -> embeddings -> an index build.
 
 Model: Settings.embedding_model (multilingual: UA query finds EN text).
 Encoder switch: load_encoder() -> (encode_docs, encode_queries);
 both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
-Storage: persistent Chroma in <data_dir>/index/chroma/, cosine space,
-idempotent rebuild (delete + recreate COLLECTION_NAME).
+Storage: versioned builds under <data_dir>/index/builds/, activated by an
+atomic manifest switch (store.py, TZ C5.2-C5.4). Indexes from before the
+switch (Chroma, manifest format 1) convert with migrate_from_chroma().
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import time
 from pathlib import Path
 
 import numpy as np
 
+from ._cache import KeyedCache
 from .settings import get_settings
+from .store import (
+    MANIFEST_FORMAT,
+    Row,
+    activate,
+    load_build,
+    prune_builds,
+    read_manifest,
+    write_build,
+)
+from .store import clear_cache as clear_store_cache
 
 log = logging.getLogger(__name__)
 
@@ -23,8 +37,11 @@ COLLECTION_NAME = "ragout"
 # LangMap: book language ID for translation fan-out (Task query-translation-fanout).
 # Offline local detector (fast_langdetect); never a network call.
 UNKNOWN_LANG = "unknown"
-_LANG_SAMPLE_CHUNKS = 20
-_LANG_SAMPLE_CHARS = 8000
+# Book language (LangMap): chunks sampled across the whole book, one
+# detection each, majority vote. A winner needs this share of the decided
+# votes, else the book stays 'unknown' (fan-out then skips translation).
+_LANG_SAMPLE_CHUNKS = 24
+_LANG_MIN_SHARE = 0.6
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -43,15 +60,41 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
     return rows
 
 
-_ENCODERS: dict[str, tuple] = {}  # model_name -> (encode_docs, encode_queries)
+# model_name -> (encode_docs, encode_queries); single flight per model so
+# concurrent cold requests load the weights once.
+_ENCODERS: KeyedCache[str, tuple] = KeyedCache()
 
 
-def sample_book_text(chunks: list[dict],
-                     max_chunks: int = _LANG_SAMPLE_CHUNKS,
-                     max_chars: int = _LANG_SAMPLE_CHARS) -> str:
-    """Join first N chunk texts (up to max_chars) for language ID. Pure."""
-    parts = [c.get("text", "") for c in chunks[:max_chunks] if c.get("text")]
-    return " ".join(parts)[:max_chars]
+def sample_book_chunks(chunks: list[dict],
+                       max_chunks: int = _LANG_SAMPLE_CHUNKS) -> list[str]:
+    """Texts of up to max_chunks chunks spread evenly over the book. Pure.
+
+    Content pages only when the book has any: the first chunks are title,
+    imprint and legal pages, often in another language than the book
+    (an English licence in a Russian handbook), and used to decide alone.
+    """
+    with_text = [c for c in chunks if c.get("text", "").strip()]
+    content = [c for c in with_text
+               if c.get("page_type", "Content") == "Content"]
+    pool = content or with_text
+    if len(pool) <= max_chunks:
+        return [c["text"] for c in pool]
+    step = len(pool) / max_chunks
+    return [pool[int(i * step)]["text"] for i in range(max_chunks)]
+
+
+def vote_language(labels: list[str],
+                  min_share: float = _LANG_MIN_SHARE) -> str:
+    """Majority language of per-chunk labels, or 'unknown'. Pure.
+
+    'unknown' labels abstain; the winner needs min_share of the rest, so
+    a genuinely mixed book is not forced into one language.
+    """
+    decided = [lang for lang in labels if lang != UNKNOWN_LANG]
+    if not decided:
+        return UNKNOWN_LANG
+    top = max(set(decided), key=decided.count)
+    return top if decided.count(top) / len(decided) >= min_share else UNKNOWN_LANG
 
 
 def normalize_lang(code: str | None) -> str:
@@ -75,20 +118,29 @@ def detect_text_language(text: str, detect_fn) -> str:
         return UNKNOWN_LANG
 
 
-def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
-    """Book language from a chunk-text sample. Fail-safe -> 'unknown'.
+def _detect_full_text(text: str) -> str:
+    """fast_langdetect on the whole text (offline 'lite' model).
 
-    Default detector is the offline fast_langdetect import (lazy so the
-    module stays import-light; local model, no network). Pure core with
-    an injectable boundary for tests.
+    Its default config truncates input to the first 80 characters, so a
+    chunk was judged by its first line; max_input_length=None reads it all.
     """
-    sample = sample_book_text(chunks)
-    if detect_fn is None:
-        try:
-            from fast_langdetect import detect_language as detect_fn
-        except Exception:
-            return UNKNOWN_LANG
-    return detect_text_language(sample, detect_fn)
+    from fast_langdetect import LangDetectConfig, detect
+
+    config = LangDetectConfig(max_input_length=None, model="lite")
+    return detect(text, model="lite", k=1, config=config)[0]["lang"]
+
+
+def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
+    """Book language by majority vote over chunks sampled across the book
+    (TZ C4.5, CORE-65). Fail-safe -> 'unknown'; never raises.
+
+    detect_fn(text) -> ISO code is injectable for tests; the default is the
+    offline fast_langdetect model on full chunk texts.
+    """
+    detect_fn = detect_fn or _detect_full_text
+    labels = [detect_text_language(text, detect_fn)
+              for text in sample_book_chunks(chunks)]
+    return vote_language(labels)
 
 
 def load_encoder(model_name: str | None = None):
@@ -102,8 +154,11 @@ def load_encoder(model_name: str | None = None):
     Default model: Settings.embedding_model.
     """
     model_name = model_name or get_settings().embedding_model
-    if model_name in _ENCODERS:
-        return _ENCODERS[model_name]
+    return _ENCODERS.get_or_create(model_name, lambda: _build_encoder(model_name))
+
+
+def _build_encoder(model_name: str) -> tuple:
+    """Load one encoder (slow: model weights). Called once per model."""
     if "minishlab" in model_name or "model2vec" in model_name:
         from model2vec import StaticModel
 
@@ -113,8 +168,7 @@ def load_encoder(model_name: str | None = None):
             v = np.asarray(m.encode(texts), dtype=np.float32)
             return v / np.linalg.norm(v, axis=1, keepdims=True)
 
-        _ENCODERS[model_name] = (encode, encode)
-        return _ENCODERS[model_name]
+        return (encode, encode)
     from sentence_transformers import SentenceTransformer
 
     # Offline-first (Settings.hf_offline): a missing model fails loudly
@@ -127,12 +181,16 @@ def load_encoder(model_name: str | None = None):
         return m.encode(texts, batch_size=32, show_progress_bar=True,
                         normalize_embeddings=True)
 
+    # Query side: no progress bar — a tqdm bar per request floods the
+    # server's stderr and costs time on the hot path.
+    def encode_query_texts(texts):
+        return m.encode(texts, batch_size=32, show_progress_bar=False,
+                        normalize_embeddings=True)
+
     if "e5" in model_name.lower():
-        _ENCODERS[model_name] = (encode_docs, lambda texts: encode_docs(
+        return (encode_docs, lambda texts: encode_query_texts(
             [E5_QUERY_PREFIX + t for t in texts]))
-    else:
-        _ENCODERS[model_name] = (encode_docs, encode_docs)
-    return _ENCODERS[model_name]
+    return (encode_docs, encode_query_texts)
 
 
 # Chunk schema build_index() requires (Step 2 contract). Validated per chunk
@@ -169,24 +227,86 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
     return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
 
 
-def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
-    """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
+def manifest_book_path(path: str | Path, data_dir: Path) -> str:
+    """How a book file is recorded in the manifest. Pure.
 
-    Accepts one JSONL or a list (multi-book index in one collection).
-    The manifest records every file, so retrieve.py always covers exactly
-    what is indexed. ids stay per-file deterministic (same scheme as the
-    BM25 side uses), so order of files must stay stable across rebuilds.
+    Inside the data dir -> relative to it ("processed/x.jsonl"), so the
+    whole data dir can move (another machine, a /data volume in Docker);
+    outside -> absolute. Never cwd-relative (audit CORE-45).
     """
-    import chromadb
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(data_dir.resolve()).as_posix()
+    except ValueError:
+        return str(resolved)
 
+
+def _unit_rows(matrix: np.ndarray) -> np.ndarray:
+    """float32 rows scaled to length 1 (cosine == dot). Pure."""
+    m = np.asarray(matrix, dtype=np.float32)
+    norms = np.linalg.norm(m, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return m / norms
+
+
+def _manifest(build_id: str, books: list[str], model: str, dim: int,
+              count: int, languages: dict[str, str], source: str) -> dict:
+    """Index manifest, format 2 (store.MANIFEST_FORMAT). Pure.
+
+    books / model / count keep their v1 meaning: the eval harness
+    fingerprints them, so the same corpus keeps its baseline.
+    """
+    from .domain import list_adapters
+
+    return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
+            "model": model, "dim": dim, "count": count,
+            "languages": languages,
+            "adapters": {a.id: a.version for a in list_adapters()},
+            "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "source": source}
+
+
+def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
+                    languages: dict[str, str], source: str) -> str:
+    """Write a new build, check it loads, then switch the manifest to it
+    atomically; the previous build stays until the switch (TZ C5.4)."""
+    vectors = _unit_rows(vectors)
+    if vectors.shape[0] != len(rows) or not rows:
+        raise ValueError(f"build_index: {vectors.shape[0]} vectors for "
+                         f"{len(rows)} chunks")
+    previous = None
+    with contextlib.suppress(Exception):
+        previous = read_manifest(settings.meta_path).get("build")
+    build_id = write_build(settings.index_dir, rows, vectors)
+    check = load_build(settings.index_dir, build_id)  # unreadable -> raises
+    activate(settings.meta_path, _manifest(
+        build_id, books, settings.embedding_model, check.dim, len(rows),
+        languages, source))
+    clear_store_cache()
+    # Keep the previous build one round (rollback by editing meta.json).
+    prune_builds(settings.index_dir,
+                 keep=[b for b in (build_id, previous) if b])
+    log.info("Indexed %d chunks -> build %s (%s)", len(rows), build_id,
+             settings.index_dir)
+    return build_id
+
+
+def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
+    """Encode chunks into a new index build and activate it. Returns the
+    build id.
+
+    Accepts one JSONL or a list (multi-book index). The manifest records
+    every file and the book languages (LangMap). ids stay per-file
+    deterministic (same scheme as before), so a rebuild of the same files
+    yields the same addresses. A failure anywhere before the final switch
+    leaves the previous index serving.
+    """
     jsonl_paths = _normalize_jsonl_paths(jsonl_paths)
-
-    # PART 1: texts -> embedding matrix, file by file.
+    settings = get_settings()
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    settings = get_settings()
     encode_docs, _ = load_encoder(settings.embedding_model)
-    all_ids, all_texts, all_metas = [], [], []
+    rows: list[Row] = []
     all_embs = []
     seen_ids: set[str] = set()
     lang_map: dict[str, str] = {}
@@ -199,8 +319,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
         book_lang = detect_book_language(chunks)
         for sb in {c.get("sourcebook") for c in chunks if c.get("sourcebook")}:
             lang_map[sb] = book_lang
-        texts = [c["text"] for c in chunks]
-        all_embs.append(np.asarray(encode_docs(texts)))
+        all_embs.append(np.asarray(encode_docs([c["text"] for c in chunks])))
         for i, c in enumerate(chunks):
             doc_id = _chunk_doc_id(c, i)
             if doc_id in seen_ids:
@@ -211,70 +330,86 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
                     "or overlapping sourcebook/page ranges"
                 )
             seen_ids.add(doc_id)
-            all_ids.append(doc_id)
-            all_texts.append(c["text"])
-            # page_type defaults for JSONLs built before matter tagging.
-            # lang defaults per-book (detected above); Chroma where-filters
-            # need it flat for language-filtered retrieval.
-            all_metas.append({"system": c["system"], "sourcebook": c["sourcebook"],
-                              "page": c["page"],
-                              "page_type": c.get("page_type", "Content"),
-                              "lang": book_lang})
-    embeddings = np.vstack(all_embs)
-    # Encoder returns unit-length vectors, so cosine distance == dot product.
-    # Must match the collection metric (hnsw:space=cosine in Part 2).
+            rows.append(Row(doc_id, c["text"], _row_metadata(c, book_lang)))
+    vectors = np.vstack(all_embs)
     log.info("Encoded %d chunks from %d book(s) -> matrix %s",
-             len(all_texts), len(jsonl_paths), embeddings.shape)
+             len(rows), len(jsonl_paths), vectors.shape)
+    build_id = _activate_build(
+        settings, rows, vectors,
+        [manifest_book_path(p, settings.data_dir) for p in jsonl_paths],
+        lang_map, source="encode")
 
-    # PART 2: matrix + metadata -> Chroma on disk.
-    client = chromadb.PersistentClient(path=str(settings.chroma_dir))
-    # Idempotency: drop the old collection so re-runs never duplicate rows.
-    try:
-        client.delete_collection(COLLECTION_NAME)
-    except Exception:
-        pass  # first run — nothing to drop
-    collection = client.get_or_create_collection(
-        COLLECTION_NAME,
-        metadata={"hnsw:space": "cosine",
-                  # Generous ANN params for our scale (5k vectors, ms queries):
-                  # default search scope strands traversal in graph regions and
-                  # misses 0.83-cosine neighbors entirely (measured 2026-10:
-                  # true top-8 absent from top-50 on defaults).
-                  "hnsw:construction_ef": 200, "hnsw:M": 32,
-                  "hnsw:search_ef": 100})
-    # Deterministic ids: re-running the same book yields the same addresses.
-    # Metadatas must be flat key/value pairs (no nesting) — Chroma
-    # uses them for where-filters in search().
-    collection.add(
-        ids=all_ids,
-        embeddings=embeddings.tolist(),
-        documents=all_texts,
-        metadatas=all_metas,
-    )
-    log.info("Indexed %d chunks -> %s", collection.count(),
-             settings.chroma_dir)
-    # Manifest: the single source of truth for "what is in the index".
-    # retrieve.py builds its BM25 side from these files, so both halves of
-    # hybrid search can never disagree about the corpus again.
-    import json
-
-    settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
-    settings.meta_path.write_text(
-        # Absolute: readers may run from any cwd (audit CORE-45).
-        json.dumps({"books": [str(Path(p).resolve()) for p in jsonl_paths],
-                    "model": settings.embedding_model,
-                    "count": collection.count(), "languages": lang_map},
-                   ensure_ascii=False, indent=1),
-        encoding="utf-8")
-
-    # PART 3: MarianMT model pre-warm — the user runs zero manual commands.
-    # Runs AFTER the collection + manifest writes, so a model download
-    # failure can never affect the index; retrieval falls back to the raw
-    # query. Models cache on first load (~70-80MB per direction).
+    # MarianMT pre-warm: after the switch, so a model problem can never
+    # affect the index; retrieval falls back to the raw query.
     try:
         ensure_translation_packs(lang_map)
     except Exception as exc:
         log.warning("translation model pre-warm skipped: %s", exc)
+    return build_id
+
+
+def _row_metadata(chunk: dict, book_lang: str) -> dict:
+    """Flat per-row metadata used by filters and hits. Pure.
+
+    page_type defaults for JSONLs built before matter tagging; lang is
+    the book's detected language (LangMap).
+    """
+    return {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
+            "page": chunk["page"],
+            "page_type": chunk.get("page_type", "Content"),
+            "lang": book_lang}
+
+
+def migrate_from_chroma() -> str:
+    """Turn a format-1 index (Chroma collection + JSONL books) into a
+    format-2 build without re-encoding: the stored vectors are reused, so
+    retrieval results stay the same. Rows follow the JSONL order and keep
+    their ids (the BM25 side always used that order). Needs `chromadb`
+    (`uv sync --extra migrate`); nothing changes until the final switch.
+    """
+    import chromadb
+
+    settings = get_settings()
+    legacy = read_manifest(settings.meta_path)
+    if legacy.get("format") == MANIFEST_FORMAT:
+        raise ValueError("index is already format 2; nothing to migrate")
+    if legacy.get("model") not in (None, settings.embedding_model):
+        raise ValueError(f"legacy index model {legacy.get('model')!r} != "
+                         f"settings {settings.embedding_model!r}")
+    from .retrieve import resolve_book_path
+
+    collection = chromadb.PersistentClient(
+        path=str(settings.chroma_dir)).get_collection(COLLECTION_NAME)
+    stored: dict[str, tuple] = {}
+    offset = 0
+    while True:
+        got = collection.get(limit=5_000, offset=offset,
+                             include=["embeddings", "metadatas", "documents"])
+        if not got["ids"]:
+            break
+        for cid, emb, meta, doc in zip(got["ids"], got["embeddings"],
+                                       got["metadatas"], got["documents"],
+                                       strict=True):
+            stored[cid] = (emb, meta, doc)
+        offset += len(got["ids"])
+    rows: list[Row] = []
+    vectors = []
+    for book in legacy.get("books", []):
+        for i, c in enumerate(load_chunks(resolve_book_path(book, settings.data_dir))):
+            cid = _chunk_doc_id(c, i)
+            if cid not in stored:
+                raise ValueError(f"migrate: chunk {cid} of {book} is not in "
+                                 "the Chroma collection — rebuild instead")
+            emb, meta, doc = stored.pop(cid)
+            rows.append(Row(cid, doc, dict(meta)))
+            vectors.append(emb)
+    if stored:
+        raise ValueError(f"migrate: {len(stored)} Chroma rows have no JSONL "
+                         "chunk (index and books disagree) — rebuild instead")
+    return _activate_build(settings, rows, np.asarray(vectors),
+                           list(legacy.get("books", [])),
+                           dict(legacy.get("languages", {})),
+                           source="migrate-chroma")
 
 
 def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:
@@ -302,20 +437,18 @@ def ensure_translation_packs(lang_map: dict[str, str],
                               ensure_fn=None) -> dict[tuple[str, str], bool]:
     """Pre-warm MarianMT models for every fan-out pair. Never raises.
 
-    Returns {(src, tgt): usable}. MarianMT models download from HF Hub on
-    first use and cache locally — no pack manager, no pivot, no manual setup.
-    Each failure is only logged — the index build already succeeded, and
-    retrieval falls back to the raw query. Injectable ensure_fn keeps
+    Returns {(src, tgt): usable}. Loads follow Settings.hf_offline (cache
+    only by default; `ragout models pull` fetches them). Each failure is
+    only logged — the index build already succeeded, and retrieval falls
+    back to the raw query. Injectable ensure_fn keeps
     tests offline.
     """
-    from .translate import translate as _translate
+    from .translate import translate_result
 
     def _default_ensure(src: str, tgt: str) -> bool:
-        try:
-            out = _translate("test", src, tgt)
-            return bool(out)
-        except Exception:
-            return False
+        # Status, not text: a missing model returns the input unchanged,
+        # and bool("test") reported every pair as ready.
+        return translate_result("test", src, tgt).translated
 
     ensure = ensure_fn or _default_ensure
     wanted: list[tuple[str, str]] = []

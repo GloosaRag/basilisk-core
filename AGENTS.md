@@ -47,15 +47,17 @@ Invariants (every change must keep them):
 
 - **One pipeline.** `ragout.api.RagEngine` (public facade over
   `pipeline.retrieve` + `pipeline.generate`) is the single entry point for
-  `ask.py` (CLI) and every external consumer (`ragout-server`, a separate
+  the `ragout` CLI and every external consumer (`ragout-server`, a separate
   repo); consumers import only `ragout.api`. No consumer re-implements
   retrieval or answering.
 - **Core only.** No web framework, HTTP API, UI or chat log in this repo —
   they live in `ragout-server` / `ragout-client`.
-- **Exact serving.** `search()` ranks with exact numpy cosine over Chroma
-  `get()` pages. Chroma is store + filter + persistence only. `hnsw:*`
-  params are vestigial. No ANN without the exact-vs-served check (§4 of
-  `ARCHITECTURE.md`).
+- **Exact serving.** `search()` ranks with exact numpy cosine over the
+  live index build (`store.ExactStore`: unit vectors + boolean filter
+  masks, loaded once per build). No ANN without the exact-vs-served check
+  (§4 of `ARCHITECTURE.md`). Builds switch atomically (`meta.json`
+  format 2); a format-1 (Chroma) index converts with
+  `ragout index --migrate`.
 - **Width invariance.** Fan-out splits k across languages so that
   `sum(per_lang_k) == width`; the Jev gate never sees more candidates.
 - **Raw query downstream.** Translation is retrieval-only; the Jev gate and
@@ -74,7 +76,8 @@ Invariants (every change must keep them):
 
 Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
 
-- `ask.py` — CLI, thin wrapper over the pipeline
+- `src/ragout/cli.py` — the `ragout` CLI over `ragout.api` (`ask.py` wraps
+  `ragout ask`)
 - `src/ragout/ingest.py` PDF → JSONL · `index.py` JSONL → Chroma + LangMap ·
   `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
   MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
@@ -145,7 +148,7 @@ already showed. Shared symbols that always need `impact` first:
 ## 5. Sources of truth (do not rely on memory)
 
 - **What is done / next:** `TODO.md`. Don't redo DONE work.
-- **Why things are the way they are:** `ARCHITECTURE.md`. §4 and §6 list
+- **Why things are the way they are:** `ARCHITECTURE.md`. §4 and §5 list
   killed experiments with numbers — **do not retry blindly**:
   HNSW/ANN serving, section breadcrumbs in chunk text, smaller chunks
   (800/120 stays), Argos pivot translation, NLLB-CT2 as primary backend,
@@ -165,12 +168,13 @@ already showed. Shared symbols that always need `impact` first:
 uv sync                                        # install
 uv run python -m unittest discover -s tests    # full suite — must stay green
 uv run python -m unittest tests.test_pipeline  # one file
-uv run python ask.py "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline
-uv run python -m ragout.retrieve "query" --k 5 [--hybrid]             # retrieval only, no LLM
+uv run ragout ask "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline (= ask.py)
+uv run ragout search "query" --k 5 [--vec]                         # retrieval only, no LLM
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
 uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
-uv run python -m ragout.ingest data/raw/Book.pdf --source-id book  # PDF -> JSONL
-uv run python -m ragout.index data/processed/book.jsonl     # JSONL -> Chroma
+uv run ragout ingest data/raw/Book.pdf --source-id book    # PDF -> JSONL
+uv run ragout index data/processed/book.jsonl              # JSONL -> Chroma
+uv run ragout models pull | status                         # fetch / check models
 ```
 
 Ingest/index rebuild the local index and download models — run them only
@@ -180,8 +184,9 @@ when the task needs it and the user approved.
 
 Enable once per clone: `git config core.hooksPath .githooks`.
 
-- `pre-commit` blocks the commit unless every staged `.py` file compiles
-  and the full unittest suite is green. It fails loudly if `uv` is missing
+- `pre-commit` blocks the commit unless every staged `.py` file compiles,
+  `ruff check` and `mypy` (strict modules in `pyproject.toml`) pass, and
+  the full unittest suite is green. It fails loudly if `uv` is missing
   instead of skipping.
 - `post-checkout` / `post-merge` run `codegraph sync -q` (if installed).
 - Never bypass with `--no-verify` unless the user explicitly asks.
@@ -293,7 +298,7 @@ Calibrate by size:
 ## 10. Checklist before finishing
 
 1. Scanned the area with codegraph before changing it? Nothing duplicated?
-2. Not a killed experiment (`ARCHITECTURE.md` §4/§6)? Not redoing DONE work?
+2. Not a killed experiment (`ARCHITECTURE.md` §4/§5)? Not redoing DONE work?
 3. Invariants (§1) intact: one pipeline, exact serving, width invariance,
    raw query downstream, fail-safe stages, honest empties?
 4. `codegraph impact` run for every changed shared symbol; consumers checked?

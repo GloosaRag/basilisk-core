@@ -11,9 +11,15 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from ragout import ingest
-from ragout.ingest import (_glue_headings, clean_block, clean_page_blocks,
-                           heuristic_matter, heuristic_page_type, hyphen_vocab,
-                           running_line_keys)
+from ragout.ingest import (
+    _glue_headings,
+    clean_block,
+    clean_page_blocks,
+    heuristic_matter,
+    heuristic_page_type,
+    hyphen_vocab,
+    running_line_keys,
+)
 
 
 class CleanBlockTest(unittest.TestCase):

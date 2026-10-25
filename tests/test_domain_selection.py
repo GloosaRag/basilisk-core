@@ -9,13 +9,11 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from toy_domain import TOY
-
 from ragout import llm, pipeline, settings
-from ragout.domain import (ONLY_DOMAIN, domain_filter, register,
-                           resolve_adapter, unregister)
+from ragout.domain import ONLY_DOMAIN, domain_filter, register, resolve_adapter, unregister
 from ragout.retrieve import cli_domain
 from ragout.settings import Settings
+from toy_domain import TOY
 
 
 class RecordingProvider(llm.LLMProvider):

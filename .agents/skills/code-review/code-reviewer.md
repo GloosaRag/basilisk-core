@@ -39,7 +39,7 @@ Repo invariants (any violation is Critical):
   exact-vs-served check, ARCHITECTURE.md §4).
 - Secrets: API keys never logged, printed, stored in chat logs or committed;
   BYOK keys stay request-scoped.
-- No retry of a killed experiment (ARCHITECTURE.md §4/§6) without new evidence.
+- No retry of a killed experiment (ARCHITECTURE.md §4/§5) without new evidence.
 
 Code quality: small pure functions, explicit/injectable dependencies, no god
 modules, error handling at boundaries, edge cases (empty book filter,

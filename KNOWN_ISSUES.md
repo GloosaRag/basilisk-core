@@ -73,14 +73,15 @@ from commits and docs keep pointing at the right entry.
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side
-   (`answer_payload()`, `/search`, `gate_summary`) left with `server.py` —
-   port it into `ragout-server` (see git history of `fix/known-issues`).
+   is ported: `ragout-server` `/v1/search` and the stream's `meta` event
+   return `query_lang`, `intent_confidence` and the gate counts.
 
 10. **Translation pre-warm invisible in server stdout (web) (fixed
     2026-10-21, moved).** The fix (`configure_logging()` + `/health`
-    `prewarm.details`) lived in `server.py` and must be ported into
-    `ragout-server`; the core still logs per-pair pre-warm lines via
-    `ragout.*` loggers.
+    `prewarm.details`) lived in the removed `server.py`. The core now
+    reports it: `RagEngine.warmup()` -> `WarmupReport` with a per-pair
+    status (no longer "ready" for a missing model, C7.1); exposing it in
+    `ragout-server` `/ready` is open there.
 
 11. **Task criterion names pytest, repo runs unittest (closed).**
     The criterion lived in the maintainer's local `.opencode/` task files,
@@ -97,12 +98,14 @@ from commits and docs keep pointing at the right entry.
     paraphrase still misses. Planned: per-adapter term glossary applied
     before/after translation, measured with `scripts/eval_lang_gap.py`.
 
-13. **Matter scan needs a Typesafe key (fallback 2026-10-21).**
-    Without `TYPESAFE_API_KEY` the Jev page classifier is unavailable; a
-    rule-based scan (`heuristic_page_type`) now tags boundary pages
+13. **Matter scan: rules by default, Jev only on request (2026-10-25).**
+    A rule-based scan (`heuristic_page_type`) tags boundary pages
     (legal/imprint -> Title, placeholder -> Blank, page-number lines -> TOC,
-    `term, 12` lines -> Index), Content unless evidence is strong. Weaker
-    than Jev on unusual front matter; tags only, nothing is deleted.
+    `term, 12` lines -> Index), Content unless evidence is strong. The Jev
+    page classifier sends page text to TypeSafe, so it runs only with
+    `ingest --jev-matter` (+ `TYPESAFE_API_KEY`); a key alone no longer
+    triggers it (TZ C4.4). Rules are weaker than Jev on unusual front
+    matter; tags only, nothing is deleted.
 
 14. **Default eval mode does not measure the production path (fixed
     2026-10-25).** `evals/run.py` now defaults to `--mode pipeline`

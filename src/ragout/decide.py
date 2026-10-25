@@ -10,14 +10,12 @@ Usage: gated = gate(query, hits)  # same hit dicts, filtered + annotated
 
 from __future__ import annotations
 
-import json
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .credentials import require_key
+from .decisions import DecisionSink, emit
 from .domain import DomainAdapter, resolve_adapter
-from .settings import get_settings
 
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
 MATTER_TEXT_CAP = 1500  # first chars per page (titles/headers live at the top)
@@ -71,21 +69,6 @@ def _client(api_key: str | None):
                           timeout=120.0)
 
 
-_LOG_LOCK = threading.Lock()
-
-
-def _log(record: dict) -> None:
-    """Append to the replay/debug trail (Settings.decision_log_path)."""
-    settings = get_settings()
-    if not settings.decision_log:
-        return
-    path = settings.decision_log_path
-    with _LOG_LOCK:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("a", encoding="utf-8") as f:
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-
 def _call(client, state: dict, questions: dict, model: str):
     """One system_one call with pinned-version fallback. Returns (resp, model_used).
 
@@ -103,7 +86,8 @@ def _call(client, state: dict, questions: dict, model: str):
         return client.system_one(state=state, questions=questions), "server-default"
 
 
-def _gate_one(client, questions, query: str, hit: dict, model: str) -> dict:
+def _gate_one(client, questions, query: str, hit: dict, model: str,
+              sink: DecisionSink | None = None) -> dict:
     state = {"query": query,
              "passage": {"id": hit["id"], "text": hit["text"][:2000],
                          "sourcebook": hit["metadata"].get("sourcebook"),
@@ -115,12 +99,13 @@ def _gate_one(client, questions, query: str, hit: dict, model: str) -> dict:
            "route": route(answers), "seconds": round(time.time() - t0, 2),
            "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
            "model": model}
-    _log(rec)
+    emit(sink, rec)
     return {"hit": hit, "answers": answers, "route": rec["route"]}
 
 
 def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
-         max_workers: int = 4, *, api_key: str | None = None) -> list[dict]:
+         max_workers: int = 4, *, api_key: str | None = None,
+         sink: DecisionSink | None = None) -> list[dict]:
     """Score hits, return gated records (hit + answers + route), ranked order.
 
     Small pool: the public endpoint rate-limits. Empty hits in -> empty out.
@@ -131,7 +116,8 @@ def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
     questions = gate_questions()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         return list(pool.map(
-            lambda h: _gate_one(client, questions, query, h, model), hits))
+            lambda h: _gate_one(client, questions, query, h, model, sink),
+            hits))
 
 
 def kept(gated: list[dict]) -> list[dict]:
@@ -160,7 +146,8 @@ def intent_question(adapter: DomainAdapter):
 
 def detect_intent(query: str, model: str = JEV_MODEL, *,
                   api_key: str | None = None,
-                  adapter: DomainAdapter | None = None) -> dict:
+                  adapter: DomainAdapter | None = None,
+                  sink: DecisionSink | None = None) -> dict:
     """Classify the query intent. Returns {intent, confidence, probs, model}.
 
     Raises on missing key / API failure — the caller falls back to the
@@ -178,7 +165,7 @@ def detect_intent(query: str, model: str = JEV_MODEL, *,
            "seconds": round(time.time() - t0, 2),
            "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
            "model": used}
-    _log(rec)
+    emit(sink, rec)
     return {"intent": a.choice, "confidence": a.confidence,
             "probs": dict(a.probabilities), "model": used}
 
@@ -193,10 +180,24 @@ def matter_question(adapter: DomainAdapter):
                   criteria=dict(adapter.page_criteria))
 
 
+def boundary_ranges(n_pages: int, cap: int) -> tuple[range, range]:
+    """Front and back matter-scan ranges, each at most `cap` pages. Pure.
+
+    They never overlap: a book shorter than 2*cap splits at its middle, so
+    no page is judged twice (each judgement is a paid call) and the back
+    scan does not re-read the front (TZ C4.4, CORE-61).
+    """
+    mid = (n_pages + 1) // 2
+    front = range(0, min(cap, mid))
+    back = range(n_pages - 1, max(n_pages - 1 - cap, mid - 1), -1)
+    return front, back
+
+
 def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                            cap: int = MATTER_SCAN_CAP, book: str = "", *,
                            api_key: str | None = None,
-                           adapter: DomainAdapter | None = None
+                           adapter: DomainAdapter | None = None,
+                           sink: DecisionSink | None = None
                            ) -> dict[int, dict]:
     """While-scan both ends until the first Content (inclusive).
 
@@ -205,6 +206,8 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
     are Content by definition (nobody claims otherwise).
     Raises on missing key / API failure — the caller defaults everything
     to Content (fail-safe: never eat content blindly).
+    `get_text(n)` is called from two worker threads: pass pre-extracted
+    strings, never a live PyMuPDF document (not thread-safe, CORE-60).
     """
     client = _client(api_key)
     question = matter_question(adapter or resolve_adapter(None))
@@ -221,7 +224,7 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                "seconds": round(time.time() - t0, 2),
                "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
                "model": used}
-        _log(rec)
+        emit(sink, rec)
         return {"page_type": a.choice, "confidence": a.confidence}
 
     def scan(indices) -> dict[int, dict]:
@@ -232,8 +235,7 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                 break
         return found
 
-    front = range(0, min(cap, n_pages))
-    back = range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)
+    front, back = boundary_ranges(n_pages, cap)
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_front, f_back = pool.submit(scan, front), pool.submit(scan, back)
         out = {}

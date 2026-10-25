@@ -56,9 +56,9 @@ transliteration invisibility, cross-book vocabulary).
 
 Principles (priority order):
 
-1. **Prebuild, never encode the corpus at runtime.** The SRD index is built
-   once by us and shipped as `data/index/chroma/`. Users never encode on
-   install. Uploads (`123.pdf`) are indexed as background jobs with a
+1. **Prebuild, never encode the corpus at runtime.** The index is built
+   offline (`ragout index`; books are not in the repo — copyright), never
+   during a query. Uploads (`123.pdf`) are indexed as background jobs with a
    progress bar (FastAPI BackgroundTasks / RQ), never blocking a request.
 2. **Cheapen the query encode — the only heavy piece of the live path.**
    Done via e5-small (118M, 189ms/query CPU — that WAS the validation the
@@ -197,8 +197,13 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
   relevant<0.45 exclude; evidence>0.55 include; else exclude). Policy =
   constants: re-routing costs zero API calls.
 - DecisionLog JSONL (their JsonCache idea = our DecisionLog): every
-  decision + confidence + tokens + latency; replay/debug free.
-- Wire point: ask.py flow between `hybrid_search` and `answer()`,
+  decision + confidence + tokens + latency; replay/debug free. Since TZ
+  C3.4 it is a port (`ragout.decisions.DecisionSink`): the library records
+  nothing by default, CLIs install `cli_sink()` (query hashed unless
+  `--log-queries`), a server binds a per-request sink; a sink failure
+  never changes a decision (a read-only data volume used to make every
+  gate call fail and silently fall back to ungated hits).
+- Wire point: `pipeline.apply_gate()` between retrieval and `answer()`,
   behind `--jev`. Model version pinned (`jev-1.13.0`; 1.12 retired mid-pilot —
   the fallback it forced is why pins exist).
   Parallel fan-out, small pool (rate limits).
@@ -227,16 +232,16 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
 - Phase 4: slot C, only for Medical STRICT.
 - Resolved: early-access key (`TYPESAFE_API_KEY`) obtained mid-project.
 
-## 5. Web architecture — moved out of the core
+## 3. Web architecture — moved out of the core
 
 Decision (2026-10-21): split into three repos (ADR-0001 in `ragout-server`
 `docs/adr/`). Context: the FastAPI + htmx app (`server.py`, `chatlog.py`,
 `templates/chat.html`) lived inside the core package, pulling web deps into
 every CLI/eval install and coupling UI releases to retrieval releases.
 Decision: this repo keeps only the RAG core (ingest → index → retrieve →
-gate → answer, `run_query`). `ragout-server` owns HTTP/SSE, BYOK key
-handling, translation pre-warm and the chat log, calling the core only
-through its `RagCore` adapter → `run_query`. `ragout-client` (React) owns
+gate → answer, behind the `ragout.api.RagEngine` facade). `ragout-server`
+owns HTTP/SSE, BYOK key handling and the query log, calling the core only
+through its `RagCore` adapter → `RagEngine`. `ragout-client` (React) owns
 the UI. Alternatives: keep a monorepo (rejected — web deps + mixed
 release cadence). Impact: dropped `fastapi`, `uvicorn`, `jinja2`,
 `streamlit` and the `ragout-server` script from the core; the old
@@ -250,7 +255,8 @@ goes to the LLM for humans to read).
 
 - **Baseline: stopwords.** Source: `stopwordsiso` (multilingual UA/RU/EN
   out of the box — better than hand lists). Shipped WITHOUT the planned
-  domain tail; instead a minimal `_KEEP_WORDS = {"long", "full"}` guard,
+  domain tail; instead a minimal keep-list guard (`DomainAdapter.keep_words`,
+  `{"long", "full"}` for D&D),
   because the EN list eats the long/short-rest and full/half-plate
   contrasts (measured before wiring). Applied to the query only, before
   both `encode()` and BM25 tokenize; fallback to the raw query if cleaning
@@ -271,7 +277,72 @@ goes to the LLM for humans to read).
   (language × length) separating the language gap from the length effect —
   so we never fix the wrong disease (length was acquitted this way).
 
-## 6. Query translation fan-out (language gap)
+## 4. Killed experiments (why, with numbers — do not retry blindly)
+
+- **HNSW ANN serving (killed 2026-10).** Three measured blindness episodes:
+  true 0.83-cosine neighbors absent even from top-50 while exact numpy
+  ranked them #0 (vectors/data verified perfect first: no NaN, unit norms,
+  stored==fresh). Same code+index served different results across rebuilds;
+  query micro-perturbations (`Як` dropped) flipped whole result sets.
+  Replaced with exact numpy cosine in `search()` (ms at 5k vectors; Chroma
+  kept as store + filter + persistence). Revisit ANN only when the corpus
+  grows 10-50x — with the exact-vs-served ritual as the acceptance gate.
+  Follow-up (2026-10-25, TZ C5.2-C5.4): Chroma left the query path too.
+  Context: every query fetched all filtered vectors from Chroma page by
+  page (p50 123 ms / p95 155 ms at 2,643 chunks, linear in size) and BM25
+  re-read the book JSONLs; Chroma's only advisories were in its HTTP
+  server we never ran. Decision: an index build is a snapshot
+  (`vectors.npy` + `chunks.jsonl`) loaded once per process; filters are
+  boolean masks; BM25 uses the same rows. Measured: p50 1.7 ms / p95
+  4-5 ms at 10k x 384 (synthetic). Builds are written beside the live
+  one and activated by an atomic `meta.json` switch; old indexes convert
+  without re-encoding (`ragout index --migrate`, the only `chromadb` use,
+  optional extra). Alternatives: keep Chroma as store (slower, a large
+  dependency for a key-value file); Qdrant/LanceDB (not needed at this
+  scale). Impact: same exact ranking; index format 2.
+   Revisit 2026-10-20 (`scratch/ann_probe.py`, 9 queries, same embedding +
+   same where both arms): translation fixed the cross-language slice —
+   both cleric queries 10/10 overlap, zero blind chunks — but blindness
+   persists same-language (grapple 2/10, fireball 4/10, blind chunks absent
+   even from ANN top-50). So the disease is not language clusters; suspect
+   entry-point sensitivity / small search_ef on defaults / where-filter
+   interacting with traversal. Numpy stays; cause investigation pending.
+   Cause found 2026-10-20 (`scratch/ann_probe.py --deep`, where x fetch
+   matrix): where-filter innocent (nofilter_n50 identical to where_n50);
+   n200 fetch rescues everything (grapple 8/8, fireball 6/6) with or
+   without where. So the graph reaches the chunks fine — ANN approximate
+   ranking just pushes exact-top-10 down to ranks 50-200 on these queries
+   and n=50 truncates them. Fix direction if ANN ever returns: over-fetch
+   (n~200) + exact rerank top-k, not entry-point tuning.
+- **Section breadcrumbs in chunk text (killed 2026-10).** Idea: prefix every
+  chunk with its section path (`Races > Dwarf`) so sections travel together.
+  Result: net-negative on golden (fireball PASS→FAIL, ua-long hyb 2→0) with
+  only narrow wins (en-short hyb 3→5). Mechanisms: (1) two-column pages
+  interleave blocks across columns, so nearest-preceding headings misattribute
+  (Fireball entry labeled `Fire Shield`); (2) shared prefixes compress the
+  similarity margins that precise queries rely on. Code removed entirely
+  (git history preserves it); primary objective (list recall)   unmoved.
+  Revisit only with column-aware heading assignment, not before.
+- **Smaller chunks (measured 2026-10, kept 800/120).** In-memory A/B over
+  identical pipeline (same cleaning/glue/encoder/stopwords/BM25/RRF/depth 50,
+  `scratch/chunk_size_experiment.py`): 800/120 → 17/6 PASS/FAIL;
+  500/75 → 14/9; 400/60 → 13/10, strictly monotonic decay. Mechanism:
+  fragmentation breaks name↔fact co-location that glued 800-char chunks
+  preserve (heading separated from `8d6`, price separated from `Латы`).
+  Latency side: bulk ~flat (42–46s, batching), per-query ~35ms everywhere
+  (one query vector dominates) — the only real win would be ~2x smaller LLM
+  context, not worth precision loss on factoids. `parse_pdf` keeps
+  `chunk_size`/`chunk_overlap` params for future experiments; prod default
+  stays 800/120, no rebuild needed.
+- **PyMuPDF `find_tables()` for table structure (measured 2026-10-21, not
+  shipped).** SRD 5.1 tables have no ruling lines. `strategy="lines"`
+  returns header-only 1-row tables (`Light Armor|Col2|…|Col8`);
+  `strategy="text"` cuts words across columns (`Heavy Ar|mor`); 696
+  "tables" on 87 pages at 36s per book. The linearized text keeps rows
+  contiguous (`Plate 1,500 gp 18 Str 15 Disadvantage 65 lb.`), so the
+  structured output would be strictly worse. Revisit only with a layout
+  model (e.g. `pymupdf_layout`) and a golden_qa A/B (KNOWN_ISSUES #3).
+## 5. Query translation fan-out (language gap)
 
 Observed: query language strongly shifts recall (UA `Які підкласи є у жерця`
 vs RU `Какие подклассы у жреца` hit different vector neighborhoods).
@@ -291,8 +362,9 @@ queries translate poorly). Models load from the local HF cache only while
 `Settings.hf_offline` (default, `RAGOUT_HF_OFFLINE=1`); an uncached pair falls
 back to the raw query. Correction (2026-10-25): the earlier "auto-download at
 index time" never worked — the import-time `HF_HUB_OFFLINE=1` blocked it
-(audit CORE-32). Downloads now need `RAGOUT_HF_OFFLINE=0` until the explicit
-`models pull` step lands (TZ task C7.1).
+(audit CORE-32). Models are fetched explicitly with `ragout models pull`
+(TZ C7.1); `translate_result()` reports `model_unavailable` instead of a
+silent raw-text fallback.
 Doctrine (2026-10-14): translation is precision, multilingual-e5 is the
 recall floor. Chunks stay native-language in one mixed index, so the
 encoder must stay multilingual — translation covers only the query side.
@@ -348,55 +420,3 @@ p95 latency under concurrent load, or short-query quality complaints persist —
 35ms saved is ~1% of a 3-7s RAG pipeline today, while +1GB image/RAM is paid
 on every deploy (see web-architecture cost reasoning).
 
-## 4. Killed experiments (why, with numbers — do not retry blindly)
-
-- **HNSW ANN serving (killed 2026-10).** Three measured blindness episodes:
-  true 0.83-cosine neighbors absent even from top-50 while exact numpy
-  ranked them #0 (vectors/data verified perfect first: no NaN, unit norms,
-  stored==fresh). Same code+index served different results across rebuilds;
-  query micro-perturbations (`Як` dropped) flipped whole result sets.
-  Replaced with exact numpy cosine in `search()` (ms at 5k vectors; Chroma
-  kept as store + filter + persistence). Revisit ANN only when the corpus
-  grows 10-50x — with the exact-vs-served ritual as the acceptance gate.
-   Revisit 2026-10-20 (`scratch/ann_probe.py`, 9 queries, same embedding +
-   same where both arms): translation fixed the cross-language slice —
-   both cleric queries 10/10 overlap, zero blind chunks — but blindness
-   persists same-language (grapple 2/10, fireball 4/10, blind chunks absent
-   even from ANN top-50). So the disease is not language clusters; suspect
-   entry-point sensitivity / small search_ef on defaults / where-filter
-   interacting with traversal. Numpy stays; cause investigation pending.
-   Cause found 2026-10-20 (`scratch/ann_probe.py --deep`, where x fetch
-   matrix): where-filter innocent (nofilter_n50 identical to where_n50);
-   n200 fetch rescues everything (grapple 8/8, fireball 6/6) with or
-   without where. So the graph reaches the chunks fine — ANN approximate
-   ranking just pushes exact-top-10 down to ranks 50-200 on these queries
-   and n=50 truncates them. Fix direction if ANN ever returns: over-fetch
-   (n~200) + exact rerank top-k, not entry-point tuning.
-- **Section breadcrumbs in chunk text (killed 2026-10).** Idea: prefix every
-  chunk with its section path (`Races > Dwarf`) so sections travel together.
-  Result: net-negative on golden (fireball PASS→FAIL, ua-long hyb 2→0) with
-  only narrow wins (en-short hyb 3→5). Mechanisms: (1) two-column pages
-  interleave blocks across columns, so nearest-preceding headings misattribute
-  (Fireball entry labeled `Fire Shield`); (2) shared prefixes compress the
-  similarity margins that precise queries rely on. Code removed entirely
-  (git history preserves it); primary objective (list recall)   unmoved.
-  Revisit only with column-aware heading assignment, not before.
-- **Smaller chunks (measured 2026-10, kept 800/120).** In-memory A/B over
-  identical pipeline (same cleaning/glue/encoder/stopwords/BM25/RRF/depth 50,
-  `scratch/chunk_size_experiment.py`): 800/120 → 17/6 PASS/FAIL;
-  500/75 → 14/9; 400/60 → 13/10, strictly monotonic decay. Mechanism:
-  fragmentation breaks name↔fact co-location that glued 800-char chunks
-  preserve (heading separated from `8d6`, price separated from `Латы`).
-  Latency side: bulk ~flat (42–46s, batching), per-query ~35ms everywhere
-  (one query vector dominates) — the only real win would be ~2x smaller LLM
-  context, not worth precision loss on factoids. `parse_pdf` keeps
-  `chunk_size`/`chunk_overlap` params for future experiments; prod default
-  stays 800/120, no rebuild needed.
-- **PyMuPDF `find_tables()` for table structure (measured 2026-10-21, not
-  shipped).** SRD 5.1 tables have no ruling lines. `strategy="lines"`
-  returns header-only 1-row tables (`Light Armor|Col2|…|Col8`);
-  `strategy="text"` cuts words across columns (`Heavy Ar|mor`); 696
-  "tables" on 87 pages at 36s per book. The linearized text keeps rows
-  contiguous (`Plate 1,500 gp 18 Str 15 Disadvantage 65 lb.`), so the
-  structured output would be strictly worse. Revisit only with a layout
-  model (e.g. `pymupdf_layout`) and a golden_qa A/B (KNOWN_ISSUES #3).

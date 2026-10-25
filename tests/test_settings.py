@@ -16,7 +16,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import decide, retrieve, settings
+from ragout import retrieve, settings
+from ragout.decisions import cli_sink
 from ragout.settings import DEFAULT_EMBEDDING_MODEL, Settings
 
 
@@ -84,17 +85,19 @@ class CwdIndependenceTest(unittest.TestCase):
                 mtime = retrieve._manifest_mtime()
         # Assert
         self.assertEqual(langs, {"b": "en"})
-        # Legacy relative path anchors at the data root's parent, not cwd.
-        self.assertEqual(books, [str(s.data_dir.parent / "b.jsonl")])
+        # Relative entries resolve against the data dir, never the cwd.
+        self.assertEqual(books, [str(s.data_dir / "b.jsonl")])
         self.assertIsNotNone(mtime)
 
 
 class DecisionLogTest(unittest.TestCase):
+    # Since TZ C3.4 the library records nothing by itself; the CLI sink
+    # carries the Settings.decision_log switch and path.
     def test_log_goes_to_settings_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = Settings(data_dir=Path(tmp))
             with settings.override(s):
-                decide._log({"k": 1})
+                cli_sink().record({"k": 1})
             rows = s.decision_log_path.read_text(encoding="utf-8")
         self.assertEqual(json.loads(rows), {"k": 1})
 
@@ -102,8 +105,51 @@ class DecisionLogTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             s = Settings(data_dir=Path(tmp), decision_log=False)
             with settings.override(s):
-                decide._log({"k": 1})
+                cli_sink().record({"k": 1})
             self.assertFalse(s.decision_log_path.exists())
+
+
+
+class ManifestPathTest(unittest.TestCase):
+    """Book paths survive moving the data dir (e.g. a /data volume)."""
+
+    def test_written_relative_inside_data_dir_absolute_outside(self):
+        from ragout.index import manifest_book_path
+        with tempfile.TemporaryDirectory() as tmp:
+            data = Path(tmp) / "data"
+            inside = data / "processed" / "b.jsonl"
+            outside = Path(tmp) / "elsewhere" / "c.jsonl"
+            self.assertEqual(manifest_book_path(inside, data),
+                             "processed/b.jsonl")
+            self.assertEqual(manifest_book_path(outside, data),
+                             str(outside.resolve()))
+
+    def test_resolve_new_legacy_and_absolute_entries(self):
+        from ragout.retrieve import resolve_book_path
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data"
+            (data / "processed").mkdir(parents=True)
+            new = data / "processed" / "b.jsonl"
+            new.write_text("{}")
+            self.assertEqual(resolve_book_path("processed/b.jsonl", data), new)
+            # Legacy manifests: "data/processed/b.jsonl" from the repo root.
+            self.assertEqual(
+                resolve_book_path("data/processed/b.jsonl", data), new)
+            self.assertEqual(resolve_book_path(str(new), data), new)
+
+    def test_moved_data_dir_still_resolves(self):
+        from ragout.index import manifest_book_path
+        from ragout.retrieve import resolve_book_path
+        with tempfile.TemporaryDirectory() as a, \
+                tempfile.TemporaryDirectory() as b:
+            built = Path(a) / "data"
+            entry = manifest_book_path(built / "processed" / "x.jsonl", built)
+            moved = Path(b) / "volume"
+            (moved / "processed").mkdir(parents=True)
+            (moved / "processed" / "x.jsonl").write_text("{}")
+            self.assertEqual(resolve_book_path(entry, moved),
+                             moved / "processed" / "x.jsonl")
 
 
 if __name__ == "__main__":

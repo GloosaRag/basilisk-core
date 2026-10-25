@@ -10,8 +10,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout.decide import THRESHOLDS, _call, route
 from typesafe_sdk import TypeSafeNotFoundError, TypeSafeRateLimitError
+
+from ragout.decide import THRESHOLDS, _call, route
 
 
 def answers(**overrides):

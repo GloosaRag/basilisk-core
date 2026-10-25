@@ -25,7 +25,8 @@ _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _LANG_RE = re.compile(r"^[a-z]{2,3}$")
 
 
-class GroundingPolicy(str, Enum):
+# str+Enum, not StrEnum: StrEnum changes str(member) — kept as released.
+class GroundingPolicy(str, Enum):  # noqa: UP042
     """How strictly answers must stay inside the retrieved passages.
 
     Declared now, enforced by later tasks (C9.6, C8.4): LOOSE is today's

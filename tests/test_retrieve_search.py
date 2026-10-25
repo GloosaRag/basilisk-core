@@ -1,4 +1,4 @@
-"""Unit tests for retrieve.search paging + BM25 cache key — all mocked."""
+"""Unit tests for retrieve.search over the snapshot store + BM25 cache key."""
 
 import sys
 import unittest
@@ -14,6 +14,7 @@ if str(SRC) not in sys.path:
 
 from ragout import retrieve, settings
 from ragout.settings import Settings
+from ragout.store import ExactStore, Row
 
 DOCS = [
     ("d0", [1.0, 0.0], "alpha text"),
@@ -22,40 +23,35 @@ DOCS = [
 ]
 
 
-def make_collection(docs):
-    col = MagicMock()
-
-    def _get(where=None, limit=None, offset=0, include=None):
-        page = docs[offset:offset + limit]
-        return {"ids": [d[0] for d in page],
-                "embeddings": [d[1] for d in page],
-                "metadatas": [{"page": i, "system": "dnd-5e",
-                               "sourcebook": "t"} for i, _ in enumerate(page)],
-                "documents": [d[2] for d in page]}
-
-    col.get.side_effect = _get
-    return col
+def make_store(docs, build="b1"):
+    """ExactStore over (id, unit vector, text) rows (TZ C5.3)."""
+    rows = [Row(d[0], d[2], {"page": i, "system": "dnd-5e", "sourcebook": "t"})
+            for i, d in enumerate(docs)]
+    vectors = np.array([d[1] for d in docs], dtype=np.float32).reshape(len(docs), 2)
+    norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return ExactStore(build, vectors / norms, rows)
 
 
-def run_search(col, **kwargs):
-    with patch("chromadb.PersistentClient") as PC, \
+def run_search(store, **kwargs):
+    with patch.object(retrieve, "open_index", return_value=store), \
          patch("ragout.index.load_encoder") as LE:
-        PC.return_value.get_collection.return_value = col
         LE.return_value = (None, lambda texts: np.array(
             [[1.0, 0.0]], dtype=np.float32))
         return retrieve.search("q", **kwargs)
 
 
-class SearchPaginationTest(unittest.TestCase):
-    def test_ranks_across_pages(self):
-        with patch.object(retrieve, "_SEARCH_PAGE_SIZE", 2):
-            hits = run_search(make_collection(DOCS), k=2)
-        # sims vs [1,0]: d0=1.0, d2=0.7, d1=0.0
+class ExactSearchTest(unittest.TestCase):
+    # Replaces the Chroma page-by-page test: the snapshot store ranks all
+    # filtered rows exactly (C5.3), no paging left to test.
+    def test_ranks_exactly(self):
+        hits = run_search(make_store(DOCS), k=2)
+        # sims vs [1,0]: d0=1.0, d2=0.707, d1=0.0
         self.assertEqual([h["id"] for h in hits], ["d0", "d2"])
         self.assertAlmostEqual(hits[0]["score"], 1.0)
 
-    def test_empty_index_returns_empty(self):
-        self.assertEqual(run_search(make_collection([]), k=5), [])
+    def test_empty_filter_returns_empty(self):
+        self.assertEqual(run_search(make_store(DOCS), k=5, sourcebooks=[]), [])
 
 
 class ManifestMtimeTest(unittest.TestCase):
@@ -64,15 +60,14 @@ class ManifestMtimeTest(unittest.TestCase):
         with settings.override(missing):
             self.assertIsNone(retrieve._manifest_mtime())
 
-    def test_cache_rebuilds_after_manifest_change(self):
+    def test_bm25_cache_rebuilds_after_a_new_build(self):
+        # Was keyed on the manifest mtime; now on the build id (C5.4).
         retrieve._BM25_CACHE.clear()
         self.addCleanup(retrieve._BM25_CACHE.clear)
-        chunks = [{"text": "alpha beta", "system": "dnd-5e",
-                   "sourcebook": "t", "page": 0}]
-        with patch.object(retrieve, "_index_books", return_value=["b.jsonl"]), \
-             patch("ragout.index.load_chunks", return_value=chunks), \
-             patch("rank_bm25.BM25Okapi") as BM25, \
-             patch.object(retrieve, "_manifest_mtime", side_effect=[1, 1, 2]):
+        builds = [make_store(DOCS, "b1"), make_store(DOCS, "b1"),
+                  make_store(DOCS, "b2")]
+        with patch.object(retrieve, "open_index", side_effect=builds), \
+             patch("rank_bm25.BM25Okapi") as BM25:
             retrieve._bm25_for_system("dnd-5e")
             retrieve._bm25_for_system("dnd-5e")
             self.assertEqual(BM25.call_count, 1)
@@ -126,6 +121,24 @@ class HybridRRFTest(unittest.TestCase):
                           return_value=(None, [], [])):
             hits = retrieve.hybrid_search("query", k=2, depth=3)
         self.assertEqual(hits, vec_hits[:2])
+
+    def test_zero_score_docs_get_no_bm25_vote(self):
+        # TZ C6.1: with some BM25 signal, docs that match no query term
+        # (score 0) must not fill the BM25 ranking and earn RRF votes.
+        vec_hits = [{"id": "x", "text": "vec x", "metadata": {},
+                     "score": 0.9, "page": 0}]
+        pool = [{"text": t, "system": "dnd-5e", "sourcebook": "s", "page": i}
+                for i, t in enumerate(["bm25 x", "bm25 y", "bm25 z"])]
+        bm25 = MagicMock()
+        bm25.get_scores.return_value = [0.0, 2.0, 0.0]
+        with patch.object(retrieve, "search", return_value=vec_hits), \
+             patch.object(retrieve, "_bm25_for_system",
+                          return_value=(bm25, pool, ["x", "y", "z"])), \
+             patch.object(retrieve, "_content_words", return_value="query"):
+            hits = retrieve.hybrid_search("query", k=3, depth=3)
+        self.assertEqual(sorted(h["id"] for h in hits), ["x", "y"])
+        x = next(h for h in hits if h["id"] == "x")
+        self.assertAlmostEqual(x["score"], 1.0 / 61)  # vector vote only
 
 
 class PerBookSearchTest(unittest.TestCase):
