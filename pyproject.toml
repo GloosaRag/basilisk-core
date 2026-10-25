@@ -101,6 +101,7 @@ files = [
     "src/ragout/store.py",
     "src/ragout/diagnostics.py",
     "src/ragout/cancel.py",
+    "src/ragout/citations.py",
     "src/ragout/language.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.

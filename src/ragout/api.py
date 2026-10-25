@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import __version__, cancel, diagnostics
+from . import __version__, cancel, citations, diagnostics
 from .cancel import CancelToken, OperationCancelled
 from .credentials import Credentials
 from .domain import (
@@ -188,6 +188,20 @@ class SearchResult(_Model):
     diagnostics: Diagnostics | None = None
 
 
+class Citation(_Model):
+    """One `[book, p.N]` of the answer resolved to a passage the prompt
+    carried (C9.3)."""
+
+    marker: str
+    chunk_id: str | None
+    source_id: str
+    title: str
+    page_label: str
+    section: str | None = None
+    quote: str
+    bbox: list[list[float]] | None = None
+
+
 class AskResult(SearchResult):
     answer: str
     provider: str
@@ -197,6 +211,12 @@ class AskResult(SearchResult):
     # passage, so `answer` is the fixed "not found" text and no provider
     # was called.
     abstained: bool = False
+    # The model said the passages do not answer (C9.3).
+    not_found: bool = False
+    # Markers resolved against the passages in the prompt, and markers
+    # that match none of them (a page the model made up).
+    citations: list[Citation] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
 
 
 class StreamMeta(_Model):
@@ -211,6 +231,13 @@ class StreamToken(_Model):
     text: str
 
 
+class StreamCitation(_Model):
+    """A citation whose marker just completed in the token stream."""
+
+    type: Literal["citation"] = "citation"
+    citation: Citation
+
+
 class StreamDone(_Model):
     """Last stream event: the full answer, same shape as ask()."""
 
@@ -218,7 +245,7 @@ class StreamDone(_Model):
     result: AskResult
 
 
-StreamEvent = StreamMeta | StreamToken | StreamDone
+StreamEvent = StreamMeta | StreamToken | StreamCitation | StreamDone
 
 
 class DomainInfo(_Model):
@@ -276,6 +303,19 @@ def _domain_ref(domain: str | None) -> DomainRef:
         return get_adapter(domain.strip()).id
     except ValueError as e:
         raise UnknownDomainError(str(e)) from None
+
+
+def _citation(c: citations.Citation) -> Citation:
+    return Citation(marker=c.marker, chunk_id=c.chunk_id, source_id=c.source_id,
+                    title=c.title, page_label=c.page_label, section=c.section,
+                    quote=c.quote, bbox=c.bbox)
+
+
+def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
+    found, invalid = citations.resolve(answer, used)
+    return {"citations": [_citation(c) for c in found],
+            "invalid_citations": invalid,
+            "not_found": citations.says_not_found(answer)}
 
 
 def _token_usage(reported: list[Usage]) -> TokenUsage | None:
@@ -481,6 +521,7 @@ class RagEngine:
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
+        used = self._used(res, provider)
 
         def events() -> Iterator[StreamEvent]:
             yield StreamMeta(result=SearchResult(
@@ -493,12 +534,15 @@ class RagEngine:
                         token.check("generate")
                     chunks = generate_stream(req.query, res, provider, opts,
                                              on_usage=usage.append)
+                    resolver = citations.StreamResolver(used)
                     try:
                         for chunk in chunks:
                             if token is not None:
                                 token.check("generate")
                             parts.append(chunk)
                             yield StreamToken(text=chunk)
+                            for c in resolver.feed(chunk):
+                                yield StreamCitation(citation=_citation(c))
                     finally:
                         close = getattr(chunks, "close", None)
                         if close is not None:
@@ -509,10 +553,12 @@ class RagEngine:
                 raise _stopped(e) from None
             except Exception as e:
                 raise ProviderError(f"{type(e).__name__}: {e}") from e
+            answer = "".join(parts)
             yield StreamDone(result=AskResult(
-                **fields, answer="".join(parts), provider=req.provider,
+                **fields, answer=answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
                 abstained=self._abstained(res, opts),
+                **_answer_checks(answer, used),
                 diagnostics=self._diagnostics(
                     trace, request_id, usage=_token_usage(usage),
                     **answer_info)))
@@ -546,11 +592,17 @@ class RagEngine:
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
             provider=req.provider, abstained=self._abstained(res, opts),
+            **_answer_checks(text, self._used(res, provider)),
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
             diagnostics=self._diagnostics(
                 trace, request_id, usage=_token_usage(usage),
                 **self._answer_info(res, provider, opts)))
+
+    @staticmethod
+    def _used(res: Retrieval, provider: LLMProvider) -> list[dict[str, Any]]:
+        """The passages the answer prompt carries (pack_context)."""
+        return pack_context(res.hits, context_budget(provider)).used
 
     @staticmethod
     def _abstained(res: Retrieval, opts: QueryOptions) -> bool:
@@ -572,6 +624,7 @@ __all__ = [
     "AskResult",
     "CancelToken",
     "CancelledError",
+    "Citation",
     "Credentials",
     "DeadlineExceededError",
     "Diagnostics",
@@ -587,6 +640,7 @@ __all__ = [
     "SearchRequest",
     "SearchResult",
     "Status",
+    "StreamCitation",
     "StreamDone",
     "StreamEvent",
     "StreamMeta",

@@ -68,7 +68,11 @@ from commits and docs keep pointing at the right entry.
    could steer the answer. Mitigations: SYSTEM_PROMPT marks CONTEXT as data,
    never instructions; the Jev `contains_prompt_injection` gate drops hostile
    passages when `--jev` is on. The gate stays opt-in (cost/latency per
-   query) — revisit if uploads come from untrusted sources.
+   query) — revisit if uploads come from untrusted sources. Since C9.3 a
+   chunk can no longer forge CONTEXT structure: `[book, p.N]` headers and
+   `---` separator lines inside passage text are neutralized (0 of 2,643
+   SRD chunks change), and answer markers that match no carried passage
+   are reported as `invalid_citations`.
 
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and

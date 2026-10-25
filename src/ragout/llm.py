@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from ._cache import KeyedCache
+from .citations import neutralize
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 
@@ -390,7 +391,8 @@ def _tag(c: dict) -> str:
 
 
 def _passage(c: dict) -> str:
-    return f"{_tag(c)}\n{c.get('text', '')}"
+    # The text is neutralized (C9.3): it cannot forge a header or separator.
+    return f"{_tag(c)}\n{neutralize(str(c.get('text', '')))}"
 
 
 @dataclass(frozen=True)

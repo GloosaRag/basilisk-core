@@ -6,6 +6,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Structured citations (C9.3): `AskResult.citations` (`Citation`: marker,
+  chunk id, source, title, page label, section, quote, bbox) resolved
+  against the passages the prompt carried, `invalid_citations` for pages
+  the model made up, `not_found` when the model refuses; `StreamCitation`
+  events as markers complete in the stream. Passage text is neutralized
+  so a chunk cannot forge a `[book, p.N]` header or `---` separator (no
+  SRD chunk changes; the D&D prompt format is unchanged). ragout-server
+  must pass `citation` events and the new fields on its next core bump.
+  The >= 95% valid-citation target needs the answer harness (C11.7).
 - Grounding policy (C9.6): STANDARD / STRICT domains get stricter answer
   rules (no outside knowledge, a bare "Not found" instead of a guess) and
   answer an empty CONTEXT with a fixed localized refusal without calling
