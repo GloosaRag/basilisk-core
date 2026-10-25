@@ -509,6 +509,526 @@
     "Як лікувати гіпертонію за протоколом HEARTS?": {},
     "Що вміє клас Blood Hunter в цих правилах?": {}
    }
+  },
+  "pipeline/scoped": {
+   "mode": "pipeline",
+   "scope": "scoped",
+   "k": "per-intent",
+   "fingerprint": "0bd3b6b3105c",
+   "index": {
+    "books": [
+     "srd51"
+    ],
+    "model": "intfloat/multilingual-e5-small",
+    "count": 2643
+   },
+   "entries": {
+    "g001": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g002": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g003": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g004": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g005": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g006": {},
+    "g007": {},
+    "g008": {
+     "hit": false,
+     "recall": 0.4444444444444444,
+     "first_rank": 1,
+     "junk": 1,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "g009": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "g010": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g011": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 2,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g012": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g013": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g014": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g015": {
+     "completed": true
+    },
+    "g016": {
+     "completed": true
+    },
+    "g017": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "sources_ok": false
+    },
+    "g018": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g019": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g020": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g021": {
+     "hit": false,
+     "recall": 0.2222222222222222,
+     "first_rank": 4,
+     "junk": 0,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "g022": {},
+    "g023": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g024": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g025": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g026": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "min_recall_ok": false
+    },
+    "g027": {},
+    "g028": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g029": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g030": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g031": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g032": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g033": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0
+    },
+    "g034": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g035": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 6,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g036": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "g037": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "min_recall_ok": false
+    },
+    "g038": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g039": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g040": {},
+    "g041": {}
+   }
+  },
+  "pipeline/all": {
+   "mode": "pipeline",
+   "scope": "all",
+   "k": "per-intent",
+   "fingerprint": "0bd3b6b3105c",
+   "index": {
+    "books": [
+     "srd51"
+    ],
+    "model": "intfloat/multilingual-e5-small",
+    "count": 2643
+   },
+   "entries": {
+    "g001": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g002": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 4,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g003": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g004": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g005": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g006": {},
+    "g007": {},
+    "g008": {
+     "hit": false,
+     "recall": 0.4444444444444444,
+     "first_rank": 1,
+     "junk": 1,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "g009": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "g010": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g011": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 2,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g012": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g013": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g014": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g015": {
+     "completed": true
+    },
+    "g016": {
+     "completed": true
+    },
+    "g017": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "sources_ok": false
+    },
+    "g018": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g019": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g020": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g021": {
+     "hit": false,
+     "recall": 0.2222222222222222,
+     "first_rank": 4,
+     "junk": 0,
+     "min_recall_ok": false,
+     "wrong_book": 0.0
+    },
+    "g022": {},
+    "g023": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g024": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g025": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g026": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 1,
+     "min_recall_ok": false,
+     "wrong_book": 1.0
+    },
+    "g027": {},
+    "g028": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g029": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g030": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g031": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g032": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g033": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 1.0
+    },
+    "g034": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g035": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 6,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g036": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 1,
+     "junk": 0,
+     "min_recall_ok": true,
+     "wrong_book": 0.0
+    },
+    "g037": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "min_recall_ok": false,
+     "wrong_book": 1.0
+    },
+    "g038": {
+     "hit": false,
+     "recall": 0.0,
+     "first_rank": null,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g039": {
+     "hit": true,
+     "recall": 1.0,
+     "first_rank": 0,
+     "junk": 0,
+     "wrong_book": 0.0
+    },
+    "g040": {},
+    "g041": {}
+   }
   }
  }
 }
