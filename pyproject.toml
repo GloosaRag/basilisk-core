@@ -1,7 +1,7 @@
 [project]
 name = "ragout"
-version = "0.1.0"
-description = "Universal RAG for TTRPG rulebooks (D&D, Cyberpunk RED, ...) - EN books, UA answers"
+version = "0.2.0"
+description = "Multilingual RAG core with pluggable domain adapters (D&D first)"
 readme = "README.md"
 authors = [
     { name = "Hlib Kyba", email = "hlib.kyba@student.tuke.sk" }
