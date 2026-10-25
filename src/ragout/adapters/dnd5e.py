@@ -9,7 +9,7 @@ in every indexed chunk and in evals/golden_qa.json.
 
 from __future__ import annotations
 
-from ragout.domain import DomainAdapter, GroundingPolicy
+from ragout.domain import DomainAdapter, GroundingPolicy, StopwordPolicy
 
 ADAPTER = DomainAdapter(
     id="dnd-5e",
@@ -43,6 +43,10 @@ ADAPTER = DomainAdapter(
     # Stopwordsiso eats these, but evals need the long/short rest and
     # full/half plate contrasts. Measured, not guessed.
     keep_words=frozenset({"long", "full"}),
+    # Measured (C6.7, 2026-10-25): keeping stopwords in the vector query
+    # moved the golden set SAME 30 / BETTER 3 / REGRESSION 2 ("Які раси
+    # доступні…", "List all races") — so D&D strips on both paths.
+    stopwords=StopwordPolicy.ALL,
     blank_markers=("intentionally left blank",),
     legal_markers=("legal information", "creative commons",
                    "all rights reserved", "copyright", "isbn", "©",

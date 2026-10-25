@@ -262,6 +262,16 @@ goes to the LLM for humans to read).
   both `encode()` and BM25 tokenize; fallback to the raw query if cleaning
   empties it. Harness verdict: neutral (12/3/2, all SAME) — kept on ~zero
   cost/risk, kill criterion stays armed.
+- **Stopwords are a domain setting (C6.7, 2026-10-25).** The blind list
+  also hit the vector query of every domain: "Is aspirin contraindicated
+  before surgery or not?" searched for "aspirin contraindicated surgery
+  not?". `DomainAdapter.stopwords` (`StopwordPolicy`): `off` (default for
+  new domains), `lexical` (BM25 only), `all` (BM25 + vector query).
+  Measured for D&D on the golden set: keeping stopwords in the vector
+  query gave SAME 30 / BETTER 3 / REGRESSION 2 (PASS 21 vs 20, but "Які
+  раси доступні…" FAILs and "List all races" drops) — so D&D stays `all`.
+  Searching every domain (`system=None`) strips a path only if every
+  domain does. Gate and answer prompt get the raw query regardless.
 - **Known flaw of the layer.** Blind lists cut without context — classic
   `to be or not to be` → empty. Prepositions carrying meaning
   (`під водою`) die alongside junk. So stopwords are a first-line

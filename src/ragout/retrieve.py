@@ -90,6 +90,20 @@ def _validate_depth(depth: int) -> None:
         raise ValueError(f"depth must be >= 1, got {depth}")
 
 
+def _retrieval_text(query: str, system: str | None, path: str) -> str:
+    """The query one retrieval path ("vector" | "lexical") sees (C6.7).
+
+    Stopwords are stripped only where the domain's StopwordPolicy says so;
+    system=None ("all") strips a path only if every domain does — never
+    eat a word some domain needs.
+    """
+    adapters = ([resolve_adapter(system)] if system is not None
+                else list_adapters())
+    if not adapters or not all(getattr(a.stopwords, path) for a in adapters):
+        return query
+    return _content_words(query, _keep_words(system))
+
+
 def _keep_words(system: str | None) -> frozenset[str]:
     """Stopword exemptions from the domain adapter; system=None ("all")
     -> union over every registered domain."""
@@ -138,7 +152,7 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
 
     store = open_index()
     _, encode_queries = load_encoder()
-    q_emb = encode_queries([_content_words(query, _keep_words(system))])
+    q_emb = encode_queries([_retrieval_text(query, system, "vector")])
     # Exact cosine over the filtered rows (ARCHITECTURE §4: ANN serving was
     # entry-sensitive). An empty book list matches nothing (honest empty),
     # never "no filter"; content_only is opt-in (measured mixed).
@@ -262,7 +276,7 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
-    q_tok = _tokenize(_content_words(query, _keep_words(system)))
+    q_tok = _tokenize(_retrieval_text(query, system, "lexical"))
     scores = bm25.get_scores(q_tok)
     if not q_tok or max(scores) == min(scores):
         # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,

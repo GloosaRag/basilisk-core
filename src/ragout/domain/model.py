@@ -38,6 +38,29 @@ class GroundingPolicy(str, Enum):  # noqa: UP042
     STRICT = "strict"
 
 
+class StopwordPolicy(str, Enum):  # noqa: UP042
+    """Which retrieval paths drop stopwords from the query (C6.7).
+
+    OFF by default: a blind list eats words that carry meaning in other
+    domains ("Is aspirin contraindicated before surgery?" loses "before",
+    audit CORE-38). LEXICAL strips for BM25 only; ALL also strips the
+    vector query. The Jev gate and the answer prompt always get the raw
+    query, whatever the policy.
+    """
+
+    OFF = "off"
+    LEXICAL = "lexical"
+    ALL = "all"
+
+    @property
+    def lexical(self) -> bool:
+        return self is not StopwordPolicy.OFF
+
+    @property
+    def vector(self) -> bool:
+        return self is StopwordPolicy.ALL
+
+
 def _frozen_map(name: str, value: Mapping[str, str],
                 labels: tuple[str, ...] | None = None) -> Mapping[str, str]:
     """Validate a label -> text mapping and freeze it. Pure."""
@@ -66,6 +89,7 @@ class DomainAdapter:
     page_question: str  # matter judge question, e.g. "What kind of page..."
     page_criteria: Mapping[str, str]  # PAGE_LABELS -> description
     keep_words: frozenset[str] = frozenset()  # never stopword-stripped
+    stopwords: StopwordPolicy = StopwordPolicy.OFF
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
@@ -99,6 +123,7 @@ class DomainAdapter:
         set_(self, "legal_markers",
              tuple(m.lower() for m in self.legal_markers))
         set_(self, "grounding", GroundingPolicy(self.grounding))
+        set_(self, "stopwords", StopwordPolicy(self.stopwords))
 
     def __repr__(self) -> str:
         return f"DomainAdapter(id={self.id!r}, version={self.version!r})"

@@ -6,6 +6,10 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- Stopwords are a domain setting (C6.7): `DomainAdapter.stopwords`
+  (`StopwordPolicy` off | lexical | all, default off), so a new domain's
+  vector query keeps "before", "without", "no". D&D stays `all`: raw
+  vector queries measured SAME 30 / BETTER 3 / REGRESSION 2.
 - Fan-out leaves no empty slots (C6.6): a language group that runs out
   hands its unused share to the groups that filled theirs (`refill`,
   re-searched with a larger k only when needed). k=10 over a 2-chunk EN

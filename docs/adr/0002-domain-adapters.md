@@ -47,6 +47,8 @@ a re-index and a new baseline, which this change must not require.
      for the page-matter judge (labels `TOC/Title/Index/Content/Blank` stay
      core-owned);
    - `keep_words` — words exempt from stopword removal (BM25);
+   - `stopwords` — `off | lexical | all`: which retrieval paths strip
+     stopwords (C6.7; default `off`, D&D `all` as measured);
    - `blank_markers`, `legal_markers` — rule-based page classification;
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
      current behavior, `LOOSE`, is implemented in this step).
