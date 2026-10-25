@@ -5,6 +5,17 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Added
+- Chunk schema 2 (C5.1, C4.2): `parse_pdf` adds `schema`, `chunk_id`
+  (sha256 of document bytes + page + start + text — re-chunking one page
+  never renames the others), `doc_id`, `doc_sha256`, `page_index`,
+  `page_label` (PDF page label, else the printed margin number, else
+  index + 1), `char_start`/`char_end` (into the heading-glued page text)
+  and `bbox` (rects of the PDF blocks the chunk spans). Chunk text is
+  unchanged: on SRD 5.1 all 2,643 texts, pages and page types equal the
+  schema-1 JSONL. The index uses `chunk_id` and keeps label, offsets and
+  bbox on each row; schema-1 JSONLs still index with their old ids.
+
 ### Removed
 - `fasttext` (never imported — fast-langdetect bundles fasttext-predict;
   it forced a C++ build) and the unused `model2vec` encoder branch.
