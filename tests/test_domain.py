@@ -11,14 +11,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from toy_domain import TOY
 
 from ragout.domain import (DomainAdapter, GroundingPolicy, get_adapter,
-                           list_adapters, register, registry, unregister)
+                           list_adapters, register, registry,
+                           resolve_adapter, unregister)
 
 
 def toy_kwargs(**over):
     base = dict(id=TOY.id, title=dict(TOY.title), version=TOY.version,
                 query_languages=TOY.query_languages,
-                answer_prompt=TOY.answer_prompt,
+                answer_role=TOY.answer_role, answer_style=TOY.answer_style,
                 intent_criteria=dict(TOY.intent_criteria),
+                page_question=TOY.page_question,
                 page_criteria=dict(TOY.page_criteria))
     base.update(over)
     return base
@@ -30,7 +32,7 @@ class ContractTest(unittest.TestCase):
         self.assertEqual(TOY.blank_markers, ("this page left blank",))
         self.assertIs(TOY.grounding, GroundingPolicy.STANDARD)
         with self.assertRaises(FrozenInstanceError):
-            TOY.answer_prompt = "x"
+            TOY.answer_role = "x"
         with self.assertRaises(TypeError):
             TOY.intent_criteria["factual"] = "x"
 
@@ -57,7 +59,8 @@ class ContractTest(unittest.TestCase):
         for over, msg in [({"id": "Bad Id"}, "Bad Id"),
                           ({"query_languages": ()}, "query_languages"),
                           ({"query_languages": ("EN",)}, "EN"),
-                          ({"answer_prompt": "  "}, "answer_prompt"),
+                          ({"answer_role": "  "}, "answer_role"),
+                          ({"page_question": ""}, "page_question"),
                           ({"version": ""}, "version"),
                           ({"title": {}}, "title"),
                           ({"grounding": "lax"}, "lax")]:
@@ -96,6 +99,21 @@ class RegistryTest(unittest.TestCase):
     def test_rejects_non_adapter(self):
         with self.assertRaises(TypeError):
             register({"id": "x"})
+
+
+class ResolveTest(unittest.TestCase):
+    def test_explicit_id_wins(self):
+        self.assertEqual(resolve_adapter("dnd-5e").id, "dnd-5e")
+
+    def test_none_uses_the_only_domain(self):
+        self.assertEqual([a.id for a in list_adapters()], ["dnd-5e"])
+        self.assertEqual(resolve_adapter(None).id, "dnd-5e")
+
+    def test_none_with_several_domains_fails_loudly(self):
+        register(TOY)
+        self.addCleanup(unregister, TOY.id)
+        with self.assertRaisesRegex(ValueError, "dnd-5e.*toy-docs"):
+            resolve_adapter(None)
 
 
 class FakeEntryPoint:

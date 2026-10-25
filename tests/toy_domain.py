@@ -18,7 +18,8 @@ TOY = DomainAdapter(
     title={"en": "Toy product docs", "uk": "Тестова документація"},
     version="1",
     query_languages=("en",),
-    answer_prompt="You answer questions about the Toy product manual.",
+    answer_role="You answer questions about the Toy product manual.",
+    answer_style="Quote setting names exactly as written.\n",
     intent_criteria={
         "list_all": "Asks to list every option, setting or command",
         "factual": "Asks for one value, limit or default",
@@ -26,6 +27,7 @@ TOY = DomainAdapter(
         "out_of_scope": "Not about the Toy product",
         "chitchat": "Greeting or thanks, no question",
     },
+    page_question="What kind of manual page is this?",
     page_criteria={
         "TOC": "Contents page", "Title": "Cover or legal page",
         "Index": "Keyword index", "Content": "Manual text",

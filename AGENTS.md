@@ -77,7 +77,10 @@ Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
   `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
   MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
   matter scan · `llm.py` Gemini/Groq providers + answer prompt ·
-  `pipeline.py` shared `run_query`
+  `pipeline.py` shared `run_query` · `settings.py` paths/models from
+  `RAGOUT_*` · `credentials.py` per-request API keys (BYOK) ·
+  `domain/` DomainAdapter + registry (ADR-0002) · `adapters/dnd5e.py`
+  adapter #1 (all D&D wording lives here, nowhere else)
 - `tests/` — unittest suite · `evals/` — golden_qa + $0 retrieval harness ·
   `scripts/` — language-gap diagnostics
 - `TODO.md` roadmap · `ARCHITECTURE.md` decisions with numbers ·

@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from .index import COLLECTION_NAME, UNKNOWN_LANG
+from .domain import list_adapters, resolve_adapter
 from .settings import get_settings
 from .translate import Translator, create_translator
 
@@ -42,9 +43,6 @@ _BM25_CACHE: dict = {}
 _SOURCEBOOKS_CACHE: dict = {}
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
 _STOP_SETS: dict[str, set] = {}
-# Words stopwordsiso eats but our evals need (EN list drops the long/short
-# rest and full/half plate contrasts). Measured, not guessed.
-_KEEP_WORDS = frozenset({"long", "full"})
 # One Chroma get() page: bounded fetches instead of a single unbounded call.
 # Exact ranking over pages stays deterministic; growth never OOMs one call.
 _SEARCH_PAGE_SIZE = 5_000
@@ -62,7 +60,15 @@ def _validate_depth(depth: int) -> None:
         raise ValueError(f"depth must be >= 1, got {depth}")
 
 
-def _content_words(query: str) -> str:
+def _keep_words(system: str | None) -> frozenset[str]:
+    """Stopword exemptions from the domain adapter; system=None ("all")
+    -> union over every registered domain."""
+    if system is not None:
+        return resolve_adapter(system).keep_words
+    return frozenset().union(*(a.keep_words for a in list_adapters()))
+
+
+def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
     """Strip stopwords for RETRIEVAL paths only (vector encode + BM25).
 
     Never applied to the Jev gate, the answer prompt, or language ID inputs:
@@ -83,7 +89,7 @@ def _content_words(query: str) -> str:
     except Exception:
         return query
     kept = [w for w in query.split()
-            if w.lower() not in stops or w.lower() in _KEEP_WORDS]
+            if w.lower() not in stops or w.lower() in keep_words]
     return " ".join(kept) if kept else query
 
 
@@ -103,7 +109,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     from .index import load_encoder
 
     _, encode_queries = load_encoder()
-    q_emb = encode_queries([_content_words(query)])
+    q_emb = encode_queries([_content_words(query, _keep_words(system))])
     client = chromadb.PersistentClient(path=str(get_settings().chroma_dir))
     # get_collection (not get_or_create): searching a missing index must fail
     # loudly and tell you to run Step 3, not silently create an empty one.
@@ -278,7 +284,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
-    q_tok = _tokenize(_content_words(query))
+    q_tok = _tokenize(_content_words(query, _keep_words(system)))
     scores = bm25.get_scores(q_tok)
     if not q_tok or max(scores) == min(scores):
         # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,

@@ -59,8 +59,10 @@ class DomainAdapter:
     title: Mapping[str, str]  # UI language -> display name
     version: str
     query_languages: tuple[str, ...]  # fan-out translates between these
-    answer_prompt: str  # system prompt for generation
+    answer_role: str  # first line of the answer system prompt
+    answer_style: str  # domain rules appended after the core rules
     intent_criteria: Mapping[str, str]  # INTENT_LABELS -> description
+    page_question: str  # matter judge question, e.g. "What kind of page..."
     page_criteria: Mapping[str, str]  # PAGE_LABELS -> description
     keep_words: frozenset[str] = frozenset()  # never stopword-stripped
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
@@ -73,8 +75,9 @@ class DomainAdapter:
                 f"adapter id must match {_ID_RE.pattern}, got {self.id!r}")
         if not self.version.strip():
             raise ValueError(f"adapter {self.id!r}: version must be non-empty")
-        if not self.answer_prompt.strip():
-            raise ValueError(f"adapter {self.id!r}: answer_prompt is empty")
+        for name in ("answer_role", "page_question"):
+            if not getattr(self, name).strip():
+                raise ValueError(f"adapter {self.id!r}: {name} is empty")
         langs = tuple(self.query_languages)
         if not langs or any(not _LANG_RE.match(lang) for lang in langs):
             raise ValueError(f"adapter {self.id!r}: query_languages must be "

@@ -21,6 +21,8 @@ import logging
 import pymupdf
 import re
 
+from .domain import DomainAdapter, resolve_adapter
+
 log = logging.getLogger(__name__)
 
 # Hyphen class: ASCII '-', soft hyphen \xad, unicode \u2010 \u2011.
@@ -39,9 +41,6 @@ RUNNING_MIN_PAGES = 3
 # Rule-based matter scan (fallback when the Jev scan is unavailable, e.g. no
 # TYPESAFE_API_KEY). Conservative: Content unless the evidence is strong.
 MATTER_FALLBACK_CAP = 10  # pages per end, same bound as decide.MATTER_SCAN_CAP
-_LEGAL_MARKERS = ("legal information", "creative commons", "all rights reserved",
-                  "copyright", "isbn", "\u00a9", "все права защищены",
-                  "усі права захищені")
 _LEGAL_MAX_CHARS = 2500  # a real rules page that cites a license is long
 _PAGE_REF_LINE = re.compile(r"(?:\.{2,}|\s)\d{1,4}\s*$")
 _INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$")
@@ -272,6 +271,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         List of dicts: {"text", "system", "sourcebook", "page", "page_type"}
     """
 
+    adapter = resolve_adapter(system)  # unknown domain fails before I/O
     doc = pymupdf.open(path)
     try:
         _check_text_layer(doc, allow_scanned)
@@ -284,7 +284,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
 
             matter = scan_matter_boundaries(
                 lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook,
-                api_key=jev_api_key)
+                api_key=jev_api_key, adapter=adapter)
             counts: dict[str, int] = {}
             for v in matter.values():
                 counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
@@ -294,7 +294,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             # every page defaults to Content (never eat content blindly).
             try:
                 matter = heuristic_matter(
-                    lambda n: doc.load_page(n).get_text(), len(doc))
+                    lambda n: doc.load_page(n).get_text(), len(doc),
+                    adapter=adapter)
                 tagged = {n: v["page_type"] for n, v in matter.items()
                           if v["page_type"] != "Content"}
                 log.warning("Jev matter scan skipped (%s); rule-based scan "
@@ -350,9 +351,11 @@ def _book_layout(doc) -> tuple[frozenset[str], Callable[[str, str], bool] | None
         return frozenset(), None
 
 
-def heuristic_page_type(text: str) -> str:
+def heuristic_page_type(text: str,
+                        adapter: DomainAdapter | None = None) -> str:
     """Rule-based page_type with the Jev taxonomy (Title/TOC/Index/Blank/
-    Content). Pure.
+    Content). Blank/legal markers come from the domain adapter (None -> the
+    only registered domain). Pure given the adapter.
 
     Measured on SRD 5.1: p.0 (legal) -> Title, p.1 ('intentionally left
     blank') -> Blank, p.2 (Races) -> Content.
@@ -360,9 +363,11 @@ def heuristic_page_type(text: str) -> str:
     flat = re.sub(r"[\t\r\xa0\u202f]", " ", text)
     body = flat.strip()
     low = body.lower()
-    if len(body) < 100 or "intentionally left blank" in low:
+    adapter = adapter or resolve_adapter(None)
+    if len(body) < 100 or any(m in low for m in adapter.blank_markers):
         return "Blank"
-    if len(body) < _LEGAL_MAX_CHARS and any(m in low for m in _LEGAL_MARKERS):
+    if len(body) < _LEGAL_MAX_CHARS and any(
+            m in low for m in adapter.legal_markers):
         return "Title"
     lines = [ln.strip() for ln in flat.splitlines() if ln.strip()]
     if len(lines) >= 15 and \
@@ -375,7 +380,8 @@ def heuristic_page_type(text: str) -> str:
 
 
 def heuristic_matter(get_text, n_pages: int,
-                     cap: int = MATTER_FALLBACK_CAP) -> dict[int, dict]:
+                     cap: int = MATTER_FALLBACK_CAP,
+                     adapter: DomainAdapter | None = None) -> dict[int, dict]:
     """While-scan both ends until the first Content (inclusive), like the
     Jev scan, but with heuristic_page_type. Same {n: {page_type, confidence}}
     shape; confidence is None (rules, not a model)."""
@@ -383,7 +389,7 @@ def heuristic_matter(get_text, n_pages: int,
     for indices in (range(0, min(cap, n_pages)),
                     range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)):
         for n in indices:
-            kind = heuristic_page_type(get_text(n))
+            kind = heuristic_page_type(get_text(n), adapter)
             out[n] = {"page_type": kind, "confidence": None}
             if kind == "Content":
                 break

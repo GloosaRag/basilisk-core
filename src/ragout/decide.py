@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .credentials import require_key
+from .domain import DomainAdapter, resolve_adapter
 from .settings import get_settings
 
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
@@ -146,27 +147,20 @@ def kept(gated: list[dict]) -> list[dict]:
 INTENT_CONFIDENCE_MIN = 0.50
 
 
-def intent_question():
+def intent_question(adapter: DomainAdapter):
     """One Choice: what kind of question is this? Closed taxonomy —
     every query is one of these (factual/procedural share a config row,
-    so they stay split only for future use)."""
+    so they stay split only for future use). Labels are core-owned; the
+    adapter describes them for its domain."""
     from typesafe_sdk import Choice
 
-    return Choice(
-        instructions="What kind of question is this?",
-        criteria={
-            "list_all": "Asks to enumerate multiple items of a kind "
-                        "(all races, every spell, each class, full list)",
-            "factual": "Asks for one specific fact, number, cost, or rule detail",
-            "procedural": "Asks how something works, step by step",
-            "out_of_scope": "Not about tabletop RPG rules at all "
-                            "(weather, politics, general knowledge)",
-            "chitchat": "Greeting, thanks, or meta-talk — no rules question asked",
-        })
+    return Choice(instructions="What kind of question is this?",
+                  criteria=dict(adapter.intent_criteria))
 
 
 def detect_intent(query: str, model: str = JEV_MODEL, *,
-                  api_key: str | None = None) -> dict:
+                  api_key: str | None = None,
+                  adapter: DomainAdapter | None = None) -> dict:
     """Classify the query intent. Returns {intent, confidence, probs, model}.
 
     Raises on missing key / API failure — the caller falls back to the
@@ -176,7 +170,7 @@ def detect_intent(query: str, model: str = JEV_MODEL, *,
     t0 = time.time()
     resp, used = _call(
         client, {"query": query},
-        {"intent": intent_question()}, model)
+        {"intent": intent_question(adapter or resolve_adapter(None))}, model)
     a = resp.answers["intent"]
     rec = {"kind": "intent", "query": query, "intent": a.choice,
            "confidence": round(a.confidence, 3),
@@ -189,25 +183,21 @@ def detect_intent(query: str, model: str = JEV_MODEL, *,
             "probs": dict(a.probabilities), "model": used}
 
 
-def matter_question():
-    """One Choice: which kind of rulebook page is this? Closed taxonomy —
-    every page is one of these, so no 'other' option needed."""
+def matter_question(adapter: DomainAdapter):
+    """One Choice: which kind of page is this? Closed taxonomy — every page
+    is one of these, so no 'other' option needed. Question and label
+    descriptions come from the adapter."""
     from typesafe_sdk import Choice
 
-    return Choice(
-        instructions="What kind of rulebook page is this?",
-        criteria={
-            "TOC": "Table of contents: section names with page numbers, no rules",
-            "Title": "Cover, credits, legal, imprint, ads — front/back matter, no rules",
-            "Index": "Alphabetical term index with page numbers, no rules",
-            "Content": "Game rules: classes, spells, monsters, mechanics, examples",
-            "Blank": "Empty or near-empty page (placeholder text only)",
-        })
+    return Choice(instructions=adapter.page_question,
+                  criteria=dict(adapter.page_criteria))
 
 
 def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                            cap: int = MATTER_SCAN_CAP, book: str = "", *,
-                           api_key: str | None = None) -> dict[int, dict]:
+                           api_key: str | None = None,
+                           adapter: DomainAdapter | None = None
+                           ) -> dict[int, dict]:
     """While-scan both ends until the first Content (inclusive).
 
     Returns {page_n: {page_type, confidence}}. Front and back scans run in
@@ -217,7 +207,7 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
     to Content (fail-safe: never eat content blindly).
     """
     client = _client(api_key)
-    question = matter_question()
+    question = matter_question(adapter or resolve_adapter(None))
 
     def judge(n: int) -> dict:
         t0 = time.time()

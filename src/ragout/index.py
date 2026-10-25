@@ -25,9 +25,6 @@ COLLECTION_NAME = "ragout"
 UNKNOWN_LANG = "unknown"
 _LANG_SAMPLE_CHUNKS = 20
 _LANG_SAMPLE_CHARS = 8000
-# Query-side languages the fan-out in retrieve.py translates between
-# (retrieve._content_words stopword sets + fanout query detection: uk/ru/en).
-_FANOUT_QUERY_LANGS = ("uk", "ru", "en")
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -288,8 +285,16 @@ def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:
     lang = normalize_lang(book_lang)
     if lang == UNKNOWN_LANG:
         return []
-    return [(a, b) for q in _FANOUT_QUERY_LANGS
+    return [(a, b) for q in _query_languages()
             for (a, b) in ((lang, q), (q, lang)) if a != b]
+
+
+def _query_languages() -> tuple[str, ...]:
+    """Query languages of every registered domain, in adapter order."""
+    from .domain import list_adapters
+
+    return tuple(dict.fromkeys(
+        lang for a in list_adapters() for lang in a.query_languages))
 
 
 def ensure_translation_packs(lang_map: dict[str, str],

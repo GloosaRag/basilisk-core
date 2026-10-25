@@ -123,7 +123,7 @@ class JevKeyTest(unittest.TestCase):
     def test_pipeline_threads_typesafe_key_to_intent_and_gate(self):
         seen = {}
 
-        def fake_detect(query, *, api_key=None):
+        def fake_detect(query, *, api_key=None, adapter=None):
             seen["intent"] = api_key
             return {"intent": "default", "confidence": 0.9}
 

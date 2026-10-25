@@ -72,3 +72,18 @@ def get_adapter(adapter_id: str) -> DomainAdapter:
         except KeyError:
             known = sorted(_adapters)
     raise ValueError(f"unknown domain {adapter_id!r}; known: {known}")
+
+
+def resolve_adapter(adapter_id: str | None) -> DomainAdapter:
+    """Explicit id -> that adapter; None -> the only registered one.
+
+    None with zero or several adapters fails loudly listing the choices:
+    the core never guesses a domain (ADR-0002 §5).
+    """
+    if adapter_id is not None:
+        return get_adapter(adapter_id)
+    adapters = list_adapters()
+    if len(adapters) == 1:
+        return adapters[0]
+    raise ValueError("domain not specified and "
+                     f"{len(adapters)} registered: {[a.id for a in adapters]}")

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import Credentials
+from .domain import DomainAdapter, resolve_adapter
 from .llm import LLMProvider, answer
 from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
                        per_book_search, search)
@@ -104,7 +105,8 @@ def resolve_intent(query: str, *, use_intent: bool = True,
 
 def resolve_intent_detail(query: str, *, use_intent: bool = True,
                           detect_fn: Callable | None = None,
-                          jev_api_key: str | None = None
+                          jev_api_key: str | None = None,
+                          adapter: DomainAdapter | None = None
                           ) -> tuple[str, bool, float | None]:
     """resolve_intent + the detector's confidence for the debug panel.
 
@@ -118,7 +120,8 @@ def resolve_intent_detail(query: str, *, use_intent: bool = True,
         from .decide import INTENT_CONFIDENCE_MIN, detect_intent
 
         det = (detect_fn(query) if detect_fn
-               else detect_intent(query, api_key=jev_api_key))
+               else detect_intent(query, api_key=jev_api_key,
+                                  adapter=adapter))
         log.info("[intent: %s %.2f]", det["intent"], det["confidence"])
         confidence = round(float(det["confidence"]), 3)
         if (det["intent"] == "list_all"
@@ -191,10 +194,11 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
     query. Width-invariant: the gate never sees more than width candidates.
     """
+    adapter = resolve_adapter(opts.system)
     jev_key = opts.credentials.typesafe
     intent, list_all, confidence = resolve_intent_detail(
         query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
-        jev_api_key=jev_key)
+        jev_api_key=jev_key, adapter=adapter)
     resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
                                       use_gate=opts.use_gate)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
@@ -222,7 +226,8 @@ def run_query(query: str, provider: LLMProvider,
     error envelope) — only intent/gate stages are fail-safe silenced.
     """
     res = retrieve(query, opts)
-    text = answer(query, res.hits, provider, list_all=res.list_all)
+    text = answer(query, res.hits, provider, list_all=res.list_all,
+                  adapter=resolve_adapter(opts.system))
     return QueryResult(query=query, answer=text, hits=res.hits,
                        gated=res.gated, intent=res.intent,
                        list_all=res.list_all, k=res.k, width=res.width,

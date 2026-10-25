@@ -37,13 +37,15 @@ a re-index and a new baseline, which this change must not require.
      (D&D keeps `"dnd-5e"`, so the existing index and golden set stay valid);
    - `title` (per UI language), `version`;
    - `query_languages` — languages the fan-out translates between;
-   - `answer_prompt` — system prompt for generation (citation rules stay in
-     the core-owned part of the prompt);
+   - `answer_role` and `answer_style` — the domain parts of the answer
+     system prompt; the core inserts its own rules between them (CONTEXT
+     only, untrusted text, `Sources:`, "Not found", answer language);
    - `intent_criteria` — label → description for the intent judge
      (the label set `list_all/factual/procedural/out_of_scope/chitchat`
      stays core-owned: the pipeline branches on it);
-   - `page_criteria` — label → description for the page-matter judge
-     (labels `TOC/Title/Index/Content/Blank` stay core-owned);
+   - `page_question` and `page_criteria` — question and label → description
+     for the page-matter judge (labels `TOC/Title/Index/Content/Blank` stay
+     core-owned);
    - `keep_words` — words exempt from stopword removal (BM25);
    - `blank_markers`, `legal_markers` — rule-based page classification;
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
@@ -108,6 +110,14 @@ a re-index and a new baseline, which this change must not require.
   (S3.1) is designed against the adapter-aware API.
 - Behavior for D&D must not change: each migration step is gated by the full
   unittest suite and `evals/run.py` output identical to the pre-change run.
+
+## Amendment 1 (2026-10-25, during step 2)
+
+`answer_prompt` was split into `answer_role` + `answer_style`, and
+`page_question` was added. Reason: the old D&D system prompt interleaves
+domain text with core rules, and the page judge's question named "rulebook
+pages". Splitting lets the core own the grounding rules while the D&D prompt
+and Jev questions stay byte-identical (no behavior change, no paid re-runs).
 
 ## Migration plan (one commit each, D&D behavior unchanged after every step)
 

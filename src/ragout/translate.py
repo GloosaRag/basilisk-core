@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 
 # Model IDs for every ordered pair we care about: all fan-out directions
 # between the query languages (uk/ru/en) and the corpus languages found in
-# loaded books. Driven by _FANOUT_QUERY_LANGS + LangMap -- a newly indexed
+# loaded books. Driven by the adapters' query_languages + LangMap -- a newly indexed
 # book in any of these languages is covered with zero code changes; only
 # a language outside this set needs a new entry here.
 # These are pure Helsinki-NLP MarianMT models with a direct word-by-word

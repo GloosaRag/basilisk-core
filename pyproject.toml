@@ -30,6 +30,10 @@ dependencies = [
 [project.scripts]
 ragout = "ragout.retrieve:main"
 
+# Domain adapters (ADR-0002). External packages register the same way.
+[project.entry-points."ragout.adapters"]
+dnd-5e = "ragout.adapters.dnd5e:ADAPTER"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
