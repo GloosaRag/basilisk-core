@@ -16,7 +16,7 @@ main                          ──merge──▶ development   back-merge afte
 
 - **`development` = development and test environment.** Every task lands
   here first — a topic branch `feature|fix|chore|ci/<slug>` merged by PR, or
-  (agreed for core and server while the team is small) a direct commit with the
+  (agreed for core, server and client while the team is small) a direct commit with the
   task id in the message. CI (`test`, `secrets`) runs on every push; the
   retrieval eval gate (`evals/run.py`) runs locally for retrieval changes.
   Keep `development` releasable: unfinished work stays behind a flag or on

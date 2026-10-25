@@ -7,7 +7,6 @@ name: Promotion policy
 #   main                                -> development   back-merge after a release
 #   release/prod-vX.Y.Z                 -> main          planned production release
 #   hotfix/<slug>                       -> main          incident, no release branch
-#   release-please--*                   -> main          version bump + changelog
 #
 # `development` is the build-and-test line; `main` is production. A release
 # is cut from development as release/prod-vX.Y.Z (version bump + CHANGELOG,
@@ -56,7 +55,6 @@ jobs:
               echo "| \`main\` | \`development\` | back-merge after a release |"
               echo "| \`release/prod-vX.Y.Z\` | \`main\` | planned release |"
               echo "| \`hotfix/<slug>\` | \`main\` | incident |"
-              echo "| \`release-please--*\` | \`main\` | version bump |"
             } >> "$GITHUB_STEP_SUMMARY"
             exit 1
           }
@@ -69,14 +67,12 @@ jobs:
                 echo "Production release: $HEAD_REF -> main"
               elif [[ "$HEAD_REF" =~ ^hotfix/ ]]; then
                 echo "::notice::Hotfix into main. After merging: back-merge main -> development, or the fix lives only in production."
-              elif [[ "$HEAD_REF" == release-please--* ]]; then
-                echo "Release PR: $HEAD_REF -> main"
               elif [[ "$HEAD_REF" == "development" ]]; then
                 fail "Release through a branch: cut release/prod-vX.Y.Z from development (version + CHANGELOG) and open that PR into main."
               elif [[ "$HEAD_REF" == release/prod-v* ]]; then
                 fail "Name does not match release/prod-vX.Y.Z. Use Actions -> Create governed branch."
               else
-                fail "main accepts release/prod-vX.Y.Z, hotfix/<slug> or the release-please PR. Merge regular work into development."
+                fail "main accepts release/prod-vX.Y.Z or hotfix/<slug>. Merge regular work into development."
               fi
               ;;
             development)
