@@ -9,6 +9,8 @@ Swap providers in one line: answer(q, ctx, GeminiProvider()).
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from typing import Any
 
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, resolve_adapter
@@ -41,8 +43,17 @@ def build_system_prompt(adapter: DomainAdapter) -> str:
 class LLMProvider:
     """Base interface. All providers swap in one line."""
 
+    # Per-call network deadline: a hung provider must not hold a server
+    # worker forever (Gemini had no timeout at all — audit CORE-06).
+    timeout_s: float = 60.0
+
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         raise NotImplementedError
+
+    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        """Answer text in chunks as the provider produces them. Default: the
+        whole complete() answer as one chunk (fakes, simple providers)."""
+        yield self.complete(system_prompt, user_prompt)
 
 
 class GeminiProvider(LLMProvider):
@@ -60,18 +71,34 @@ class GeminiProvider(LLMProvider):
     def __repr__(self) -> str:
         return f"GeminiProvider(model={self.model!r})"
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
+    def _client(self) -> Any:
         from google import genai
 
-        client = genai.Client(api_key=require_key(self._api_key, "gemini"))
-        resp = client.models.generate_content(
-            model=self.model,
-            contents=user_prompt,
-            config=genai.types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=0.0),  # deterministic: same query -> same answer
-        )
+        return genai.Client(
+            api_key=require_key(self._api_key, "gemini"),
+            http_options=genai.types.HttpOptions(
+                timeout=int(self.timeout_s * 1000)))  # milliseconds
+
+    def _config(self, system_prompt: str) -> Any:
+        from google import genai
+
+        return genai.types.GenerateContentConfig(
+            system_instruction=system_prompt,
+            temperature=0.0)  # deterministic: same query -> same answer
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        resp = self._client().models.generate_content(
+            model=self.model, contents=user_prompt,
+            config=self._config(system_prompt))
         return resp.text
+
+    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        chunks = self._client().models.generate_content_stream(
+            model=self.model, contents=user_prompt,
+            config=self._config(system_prompt))
+        for chunk in chunks:
+            if chunk.text:  # safety/metadata chunks carry no text
+                yield chunk.text
 
 
 class GroqProvider(LLMProvider):
@@ -85,15 +112,31 @@ class GroqProvider(LLMProvider):
     def __repr__(self) -> str:
         return f"GroqProvider(model={self.model!r})"
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
+    def _client(self) -> Any:
         from openai import OpenAI
 
-        client = OpenAI(base_url="https://api.groq.com/openai/v1",
-                        api_key=require_key(self._api_key, "groq"))
-        resp = client.chat.completions.create(model=self.model, temperature=0.0,
-            messages=[{"role": "system", "content": system_prompt},
-                      {"role": "user", "content": user_prompt}])
+        return OpenAI(base_url="https://api.groq.com/openai/v1",
+                      api_key=require_key(self._api_key, "groq"),
+                      timeout=self.timeout_s, max_retries=1)
+
+    @staticmethod
+    def _messages(system_prompt: str, user_prompt: str) -> list[dict]:
+        return [{"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt}]
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
+        resp = self._client().chat.completions.create(
+            model=self.model, temperature=0.0,
+            messages=self._messages(system_prompt, user_prompt))
         return resp.choices[0].message.content
+
+    def stream(self, system_prompt: str, user_prompt: str) -> Iterator[str]:
+        events = self._client().chat.completions.create(
+            model=self.model, temperature=0.0, stream=True,
+            messages=self._messages(system_prompt, user_prompt))
+        for event in events:
+            if event.choices and event.choices[0].delta.content:
+                yield event.choices[0].delta.content
 
 
 PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
@@ -141,13 +184,13 @@ def _cap_context(ctx: str) -> str:
     return ctx[:MAX_CONTEXT_CHARS]
 
 
-def answer(query: str, contexts: list[dict], provider: LLMProvider,
-           list_all: bool = False,
-           adapter: DomainAdapter | None = None) -> str:
-    """Build the RAG prompt: CONTEXT + QUERY -> answer in the query language.
-
-    adapter=None -> the only registered domain (fails if ambiguous).
-    """
+def build_answer_prompts(query: str, contexts: list[dict],
+                         list_all: bool = False,
+                         adapter: DomainAdapter | None = None
+                         ) -> tuple[str, str]:
+    """(system, user) prompts: CONTEXT + QUERY -> answer in the query
+    language. Shared by answer() and answer_stream() so both send the very
+    same prompt. adapter=None -> the only registered domain."""
     adapter = adapter or resolve_adapter(None)
     def tag(c: dict) -> str:
         # sourcebook/page live in metadata (search/hybrid hit format);
@@ -166,9 +209,35 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query)}{extra}")
-    result = provider.complete(build_system_prompt(adapter), user_prompt)
+    return build_system_prompt(adapter), user_prompt
+
+
+_EMPTY_ANSWER = ("LLM provider returned no content — "
+                 "check API key, model status, and retry.")
+
+
+def answer(query: str, contexts: list[dict], provider: LLMProvider,
+           list_all: bool = False,
+           adapter: DomainAdapter | None = None) -> str:
+    """Grounded answer in one piece (see build_answer_prompts)."""
+    system, user = build_answer_prompts(query, contexts, list_all, adapter)
+    result = provider.complete(system, user)
     if result is None or not str(result).strip():
-        raise RuntimeError(
-            "LLM provider returned no content — "
-            "check API key, model status, and retry.")
+        raise RuntimeError(_EMPTY_ANSWER)
     return result
+
+
+def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
+                  list_all: bool = False,
+                  adapter: DomainAdapter | None = None) -> Iterator[str]:
+    """Grounded answer as provider chunks. Same prompt as answer(); a
+    stream that ends without any text raises like an empty answer.
+    Closing the iterator early closes the provider stream (cancellation)."""
+    system, user = build_answer_prompts(query, contexts, list_all, adapter)
+    produced = False
+    for chunk in provider.stream(system, user):
+        if chunk:
+            produced = produced or bool(chunk.strip())
+            yield chunk
+    if not produced:
+        raise RuntimeError(_EMPTY_ANSWER)

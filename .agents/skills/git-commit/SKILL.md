@@ -7,9 +7,10 @@ allowed-tools: Bash
 
 # Git Commit with Conventional Commits (ragout)
 
-Commit only when the user asked for it (AGENTS.md rule 1). Never on `main`
-or `development`: create a topic branch from `main` first
-(`git switch -c feature/<slug> origin/main`; see docs/branching.md).
+Commit only when the user asked for it (AGENTS.md rule 1). Never on `main`.
+Tasks land on `development` — directly when the user asked for that, else
+via a topic branch from `development` (docs/branching.md). Put the TZ task
+id in the message: it feeds the release CHANGELOG.
 
 ## Format
 

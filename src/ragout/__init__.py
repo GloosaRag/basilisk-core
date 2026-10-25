@@ -3,4 +3,4 @@
 Consumers import the public facade `ragout.api` (ADR-0002, TZ C10.1).
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

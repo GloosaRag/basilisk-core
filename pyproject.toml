@@ -1,6 +1,6 @@
 [project]
 name = "ragout"
-version = "0.2.0"
+version = "0.3.0"
 description = "Multilingual RAG core with pluggable domain adapters (D&D first)"
 readme = "README.md"
 authors = [

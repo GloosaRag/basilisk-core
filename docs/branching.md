@@ -12,19 +12,20 @@ dependabot/*                  ──PR──▶ development      dependency upda
 release/prod-vX.Y.Z (cut from development) ──PR──▶ main   production release
 hotfix/<slug> (cut from main) ──PR──▶ main             incident
 main                          ──merge──▶ development   back-merge after release/hotfix
-release-please--*             ──PR──▶ main             version bump + CHANGELOG (server, client)
 ```
 
 - **`development` = development and test environment.** Every task lands
   here first — a topic branch `feature|fix|chore|ci/<slug>` merged by PR, or
-  (agreed for the core while the team is small) a direct commit with the
+  (agreed for core and server while the team is small) a direct commit with the
   task id in the message. CI (`test`, `secrets`) runs on every push; the
   retrieval eval gate (`evals/run.py`) runs locally for retrieval changes.
   Keep `development` releasable: unfinished work stays behind a flag or on
   its topic branch.
-- **`main` = production.** It only receives release branches, hotfixes and
-  the release-please PR — never a direct push and never `development`
-  itself, so the scope of every release is frozen and reviewed.
+- **`main` = production.** It only receives release branches and
+  hotfixes — never a direct push and never `development` itself, so the
+  scope of every release is frozen and reviewed. Versions are bumped by
+  hand on the release branch (no release-please: a bot computing versions
+  after the merge clashed with this flow).
 - **Releasing:**
   1. cut `release/prod-vX.Y.Z` from `development` (Actions → Create governed
      branch, base `development`, or `git switch -c release/prod-vX.Y.Z
