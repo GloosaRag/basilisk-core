@@ -27,7 +27,7 @@ from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .index import UNKNOWN_LANG
 from .settings import get_settings
-from .store import ExactStore, open_store
+from .store import ExactStore, Hit, Row, make_hit, open_store
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
@@ -124,11 +124,11 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
 
 def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
-           content_only: bool = False) -> list[dict]:
+           content_only: bool = False) -> list[Hit]:
     """Find top-k chunks.
 
     Returns:
-        List of {"text", "metadata", "score", "page"}
+        Hits (store.Hit), score_kind "cosine".
     """
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
@@ -244,8 +244,9 @@ def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
 
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
-                  content_only: bool = False) -> list[dict]:
-    """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
+                  content_only: bool = False) -> list[Hit]:
+    """Vector top-50 + BM25 top-50 fused by RRF. Same Hit shape as search(),
+    score_kind "rrf" (cosine when BM25 has no signal and it degrades).
 
     RRF (Reciprocal Rank Fusion): score(doc) = sum over rankings of
     1/(60 + rank). Rank-based (not score-based), so the incompatible scales
@@ -274,27 +275,21 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     # order and handed each of those docs a phantom RRF vote.
     order = [i for i in sorted(range(len(scores)), key=lambda i: scores[i],
                                reverse=True)[:depth] if scores[i] > 0]
-    rrf: dict[str, float] = {}
-    for rank, h in enumerate(vec_hits):
-        rrf[h["id"]] = rrf.get(h["id"], 0.0) + 1.0 / (RRF_K + rank + 1)
-    for rank, i in enumerate(order):
-        doc_id = pool_ids[i]
-        rrf[doc_id] = rrf.get(doc_id, 0.0) + 1.0 / (RRF_K + rank + 1)
-    by_id = dict(zip(pool_ids, pool, strict=True))
+    ranks: dict[str, dict[str, int]] = {}
+    for rank, h in enumerate(vec_hits, start=1):
+        ranks.setdefault(h["id"], {})["vector"] = rank
+    for rank, i in enumerate(order, start=1):
+        ranks.setdefault(pool_ids[i], {})["bm25"] = rank
+    rrf = {d: sum(1.0 / (RRF_K + r) for r in by.values())
+           for d, by in ranks.items()}
+    # Metadata from the store row (C6.5): the same fields as search().
+    rows = {d: Row(d, c["text"], {f: v for f, v in c.items() if f != "text"})
+            for d, c in zip(pool_ids, pool, strict=True)}
     top = sorted(rrf, key=lambda d: rrf[d], reverse=True)[:k]
-    return [{
-        "id": d,
-        "text": by_id[d]["text"],
-        "metadata": {"system": by_id[d]["system"],
-                     "sourcebook": by_id[d]["sourcebook"],
-                     "page": by_id[d]["page"],
-                     "page_type": by_id[d].get("page_type", "Content")},
-        "score": rrf[d],
-        "page": by_id[d]["page"],
-    } for d in top]
+    return [make_hit(rows[d], rrf[d], "rrf", ranks[d]) for d in top]
 
 
-def _round_robin(ranked: list[list[dict]], k: int) -> list[dict]:
+def _round_robin(ranked: list[list[Hit]], k: int) -> list[Hit]:
     """Merge per-pool rankings round-robin, capped at k. Pure.
 
     Ranks from different pools are incomparable, so interleaving (not score
@@ -442,7 +437,7 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   search_fn: Callable | None = None,
                   translator: Translator | None = None,
                   lang_map: dict[str, str] | None = None,
-                  detect_fn=None) -> list[dict]:
+                  detect_fn=None) -> list[Hit]:
     """Translate-then-fan-out retrieval, width-invariant. Same hit format as
     search() (api-design: consistent response shape across retrieval modes).
 
@@ -495,7 +490,7 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
 def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
-                    content_only: bool = False) -> list[dict]:
+                    content_only: bool = False) -> list[Hit]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant

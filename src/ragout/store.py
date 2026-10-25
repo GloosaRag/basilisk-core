@@ -27,7 +27,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol, TypedDict
 
 import numpy as np
 import numpy.typing as npt
@@ -41,6 +41,45 @@ class IndexFormatError(RuntimeError):
     """The index on disk cannot serve: missing, older format, other model."""
 
 
+@dataclass(frozen=True)
+class Row:
+    id: str
+    text: str
+    metadata: dict[str, Any]
+
+
+ScoreKind = Literal["cosine", "rrf"]
+
+
+class Hit(TypedDict):
+    """One retrieved chunk, the same shape in every retrieval mode (C6.5).
+
+    Why (audit CORE-37): hybrid hits rebuilt four metadata fields by hand,
+    so `lang` and the schema-2 fields (chunk_id, page_label, offsets, bbox)
+    vanished whenever BM25 had signal. Metadata is now always the store
+    row's. `id` is the chunk id. `score` compares only within one
+    `score_kind` of one ranking; `rank_sources` is the hit's 1-based rank
+    in each ranking that voted for it ("vector", "bm25").
+    """
+
+    id: str
+    text: str
+    metadata: dict[str, Any]
+    score: float
+    score_kind: ScoreKind
+    rank_sources: dict[str, int]
+    page: int | None
+
+
+def make_hit(row: Row, score: float, score_kind: ScoreKind,
+             rank_sources: dict[str, int]) -> Hit:
+    """Pure. Copies metadata so a consumer can never edit the store."""
+    return Hit(id=row.id, text=row.text, metadata=dict(row.metadata),
+               score=float(score), score_kind=score_kind,
+               rank_sources=dict(rank_sources),
+               page=row.metadata.get("page"))
+
+
 class VectorStore(Protocol):
     """What retrieval needs from storage (C5.3)."""
 
@@ -49,20 +88,13 @@ class VectorStore(Protocol):
 
     def search(self, vector: npt.NDArray[np.float32], *, system: str | None,
                sourcebooks: Sequence[str] | None, content_only: bool,
-               k: int) -> list[dict[str, Any]]: ...
+               k: int) -> list[Hit]: ...
 
     def lexical_pool(self, *, system: str | None,
                      sourcebooks: Sequence[str] | None,
                      content_only: bool) -> tuple[list[dict[str, Any]], list[str]]: ...
 
     def sourcebooks(self, system: str | None) -> list[str]: ...
-
-
-@dataclass(frozen=True)
-class Row:
-    id: str
-    text: str
-    metadata: dict[str, Any]
 
 
 class ExactStore:
@@ -105,7 +137,7 @@ class ExactStore:
 
     def search(self, vector: npt.NDArray[np.float32], *, system: str | None,
                sourcebooks: Sequence[str] | None, content_only: bool,
-               k: int) -> list[dict[str, Any]]:
+               k: int) -> list[Hit]:
         """Exact cosine top-k (rows are unit vectors), stable tie order."""
         idx = np.flatnonzero(self.mask(system=system, sourcebooks=sourcebooks,
                                        content_only=content_only))
@@ -117,14 +149,9 @@ class ExactStore:
                 f"query vector dim {q.shape[0]} != index dim {self.dim}")
         sims = self.vectors[idx] @ q
         top = np.argsort(-sims, kind="stable")[:k]
-        hits = []
-        for j in top:
-            row = self.rows[int(idx[j])]
-            hits.append({"id": row.id, "text": row.text,
-                         "metadata": dict(row.metadata),
-                         "score": float(sims[j]),
-                         "page": row.metadata.get("page")})
-        return hits
+        return [make_hit(self.rows[int(idx[j])], float(sims[j]), "cosine",
+                         {"vector": rank})
+                for rank, j in enumerate(top, start=1)]
 
     def lexical_pool(self, *, system: str | None,
                      sourcebooks: Sequence[str] | None,

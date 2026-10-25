@@ -6,6 +6,13 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- One hit shape in every retrieval mode (C6.5): `store.Hit` (`id` = chunk
+  id, `text`, `metadata`, `score`, `score_kind` cosine|rrf,
+  `rank_sources` {"vector"|"bm25": 1-based rank}, `page`). Hybrid hits
+  now carry the store row's metadata: `lang`, `page_label`, offsets and
+  bbox were dropped whenever BM25 had signal, so `api.Hit.lang` was None
+  for most hybrid hits. Scores and order unchanged; eval SAME 34,
+  BETTER 1, REGRESSION 0.
 - Query language (C9.5): detected once per request behind guards
   (`ragout.language`: >= 3 letters, the language's script must match the
   text, score >= 0.5) — "d20?" was Korean at 0.998. The pipeline reuses
