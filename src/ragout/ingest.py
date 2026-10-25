@@ -15,11 +15,12 @@ Hyphens: real compound hyphens survive line breaks (hyphen_vocab()).
 
 from __future__ import annotations
 
+import logging
+import re
 from collections.abc import Callable, Iterable
 from pathlib import Path
-import logging
+
 import pymupdf
-import re
 
 from .domain import DomainAdapter, resolve_adapter
 
@@ -307,7 +308,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         for n in range(len(doc)):
             page = doc.load_page(n)
             text = clean_page_blocks(page, drop_keys, keep_hyphen)
-            if len(text) < 100: continue
+            if len(text) < 100:
+                continue
             page_type = matter.get(n, {}).get("page_type", "Content")
             for piece in chunk_text(text, chunk_size, chunk_overlap):
                 chunk = {

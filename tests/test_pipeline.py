@@ -15,10 +15,16 @@ for p in (str(ROOT), str(SRC)):
         sys.path.insert(0, p)
 
 from ragout import llm
-from ragout.pipeline import (QueryOptions, apply_gate, resolve_intent,
-                             resolve_intent_detail,
-                             resolve_mode_fn, resolve_width, retrieve,
-                             run_query)
+from ragout.pipeline import (
+    QueryOptions,
+    apply_gate,
+    resolve_intent,
+    resolve_intent_detail,
+    resolve_mode_fn,
+    resolve_width,
+    retrieve,
+    run_query,
+)
 from ragout.retrieve import hybrid_search, search
 
 

@@ -15,8 +15,7 @@ from unittest import mock
 from ragout import decide, pipeline, settings
 from ragout.api import Ports, RagEngine, SearchRequest
 from ragout.credentials import Credentials
-from ragout.decisions import (BoundSink, JsonlSink, NullSink, cli_sink, emit,
-                              redact_query)
+from ragout.decisions import BoundSink, JsonlSink, NullSink, cli_sink, emit, redact_query
 from ragout.settings import Settings
 
 

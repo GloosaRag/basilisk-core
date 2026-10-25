@@ -14,9 +14,15 @@ from pathlib import Path
 from unittest import mock
 
 from ragout import cli, models
-from ragout.api import (AskResult, IndexNotReadyError, MissingCredentialsError,
-                        ProviderError, SearchResult, Status,
-                        UnknownDomainError)
+from ragout.api import (
+    AskResult,
+    IndexNotReadyError,
+    MissingCredentialsError,
+    ProviderError,
+    SearchResult,
+    Status,
+    UnknownDomainError,
+)
 from ragout.settings import get_settings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +104,7 @@ class ExitCodeTest(unittest.TestCase):
                  (ProviderError("503"), 1, "PROVIDER_ERROR")]
         for error, code, label in cases:
             FakeEngine.error = error
-            got, out, err = run("ask", "q")
+            got, _, err = run("ask", "q")
             self.assertEqual(got, code, label)
             self.assertIn(f"Error [{label}]", err)
             self.assertNotIn("Traceback", err)

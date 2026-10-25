@@ -9,6 +9,7 @@ idempotent rebuild (delete + recreate COLLECTION_NAME).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 
@@ -288,10 +289,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
     # PART 2: matrix + metadata -> Chroma on disk.
     client = chromadb.PersistentClient(path=str(settings.chroma_dir))
     # Idempotency: drop the old collection so re-runs never duplicate rows.
-    try:
+    with contextlib.suppress(Exception):  # first run — nothing to drop
         client.delete_collection(COLLECTION_NAME)
-    except Exception:
-        pass  # first run — nothing to drop
     collection = client.get_or_create_collection(
         COLLECTION_NAME,
         metadata={"hnsw:space": "cosine",

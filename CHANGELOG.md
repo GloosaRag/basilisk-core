@@ -28,6 +28,11 @@ All notable changes to the ragout core. Versions are git tags on `main`
   `model_unavailable` / `failed`; `translate()` still returns text (C7.1).
 
 ### Changed
+- Lint and types (C1.3): Ruff over the repo (E/F/W/I/B/UP/S/SIM/RUF;
+  Cyrillic text rules off) and mypy strict on the public facade, settings,
+  credentials, domain and the new modules; both in CI and pre-commit.
+  Fixes on the way: `zip(strict=True)` where lengths must match, no
+  `assert` for control flow, typed `Ports`.
 - The `ragout` console script is the unified CLI; the old retrieval
   debug entry (`python -m ragout.retrieve`, `--hybrid`) is replaced by
   `ragout search` (hybrid by default, `--vec` for vector only).

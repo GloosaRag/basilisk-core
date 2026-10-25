@@ -10,6 +10,7 @@ cached without loading any weights.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Literal
 
@@ -74,7 +75,8 @@ def _cached(model_id: str) -> bool:
     return isinstance(path, str)
 
 
-def model_status(specs: list[ModelSpec], probe=None) -> list[ModelState]:
+def model_status(specs: list[ModelSpec],
+                 probe: Callable[[str], bool] | None = None) -> list[ModelState]:
     """Cache presence per model; reads no weights, never downloads."""
     probe = probe or _cached
     states = []
@@ -95,13 +97,16 @@ def _load(spec: ModelSpec) -> None:
         return
     from .translate import translate_result
 
-    assert spec.pair is not None
+    if spec.pair is None:
+        raise ValueError(f"translation spec without a pair: {spec.model_id}")
     result = translate_result("test", *spec.pair)
     if not result.translated:
         raise RuntimeError(result.status)
 
 
-def pull_models(specs: list[ModelSpec], loader=None) -> list[ModelState]:
+def pull_models(specs: list[ModelSpec],
+                loader: Callable[[ModelSpec], None] | None = None
+                ) -> list[ModelState]:
     """Download (if needed) and load every model once, downloads allowed
     for this call only. One failure does not stop the others."""
     loader = loader or _load

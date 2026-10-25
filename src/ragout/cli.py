@@ -19,14 +19,24 @@ import json
 import logging
 import sys
 from collections.abc import Sequence
+from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
-from .api import (AskRequest, IndexNotReadyError, MissingCredentialsError,
-                  Ports, RagEngine, RagoutError, SearchRequest,
-                  UnknownDomainError)
+from .api import (
+    AskRequest,
+    IndexNotReadyError,
+    MissingCredentialsError,
+    Ports,
+    RagEngine,
+    RagoutError,
+    SearchRequest,
+    UnknownDomainError,
+)
 from .credentials import Credentials
 from .decisions import cli_sink
+
+R = TypeVar("R", bound=SearchRequest)
 
 EXIT_OK, EXIT_FAILURE, EXIT_USAGE, EXIT_NO_INDEX, EXIT_NO_KEY = 0, 1, 2, 3, 4
 
@@ -114,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _request(cls, args: argparse.Namespace, **extra):
+def _request(cls: type[R], args: argparse.Namespace, **extra: Any) -> R:
     return cls(query=args.query, domain=args.domain,
                sources=parse_books_arg(args.books), k=args.k,
                gate_k=args.gate_k, vector_only=args.vec,
@@ -128,18 +138,18 @@ def _engine(args: argparse.Namespace) -> RagEngine:
         decision_sink=cli_sink(include_query=args.log_queries)))
 
 
-def _print_json(model) -> None:
+def _print_json(model: Any) -> None:
     print(json.dumps(model.model_dump(), ensure_ascii=False, indent=2))
 
 
-def _cmd_ask(args) -> int:
+def _cmd_ask(args: argparse.Namespace) -> int:
     result = _engine(args).ask(_request(AskRequest, args, provider=args.provider),
                                Credentials.from_env())
     print(result.answer)
     return EXIT_OK
 
 
-def _cmd_search(args) -> int:
+def _cmd_search(args: argparse.Namespace) -> int:
     result = _engine(args).search(_request(SearchRequest, args),
                                   Credentials.from_env())
     print(f"intent={result.intent} k={result.k} width={result.width} "
@@ -150,7 +160,7 @@ def _cmd_search(args) -> int:
     return EXIT_OK
 
 
-def _cmd_models(args) -> int:
+def _cmd_models(args: argparse.Namespace) -> int:
     from .models import model_status, pull_models, required_models
     from .retrieve import load_lang_map
 

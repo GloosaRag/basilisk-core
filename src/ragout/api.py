@@ -23,11 +23,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import __version__
 from .credentials import Credentials
-from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters
-from .domain import get_adapter
+from .domain import ONLY_DOMAIN, DomainRef, domain_filter, get_adapter, list_adapters
 from .llm import LLMProvider, make_provider
-from .pipeline import (QueryOptions, Retrieval, generate, generate_stream,
-                       retrieve)
+from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
 
 log = logging.getLogger(__name__)
@@ -186,13 +184,13 @@ class Ports:
     """Swappable dependencies (tests, alternative backends) — kept apart
     from request DTOs. None = production behavior."""
 
-    fanout_fn: Callable | None = None
-    detect_fn: Callable | None = None
-    gate_fn: Callable | None = None
-    kept_fn: Callable | None = None
+    fanout_fn: Callable[..., list[dict[str, Any]]] | None = None
+    detect_fn: Callable[[str], dict[str, Any]] | None = None
+    gate_fn: Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    kept_fn: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
     translator: Any | None = None
     lang_map: dict[str, str] | None = None
-    query_lang_detect_fn: Callable | None = None
+    query_lang_detect_fn: Callable[[str], str | None] | None = None
     # Jev decision trail (ragout.decisions); None = record nothing.
     decision_sink: Any | None = None
 
@@ -209,7 +207,7 @@ def _domain_ref(domain: str | None) -> DomainRef:
         raise UnknownDomainError(str(e)) from None
 
 
-def _hit(h: dict) -> Hit:
+def _hit(h: dict[str, Any]) -> Hit:
     meta = h.get("metadata") or {}
     page = meta.get("page", h.get("page"))
     return Hit(id=h.get("id"), text=h.get("text") or "",
@@ -406,9 +404,25 @@ class RagEngine:
 
 
 __all__ = [
-    "AskRequest", "AskResult", "DomainInfo", "Hit", "IndexNotReadyError",
-    "StreamDone", "StreamEvent", "StreamMeta", "StreamToken",
-    "MissingCredentialsError", "Ports", "ProviderError", "RagEngine",
-    "RagoutError", "RetrievalError", "SearchRequest", "SearchResult",
-    "Status", "UnknownDomainError", "Credentials", "WarmupReport",
+    "AskRequest",
+    "AskResult",
+    "Credentials",
+    "DomainInfo",
+    "Hit",
+    "IndexNotReadyError",
+    "MissingCredentialsError",
+    "Ports",
+    "ProviderError",
+    "RagEngine",
+    "RagoutError",
+    "RetrievalError",
+    "SearchRequest",
+    "SearchResult",
+    "Status",
+    "StreamDone",
+    "StreamEvent",
+    "StreamMeta",
+    "StreamToken",
+    "UnknownDomainError",
+    "WarmupReport",
 ]

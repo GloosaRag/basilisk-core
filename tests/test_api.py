@@ -15,10 +15,17 @@ from pydantic import ValidationError
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ragout import llm, settings
-from ragout.api import (AskRequest, IndexNotReadyError,
-                        MissingCredentialsError, Ports, ProviderError,
-                        RagEngine, RetrievalError, SearchRequest,
-                        UnknownDomainError)
+from ragout.api import (
+    AskRequest,
+    IndexNotReadyError,
+    MissingCredentialsError,
+    Ports,
+    ProviderError,
+    RagEngine,
+    RetrievalError,
+    SearchRequest,
+    UnknownDomainError,
+)
 from ragout.credentials import Credentials
 from ragout.settings import Settings
 

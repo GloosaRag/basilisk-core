@@ -24,8 +24,9 @@ means "fall back to raw query".
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Literal, Protocol
+from typing import Literal, Protocol
 
 from ._cache import KeyedCache
 from .settings import get_settings

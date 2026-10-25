@@ -14,11 +14,10 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from toy_domain import TOY
-
 from ragout import index, ingest, llm
 from ragout.adapters.dnd5e import ADAPTER as DND
 from ragout.domain import get_adapter
+from toy_domain import TOY
 
 OLD_SYSTEM_PROMPT = """You are a Dungeon Master's assistant.
 Use ONLY the provided CONTEXT to answer.

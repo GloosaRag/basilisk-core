@@ -182,8 +182,9 @@ when the task needs it and the user approved.
 
 Enable once per clone: `git config core.hooksPath .githooks`.
 
-- `pre-commit` blocks the commit unless every staged `.py` file compiles
-  and the full unittest suite is green. It fails loudly if `uv` is missing
+- `pre-commit` blocks the commit unless every staged `.py` file compiles,
+  `ruff check` and `mypy` (strict modules in `pyproject.toml`) pass, and
+  the full unittest suite is green. It fails loudly if `uv` is missing
   instead of skipping.
 - `post-checkout` / `post-merge` run `codegraph sync -q` (if installed).
 - Never bypass with `--no-verify` unless the user explicitly asks.

@@ -8,11 +8,17 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from ragout.domain import (
+    DomainAdapter,
+    GroundingPolicy,
+    get_adapter,
+    list_adapters,
+    register,
+    registry,
+    resolve_adapter,
+    unregister,
+)
 from toy_domain import TOY
-
-from ragout.domain import (DomainAdapter, GroundingPolicy, get_adapter,
-                           list_adapters, register, registry,
-                           resolve_adapter, unregister)
 
 
 def toy_kwargs(**over):

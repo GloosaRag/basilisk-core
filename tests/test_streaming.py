@@ -12,9 +12,17 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from ragout import llm
-from ragout.api import (AskRequest, MissingCredentialsError, Ports,
-                        ProviderError, RagEngine, StreamDone, StreamMeta,
-                        StreamToken, UnknownDomainError)
+from ragout.api import (
+    AskRequest,
+    MissingCredentialsError,
+    Ports,
+    ProviderError,
+    RagEngine,
+    StreamDone,
+    StreamMeta,
+    StreamToken,
+    UnknownDomainError,
+)
 from ragout.credentials import Credentials
 
 CTX = [{"text": "Grappling uses Athletics.",

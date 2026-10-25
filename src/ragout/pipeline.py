@@ -20,11 +20,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import Credentials
-from .domain import (ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter,
-                     resolve_adapter)
+from .domain import ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter, resolve_adapter
 from .llm import LLMProvider, answer, answer_stream
-from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
-                       per_book_search, search)
+from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 
 log = logging.getLogger(__name__)
 

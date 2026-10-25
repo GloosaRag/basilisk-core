@@ -7,8 +7,7 @@ where the point is sampling and voting.
 
 import unittest
 
-from ragout.index import (UNKNOWN_LANG, detect_book_language,
-                          sample_book_chunks, vote_language)
+from ragout.index import UNKNOWN_LANG, detect_book_language, sample_book_chunks, vote_language
 
 RU = ("Захват. Если вы хотите схватить существо или бороться с ним, вы "
       "можете совершить особую рукопашную атаку. ")

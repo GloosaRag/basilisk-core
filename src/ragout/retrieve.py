@@ -23,10 +23,9 @@ from pathlib import Path
 
 import numpy as np
 
-from .index import COLLECTION_NAME, UNKNOWN_LANG
-from .domain import (ONLY_DOMAIN, DomainRef, domain_filter,
-                     list_adapters, resolve_adapter)
 from ._cache import KeyedCache
+from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
+from .index import COLLECTION_NAME, UNKNOWN_LANG
 from .settings import get_settings
 from .translate import Translator, create_translator
 
@@ -102,8 +101,8 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
     empty result -> raw query (fail-safe: search something, not nothing).
     """
     try:
-        from fast_langdetect import detect_language
         import stopwordsiso as stopwords
+        from fast_langdetect import detect_language
 
         lang = detect_language(query).lower()
         if lang not in ("uk", "en", "ru"):
@@ -294,10 +293,7 @@ def _build_bm25(system: str | None, sourcebooks: list[str] | None,
             pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
     # Empty pool (filter matched nothing): BM25Okapi([]) would
     # ZeroDivisionError — store None, hybrid_search degrades to vec.
-    if not pool:
-        bm25 = None
-    else:
-        bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
+    bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool]) if pool else None
     return (bm25, pool, pool_ids)
 
 
@@ -362,7 +358,7 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     for rank, i in enumerate(order):
         doc_id = pool_ids[i]
         rrf[doc_id] = rrf.get(doc_id, 0.0) + 1.0 / (RRF_K + rank + 1)
-    by_id = {doc_id: ch for doc_id, ch in zip(pool_ids, pool)}
+    by_id = dict(zip(pool_ids, pool, strict=True))
     top = sorted(rrf, key=lambda d: rrf[d], reverse=True)[:k]
     return [{
         "id": d,
@@ -558,7 +554,7 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     shares = split_width(k, len(targets))
     # Visibility: k < n_langs starves trailing groups by construction
     # (split_width yields 0 shares). Warn — don't silently skip languages.
-    zero_share = [lang for lang, share in zip(targets, shares) if share == 0]
+    zero_share = [lang for lang, share in zip(targets, shares, strict=True) if share == 0]
     if zero_share:
         log.warning(
             "fanout_search: k=%d < n_langs=%d; no search for: %s",
@@ -566,7 +562,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
         )
     ranked = [search_fn(text, k=share, **flt.narrow(groups[lang]).kwargs())
               if share > 0 else []
-              for text, lang, share in zip(texts, targets, shares)]
+              for text, lang, share in zip(texts, targets, shares,
+                                           strict=True)]
     return _round_robin(ranked, k)
 
 

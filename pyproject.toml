@@ -44,3 +44,61 @@ packages = ["src/ragout"]
 
 [tool.uv]
 package = true
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.0",
+    "ruff==0.17.0",
+]
+
+[tool.ruff]
+# Lint only (TZ C1.3): the code keeps its hand-wrapped ~79-char style, so
+# `ruff format` is not used; 100 is a guard against outliers.
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "evals", "scripts"]
+extend-exclude = [".agents", ".claude", "scratch", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+# Ukrainian/Russian text and typographic quotes are the domain, not typos.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclass: a shared default instance cannot be mutated.
+extend-immutable-calls = ["ragout.pipeline.QueryOptions", "QueryOptions"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and scripts put src/ on sys.path before importing, use temp paths,
+# asserts and fake keys by design.
+"tests/**" = ["E402", "S101", "S105", "S106", "S108", "S603",
+             # test idioms: lambda stubs, nested patches, class-level fixtures
+             "E731", "SIM117", "RUF012"]
+"evals/**" = ["E402", "S603"]
+"scripts/**" = ["E402", "S603"]
+
+[tool.mypy]
+# Strict for the public surface and the modules written since TZ v2;
+# the older pipeline modules join one by one (C1.3).
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+files = [
+    "src/ragout/api.py",
+    "src/ragout/settings.py",
+    "src/ragout/credentials.py",
+    "src/ragout/domain",
+    "src/ragout/decisions.py",
+    "src/ragout/_cache.py",
+    "src/ragout/models.py",
+    "src/ragout/cli.py",
+]
+# Imports from not-yet-strict modules are checked at their call sites only.
+follow_imports = "silent"
+
+[[tool.mypy.overrides]]
+module = ["chromadb.*", "rank_bm25.*", "fast_langdetect.*", "stopwordsiso.*",
+          "pymupdf.*", "typesafe_sdk.*", "sentence_transformers.*",
+          "transformers.*", "model2vec.*", "langchain_text_splitters.*",
+          "huggingface_hub.*"]
+ignore_missing_imports = true
