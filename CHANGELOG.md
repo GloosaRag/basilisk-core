@@ -3,6 +3,25 @@
 All notable changes to the ragout core. Versions are git tags on `main`
 (`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
 
+## [0.3.0] — 2026-10-25
+
+Streaming answers for the server's `/v1/ask/stream`.
+
+### Added
+- `LLMProvider.stream()`; Gemini (`generate_content_stream`) and Groq
+  (`stream=True`) stream answer chunks. Custom providers get a default
+  that yields `complete()` as one chunk.
+- `llm.answer_stream()` (same prompt as `answer()`, via the new shared
+  `build_answer_prompts()`), `pipeline.generate_stream()`.
+- `ragout.api`: `StreamMeta` / `StreamToken` / `StreamDone` events and
+  `RagEngine.ask_stream()`. Domain, key and retrieval errors raise before
+  the iterator is returned; provider failures raise `ProviderError` while
+  iterating; closing the iterator early closes the provider stream.
+
+### Changed
+- Provider network timeouts: 60 s for Gemini (previously none) and Groq;
+  Groq retries at most once.
+
 ## [0.2.0] — 2026-10-25
 
 The core becomes a domain-agnostic library that a server can run
