@@ -45,7 +45,7 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 ```bash
 # 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
 # 2. PDF -> JSONL chunks
-uv run python -m ragout.ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e]
+uv run python -m ragout.ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
 # 3. JSONL -> embeddings -> Chroma (few minutes; translation models pre-warm on first use)
 uv run python -m ragout.index data/processed/yourbook.jsonl
 # 4. Ask

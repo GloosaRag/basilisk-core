@@ -180,6 +180,19 @@ def matter_question(adapter: DomainAdapter):
                   criteria=dict(adapter.page_criteria))
 
 
+def boundary_ranges(n_pages: int, cap: int) -> tuple[range, range]:
+    """Front and back matter-scan ranges, each at most `cap` pages. Pure.
+
+    They never overlap: a book shorter than 2*cap splits at its middle, so
+    no page is judged twice (each judgement is a paid call) and the back
+    scan does not re-read the front (TZ C4.4, CORE-61).
+    """
+    mid = (n_pages + 1) // 2
+    front = range(0, min(cap, mid))
+    back = range(n_pages - 1, max(n_pages - 1 - cap, mid - 1), -1)
+    return front, back
+
+
 def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                            cap: int = MATTER_SCAN_CAP, book: str = "", *,
                            api_key: str | None = None,
@@ -193,6 +206,8 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
     are Content by definition (nobody claims otherwise).
     Raises on missing key / API failure — the caller defaults everything
     to Content (fail-safe: never eat content blindly).
+    `get_text(n)` is called from two worker threads: pass pre-extracted
+    strings, never a live PyMuPDF document (not thread-safe, CORE-60).
     """
     client = _client(api_key)
     question = matter_question(adapter or resolve_adapter(None))
@@ -220,8 +235,7 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
                 break
         return found
 
-    front = range(0, min(cap, n_pages))
-    back = range(n_pages - 1, max(n_pages - 1 - cap, -1), -1)
+    front, back = boundary_ranges(n_pages, cap)
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_front, f_back = pool.submit(scan, front), pool.submit(scan, back)
         out = {}

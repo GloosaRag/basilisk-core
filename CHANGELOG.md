@@ -16,12 +16,21 @@ All notable changes to the ragout core. Versions are git tags on `main`
   `QueryOptions.decision_sink`; `ask.py --log-queries` (C3.4).
 
 ### Changed
+- Ingest runs the local rule-based matter scan by default; the Jev judge
+  (which sends page text to TypeSafe) needs `--jev-matter` /
+  `parse_pdf(matter_judge=True)` — a key alone no longer triggers it
+  (C4.4, CORE-28).
 - The library no longer writes `decisions.jsonl` by itself; only the CLIs
   do (RAGOUT_DECISION_LOG), with hashed queries by default. A failing
   sink (e.g. read-only data volume) no longer makes the Jev gate and
   intent fall back silently (C3.4, CORE-14).
 
 ### Fixed
+- Ingest: the Jev matter judge read the PyMuPDF document from two worker
+  threads (PyMuPDF is not thread-safe); boundary page texts are now read
+  in the calling thread and the judge gets strings (C4.3, CORE-60).
+- Matter scan ranges no longer overlap on books shorter than 2×cap, so no
+  page is judged twice (C4.4, CORE-61).
 - Concurrent cold requests (the server's worker threads) loaded the
   encoder and each MarianMT pair once per thread: loaders are now
   single-flight per key (`ragout._cache.KeyedCache`); a failed load is
