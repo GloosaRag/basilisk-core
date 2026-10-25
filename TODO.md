@@ -145,11 +145,34 @@ Architecture ideas live in `ARCHITECTURE.md`.
   cleaned `Necklace of Fireballs` chunk) — baseline NOT rewritten; 184 ->
   225 unit tests
 
+## Done: TZ v2 Ф1 core, round 1 ✅ (2026-10-25, CHANGELOG [Unreleased])
+
+- `DONE` | C6.5 one Hit shape (store metadata in hybrid) · C6.6 fan-out
+  refill · C6.7 stopword policy per domain (D&D measured `all`)
+- `DONE` | C7.3 translation service (greedy default, int8 opt-in: x86
+  output differs) · C7.4 language registry from adapters + acronym carry
+- `DONE` | C8.1 robust gate (per-passage isolation, deadline, status,
+  STRICT fail-closed) · C8.2 intent only with a judge key
+- `DONE` | C9.2 provider v2 (usage, options, client reuse) · C9.3
+  structured citations · C9.4 context budget (whole passages) · C9.6
+  grounding policy (refusal without a call)
+- `DONE` | C10.2 diagnostics · C10.3 cancellation + deadlines
+- `DONE` | C11.6 eval metrics/slices/negatives/datasets · C11.7 answer
+  harness L1 (cache empty until answers are recorded — paid, manual)
+- `DONE` | C4.9 text profile from the adapter · D1.6 settings schema +
+  disclaimer
+- Evals: pipeline scoped/all SAME 37 BETTER 2 REGRESSION 0 (PASS 24/39
+  with retrieval-level negatives); 373 -> 539 unit tests
+
 ## Next
 
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
   Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
-- `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12)
+- `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12,
+  TZ D1.4: >= 300 reviewed uk/ru/en terms)
+- `TODO` | Needs the maintainer's OK (re-index / baseline): C4.8 document
+  stream chunking, C4.10 e5 `passage:` A/B, D1.3 SRD 5.2 + editions,
+  D1.5 golden set v2, int8 golden run on x86
 
 - `TODO` | Query-time `page_type` filtering (explicit `--content-only` flag;
   measured mixed — junk->0 but list recall 6/9->4/9, so NOT the default;
@@ -159,10 +182,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
   backend in `ragout-server`, UI in `ragout-client` (ADR-0001). The core
   only guarantees `ragout.api.RagEngine` as their entry point.
-- `TODO` | **Step 7 — Answer harness L1 (deterministic, $0)** — against the
-  shared core fn (serves CLI + server): answer-language match (fasttext),
-  needles-in-answer, honest `Sources:`, abstain contains refusal,
-  false-premise contains correction; answer cache so reruns stay $0
+- `DOING` | **Step 7 — Answer harness L1** — `evals/answers.py` shipped
+  (C11.7); next: record answers once (`--record`, maintainer's key, paid)
+  and add `answer_needles` / `correction_needles` to the golden set
 - `TODO` | **Step 8 — Sampled shadow L1** — background queue (never blocks
   the reply; BackgroundTasks/RQ like uploads); cheap L1 on wide sample,
   failures triaged by human into golden_qa (closes the flywheel:
