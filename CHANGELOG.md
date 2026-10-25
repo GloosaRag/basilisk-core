@@ -5,6 +5,20 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Breaking
+- Index format 2 (C5.2-C5.4): an index is a versioned build under
+  `<data>/index/builds/<id>/` (`vectors.npy` + `chunks.jsonl`) activated by
+  an atomic `meta.json` switch (`format`, `build`, `model`, `dim`, `books`,
+  `count`, `languages`, `adapters`). Search, BM25 and book lists are served
+  from the loaded build (`store.ExactStore`); no JSONL is read on a query.
+  A format-1 (Chroma) index raises `INDEX_NOT_READY` with the fix:
+  `ragout index --migrate` (reuses the stored vectors — no re-encoding)
+  or rebuild. `chromadb` is no longer a dependency (extra `migrate`).
+- `build_index()` returns the build id; a failure before the switch
+  leaves the previous index serving; the previous build is kept one round.
+- An index built with another encoder is refused (`IndexFormatError`,
+  mapped to `INDEX_NOT_READY`) instead of serving garbage similarities.
+
 ### Added
 - `ragout` CLI (`ragout/cli.py`, also `python -m ragout`): `ask`, `search`
   (retrieval only, $0), `ingest`, `index`, `status`, `warmup`,

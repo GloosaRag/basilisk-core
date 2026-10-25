@@ -52,10 +52,12 @@ Invariants (every change must keep them):
   retrieval or answering.
 - **Core only.** No web framework, HTTP API, UI or chat log in this repo —
   they live in `ragout-server` / `ragout-client`.
-- **Exact serving.** `search()` ranks with exact numpy cosine over Chroma
-  `get()` pages. Chroma is store + filter + persistence only. `hnsw:*`
-  params are vestigial. No ANN without the exact-vs-served check (§4 of
-  `ARCHITECTURE.md`).
+- **Exact serving.** `search()` ranks with exact numpy cosine over the
+  live index build (`store.ExactStore`: unit vectors + boolean filter
+  masks, loaded once per build). No ANN without the exact-vs-served check
+  (§4 of `ARCHITECTURE.md`). Builds switch atomically (`meta.json`
+  format 2); a format-1 (Chroma) index converts with
+  `ragout index --migrate`.
 - **Width invariance.** Fan-out splits k across languages so that
   `sum(per_lang_k) == width`; the Jev gate never sees more candidates.
 - **Raw query downstream.** Translation is retrieval-only; the Jev gate and

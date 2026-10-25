@@ -14,10 +14,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from ragout import index, retrieve, settings, translate
 from ragout._cache import KeyedCache
 from ragout.api import RagEngine, WarmupReport
 from ragout.settings import Settings
+from ragout.store import ExactStore, Row
 
 
 def hammer(n, fn):
@@ -170,19 +173,14 @@ class MarianCacheTest(unittest.TestCase):
 
 
 class Bm25CacheKeyTest(unittest.TestCase):
-    CHUNKS = [{"text": "grapple athletics", "system": "dnd-5e",
-               "sourcebook": "srd51", "page": 70, "page_type": "Content"}]
-
     def setUp(self):
         retrieve._BM25_CACHE.clear()
         self.addCleanup(retrieve._BM25_CACHE.clear)
-        for target, value in (("_index_books", lambda: [Path("srd51.jsonl")]),
-                              ("_manifest_mtime", lambda: 1)):
-            patcher = mock.patch.object(retrieve, target, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        patcher = mock.patch.object(index, "load_chunks",
-                                    lambda book: list(self.CHUNKS))
+        rows = [Row("srd51-p70-0", "grapple athletics",
+                    {"system": "dnd-5e", "sourcebook": "srd51", "page": 70,
+                     "page_type": "Content"})]
+        store = ExactStore("b1", np.ones((1, 2), dtype=np.float32) / 2 ** 0.5, rows)
+        patcher = mock.patch.object(retrieve, "open_index", return_value=store)
         patcher.start()
         self.addCleanup(patcher.stop)
 

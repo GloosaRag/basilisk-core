@@ -10,7 +10,6 @@ requires-python = ">=3.11"
 dependencies = [
     "pymupdf>=1.24",
     "sentence-transformers>=3.0",
-    "chromadb>=0.5",
     "python-dotenv>=1.0",
     "openai>=1.0",
     "langchain-text-splitters>=1.1.3",
@@ -27,6 +26,11 @@ dependencies = [
     "stopwordsiso>=0.7.1",
     "pydantic>=2.10,<3",  # public DTOs of ragout.api (JSON Schema for the server)
 ]
+
+[project.optional-dependencies]
+# Only to convert a pre-0.4 index (Chroma) once: `ragout index --migrate`.
+# Serving never imports it (store.py).
+migrate = ["chromadb>=0.5"]
 
 [project.scripts]
 ragout = "ragout.cli:run"
@@ -92,6 +96,7 @@ files = [
     "src/ragout/_cache.py",
     "src/ragout/models.py",
     "src/ragout/cli.py",
+    "src/ragout/store.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

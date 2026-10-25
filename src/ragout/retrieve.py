@@ -25,26 +25,32 @@ import numpy as np
 
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
-from .index import COLLECTION_NAME, UNKNOWN_LANG
+from .index import UNKNOWN_LANG
 from .settings import get_settings
+from .store import ExactStore, open_store
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
 
-# (system, sourcebooks, content_only, manifest mtime) -> (BM25Okapi, pool
+# (system, sourcebooks, content_only, build id) -> (BM25Okapi, pool
 # chunks, pool ids). Tokenizing docs costs ~1s and must not repeat on every
-# query; a rebuild changes the manifest mtime, so the key refreshes. Bounded:
+# query; a rebuild activates a new build id, so the key refreshes. Bounded:
 # every distinct book filter is an entry holding its own chunk pool.
 _BM25_CACHE: KeyedCache[tuple, tuple] = KeyedCache(maxsize=32)
-# (system, manifest mtime) -> distinct sourcebooks. Same invalidation signal
-# as _BM25_CACHE: a rebuild changes the manifest's mtime, so stale lists
-# refresh automatically instead of persisting for the process lifetime.
-_SOURCEBOOKS_CACHE: KeyedCache[tuple, list] = KeyedCache(maxsize=32)
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
 _STOP_SETS: KeyedCache[str, set] = KeyedCache()
-# One Chroma get() page: bounded fetches instead of a single unbounded call.
-# Exact ranking over pages stays deterministic; growth never OOMs one call.
-_SEARCH_PAGE_SIZE = 5_000
+
+
+def open_index() -> ExactStore:
+    """The live index build (loaded once per process and build id).
+
+    Raises store.IndexFormatError (a RuntimeError) when there is no index,
+    an older format or another encoder — ragout.api maps it to
+    INDEX_NOT_READY instead of serving garbage similarities.
+    """
+    settings = get_settings()
+    return open_store(settings.index_dir, settings.meta_path,
+                      expected_model=settings.embedding_model)
 
 
 @dataclass(frozen=True)
@@ -126,75 +132,19 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     """
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
-    import chromadb
-
     # Same encoder as build_index() via the shared switch in .index:
     # query must land in the same vector space, otherwise cosine is garbage.
     from .index import load_encoder
 
+    store = open_index()
     _, encode_queries = load_encoder()
     q_emb = encode_queries([_content_words(query, _keep_words(system))])
-    client = chromadb.PersistentClient(path=str(get_settings().chroma_dir))
-    # get_collection (not get_or_create): searching a missing index must fail
-    # loudly and tell you to run Step 3, not silently create an empty one.
-    collection = client.get_collection(COLLECTION_NAME)
-    # Filters combine with $and; each alone keeps the old single-clause shape.
-    # Explicit `is not None`: empty list means "match nothing" (honest empty),
-    # never "no filter" — unknown book names must fail visibly, not silently.
-    clauses = []
-    if system is not None:
-        clauses.append({"system": system})
-    if sourcebooks is not None:
-        clauses.append({"sourcebook": {"$in": list(sourcebooks)}})
-    # Opt-in only (default OFF): measured mixed (junk->0 everywhere, but list
-    # recall 6/9->4/9 — TOC/index chunks carry race names). Revisit when list
-    # recall is fixed by other means (per-book depth, query understanding).
-    if content_only:
-        clauses.append({"page_type": "Content"})
-    where = {"$and": clauses} if len(clauses) > 1 else (clauses[0] if clauses else None)
-    # Deterministic serving: exact numpy cosine over the filtered vectors.
-    # HNSW traversal proved entry-sensitive (adjacent query vectors stranded
-    # in wrong clusters on three measured occasions); at our scale exact
-    # search costs milliseconds. Revisit ANN when the corpus grows 10-50x.
-    # Chroma stays as store + metadata filter + persistence, not as ranker.
-    # Bounded pages instead of one giant get(): at 5k vectors a single
-    # fetch is fine, but the corpus grows — one unbounded call is an OOM
-    # cliff. Exact ranking over pages stays deterministic.
-    ids_all: list = []
-    emb_all: list = []
-    meta_all: list = []
-    doc_all: list = []
-    offset = 0
-    while True:
-        got = collection.get(where=where, limit=_SEARCH_PAGE_SIZE, offset=offset,
-                             include=["embeddings", "metadatas", "documents"])
-        if not got["ids"]:
-            break
-        ids_all.extend(got["ids"])
-        emb_all.extend(got["embeddings"])
-        meta_all.extend(got["metadatas"])
-        doc_all.extend(got["documents"])
-        offset += len(got["ids"])
-        if len(got["ids"]) < _SEARCH_PAGE_SIZE:
-            break
-    if not ids_all:
-        return []
-    sims = (np.asarray(emb_all, dtype=np.float32)
-            @ np.asarray(q_emb, dtype=np.float32).reshape(-1))
-    order = np.argsort(-sims, kind="stable")[:k]
-    # Score = cosine similarity (unit vectors), same 0..1 scale as before.
-    hits = []
-    for j in order:
-        j = int(j)
-        meta = meta_all[j]
-        hits.append({
-            "id": ids_all[j],  # join key for hybrid fusion (main() ignores it)
-            "text": doc_all[j],
-            "metadata": meta,
-            "score": float(sims[j]),
-            "page": meta.get("page"),
-        })
-    return hits
+    # Exact cosine over the filtered rows (ARCHITECTURE §4: ANN serving was
+    # entry-sensitive). An empty book list matches nothing (honest empty),
+    # never "no filter"; content_only is opt-in (measured mixed).
+    return store.search(np.asarray(q_emb, dtype=np.float32).reshape(-1),
+                        system=system, sourcebooks=sourcebooks,
+                        content_only=content_only, k=k)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -255,9 +205,10 @@ def _manifest_mtime() -> int | None:
 def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
                      content_only: bool = False):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
-    key = (system, _books_key(sourcebooks), content_only, _manifest_mtime())
+    store = open_index()
+    key = (system, _books_key(sourcebooks), content_only, store.version)
     return _BM25_CACHE.get_or_create(
-        key, lambda: _build_bm25(system, sourcebooks, content_only))
+        key, lambda: _build_bm25(store, system, sourcebooks, content_only))
 
 
 def _books_key(sourcebooks: list[str] | None) -> frozenset[str] | None:
@@ -270,27 +221,15 @@ def _books_key(sourcebooks: list[str] | None) -> frozenset[str] | None:
     return None if sourcebooks is None else frozenset(sourcebooks)
 
 
-def _build_bm25(system: str | None, sourcebooks: list[str] | None,
-                content_only: bool) -> tuple:
-    """BM25 side-index over the filtered chunks (slow: tokenizes all)."""
+def _build_bm25(store: ExactStore, system: str | None,
+                sourcebooks: list[str] | None, content_only: bool) -> tuple:
+    """BM25 side-index over the filtered rows of the live build (slow:
+    tokenizes the pool). Same rows and ids as the vector side, so fusion
+    can never join different corpora; no JSONL is read at query time."""
     from rank_bm25 import BM25Okapi
 
-    from .index import load_chunks
-
-    pool, pool_ids = [], []
-    for book in _index_books():
-        for i, c in enumerate(load_chunks(book)):
-            if system is not None and c.get("system") != system:
-                continue
-            if content_only and c.get("page_type", "Content") != "Content":
-                continue
-            if sourcebooks is not None and c.get("sourcebook") not in sourcebooks:
-                continue
-            pool.append(c)
-            # ids MUST equal build_index()'s (global enumerate over the
-            # JSONL file) — otherwise fusion joins the wrong docs. Silent
-            # corruption class: everything runs, ranks look sane, docs wrong.
-            pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+    pool, pool_ids = store.lexical_pool(system=system, sourcebooks=sourcebooks,
+                                        content_only=content_only)
     # Empty pool (filter matched nothing): BM25Okapi([]) would
     # ZeroDivisionError — store None, hybrid_search degrades to vec.
     bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool]) if pool else None
@@ -298,26 +237,9 @@ def _build_bm25(system: str | None, sourcebooks: list[str] | None,
 
 
 def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
-    """Distinct sourcebooks in the index (system-filtered), manifest order.
-
-    Cached per (system, manifest mtime): scanning every JSONL costs a full
-    read per retrieval call (fanout + per-book call this repeatedly), and
-    the manifest mtime refreshes the entry after each rebuild.
-    """
-    system = domain_filter(system)  # ONLY_DOMAIN -> id
-    from .index import load_chunks
-
-    def scan() -> list:
-        seen = []
-        for book in _index_books():
-            for c in load_chunks(book):
-                sb = c.get("sourcebook")
-                if (system is None or c.get("system") == system) and sb not in seen:
-                    seen.append(sb)
-        return seen
-
-    return list(_SOURCEBOOKS_CACHE.get_or_create(
-        (system, _manifest_mtime()), scan))
+    """Distinct sourcebooks in the live build (system-filtered), build
+    order. A mask over the loaded rows — no file reads per call."""
+    return open_index().sourcebooks(domain_filter(system))
 
 
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,

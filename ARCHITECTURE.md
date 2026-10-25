@@ -287,6 +287,19 @@ goes to the LLM for humans to read).
   Replaced with exact numpy cosine in `search()` (ms at 5k vectors; Chroma
   kept as store + filter + persistence). Revisit ANN only when the corpus
   grows 10-50x — with the exact-vs-served ritual as the acceptance gate.
+  Follow-up (2026-10-25, TZ C5.2-C5.4): Chroma left the query path too.
+  Context: every query fetched all filtered vectors from Chroma page by
+  page (p50 123 ms / p95 155 ms at 2,643 chunks, linear in size) and BM25
+  re-read the book JSONLs; Chroma's only advisories were in its HTTP
+  server we never ran. Decision: an index build is a snapshot
+  (`vectors.npy` + `chunks.jsonl`) loaded once per process; filters are
+  boolean masks; BM25 uses the same rows. Measured: p50 1.7 ms / p95
+  4-5 ms at 10k x 384 (synthetic). Builds are written beside the live
+  one and activated by an atomic `meta.json` switch; old indexes convert
+  without re-encoding (`ragout index --migrate`, the only `chromadb` use,
+  optional extra). Alternatives: keep Chroma as store (slower, a large
+  dependency for a key-value file); Qdrant/LanceDB (not needed at this
+  scale). Impact: same exact ranking; index format 2.
    Revisit 2026-10-20 (`scratch/ann_probe.py`, 9 queries, same embedding +
    same where both arms): translation fixed the cross-language slice —
    both cleric queries 10/10 overlap, zero blind chunks — but blindness

@@ -27,6 +27,7 @@ from .domain import ONLY_DOMAIN, DomainRef, domain_filter, get_adapter, list_ada
 from .llm import LLMProvider, make_provider
 from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
+from .store import IndexFormatError
 
 log = logging.getLogger(__name__)
 
@@ -311,6 +312,9 @@ class RagEngine:
             res = retrieve(req.query, opts)
         except RagoutError:
             raise
+        except IndexFormatError as e:
+            # No index, an older format or another encoder (store.py).
+            raise IndexNotReadyError(str(e)) from None
         except RuntimeError as e:
             if "manifest" in str(e):
                 raise IndexNotReadyError(str(e)) from None

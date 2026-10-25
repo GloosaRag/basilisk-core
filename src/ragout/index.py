@@ -1,22 +1,34 @@
-"""Step 3 — Index: JSONL chunks -> embeddings -> ChromaDB.
+"""Step 3 — Index: JSONL chunks -> embeddings -> an index build.
 
 Model: Settings.embedding_model (multilingual: UA query finds EN text).
 Encoder switch: load_encoder() -> (encode_docs, encode_queries);
 both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
-Storage: persistent Chroma in <data_dir>/index/chroma/, cosine space,
-idempotent rebuild (delete + recreate COLLECTION_NAME).
+Storage: versioned builds under <data_dir>/index/builds/, activated by an
+atomic manifest switch (store.py, TZ C5.2-C5.4). Indexes from before the
+switch (Chroma, manifest format 1) convert with migrate_from_chroma().
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
+import time
 from pathlib import Path
 
 import numpy as np
 
 from ._cache import KeyedCache
 from .settings import get_settings
+from .store import (
+    MANIFEST_FORMAT,
+    Row,
+    activate,
+    load_build,
+    prune_builds,
+    read_manifest,
+    write_build,
+)
+from .store import clear_cache as clear_store_cache
 
 log = logging.getLogger(__name__)
 
@@ -229,24 +241,72 @@ def manifest_book_path(path: str | Path, data_dir: Path) -> str:
         return str(resolved)
 
 
-def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
-    """Encode chunks and store them in Chroma. Idempotent (rewrites the collection).
+def _unit_rows(matrix: np.ndarray) -> np.ndarray:
+    """float32 rows scaled to length 1 (cosine == dot). Pure."""
+    m = np.asarray(matrix, dtype=np.float32)
+    norms = np.linalg.norm(m, axis=1, keepdims=True)
+    norms[norms == 0] = 1.0
+    return m / norms
 
-    Accepts one JSONL or a list (multi-book index in one collection).
-    The manifest records every file, so retrieve.py always covers exactly
-    what is indexed. ids stay per-file deterministic (same scheme as the
-    BM25 side uses), so order of files must stay stable across rebuilds.
+
+def _manifest(build_id: str, books: list[str], model: str, dim: int,
+              count: int, languages: dict[str, str], source: str) -> dict:
+    """Index manifest, format 2 (store.MANIFEST_FORMAT). Pure.
+
+    books / model / count keep their v1 meaning: the eval harness
+    fingerprints them, so the same corpus keeps its baseline.
     """
-    import chromadb
+    from .domain import list_adapters
 
+    return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
+            "model": model, "dim": dim, "count": count,
+            "languages": languages,
+            "adapters": {a.id: a.version for a in list_adapters()},
+            "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "source": source}
+
+
+def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
+                    languages: dict[str, str], source: str) -> str:
+    """Write a new build, check it loads, then switch the manifest to it
+    atomically; the previous build stays until the switch (TZ C5.4)."""
+    vectors = _unit_rows(vectors)
+    if vectors.shape[0] != len(rows) or not rows:
+        raise ValueError(f"build_index: {vectors.shape[0]} vectors for "
+                         f"{len(rows)} chunks")
+    previous = None
+    with contextlib.suppress(Exception):
+        previous = read_manifest(settings.meta_path).get("build")
+    build_id = write_build(settings.index_dir, rows, vectors)
+    check = load_build(settings.index_dir, build_id)  # unreadable -> raises
+    activate(settings.meta_path, _manifest(
+        build_id, books, settings.embedding_model, check.dim, len(rows),
+        languages, source))
+    clear_store_cache()
+    # Keep the previous build one round (rollback by editing meta.json).
+    prune_builds(settings.index_dir,
+                 keep=[b for b in (build_id, previous) if b])
+    log.info("Indexed %d chunks -> build %s (%s)", len(rows), build_id,
+             settings.index_dir)
+    return build_id
+
+
+def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
+    """Encode chunks into a new index build and activate it. Returns the
+    build id.
+
+    Accepts one JSONL or a list (multi-book index). The manifest records
+    every file and the book languages (LangMap). ids stay per-file
+    deterministic (same scheme as before), so a rebuild of the same files
+    yields the same addresses. A failure anywhere before the final switch
+    leaves the previous index serving.
+    """
     jsonl_paths = _normalize_jsonl_paths(jsonl_paths)
-
-    # PART 1: texts -> embedding matrix, file by file.
+    settings = get_settings()
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    settings = get_settings()
     encode_docs, _ = load_encoder(settings.embedding_model)
-    all_ids, all_texts, all_metas = [], [], []
+    rows: list[Row] = []
     all_embs = []
     seen_ids: set[str] = set()
     lang_map: dict[str, str] = {}
@@ -259,8 +319,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
         book_lang = detect_book_language(chunks)
         for sb in {c.get("sourcebook") for c in chunks if c.get("sourcebook")}:
             lang_map[sb] = book_lang
-        texts = [c["text"] for c in chunks]
-        all_embs.append(np.asarray(encode_docs(texts)))
+        all_embs.append(np.asarray(encode_docs([c["text"] for c in chunks])))
         for i, c in enumerate(chunks):
             doc_id = _chunk_doc_id(c, i)
             if doc_id in seen_ids:
@@ -271,68 +330,86 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> None:
                     "or overlapping sourcebook/page ranges"
                 )
             seen_ids.add(doc_id)
-            all_ids.append(doc_id)
-            all_texts.append(c["text"])
-            # page_type defaults for JSONLs built before matter tagging.
-            # lang defaults per-book (detected above); Chroma where-filters
-            # need it flat for language-filtered retrieval.
-            all_metas.append({"system": c["system"], "sourcebook": c["sourcebook"],
-                              "page": c["page"],
-                              "page_type": c.get("page_type", "Content"),
-                              "lang": book_lang})
-    embeddings = np.vstack(all_embs)
-    # Encoder returns unit-length vectors, so cosine distance == dot product.
-    # Must match the collection metric (hnsw:space=cosine in Part 2).
+            rows.append(Row(doc_id, c["text"], _row_metadata(c, book_lang)))
+    vectors = np.vstack(all_embs)
     log.info("Encoded %d chunks from %d book(s) -> matrix %s",
-             len(all_texts), len(jsonl_paths), embeddings.shape)
+             len(rows), len(jsonl_paths), vectors.shape)
+    build_id = _activate_build(
+        settings, rows, vectors,
+        [manifest_book_path(p, settings.data_dir) for p in jsonl_paths],
+        lang_map, source="encode")
 
-    # PART 2: matrix + metadata -> Chroma on disk.
-    client = chromadb.PersistentClient(path=str(settings.chroma_dir))
-    # Idempotency: drop the old collection so re-runs never duplicate rows.
-    with contextlib.suppress(Exception):  # first run — nothing to drop
-        client.delete_collection(COLLECTION_NAME)
-    collection = client.get_or_create_collection(
-        COLLECTION_NAME,
-        metadata={"hnsw:space": "cosine",
-                  # Generous ANN params for our scale (5k vectors, ms queries):
-                  # default search scope strands traversal in graph regions and
-                  # misses 0.83-cosine neighbors entirely (measured 2026-10:
-                  # true top-8 absent from top-50 on defaults).
-                  "hnsw:construction_ef": 200, "hnsw:M": 32,
-                  "hnsw:search_ef": 100})
-    # Deterministic ids: re-running the same book yields the same addresses.
-    # Metadatas must be flat key/value pairs (no nesting) — Chroma
-    # uses them for where-filters in search().
-    collection.add(
-        ids=all_ids,
-        embeddings=embeddings.tolist(),
-        documents=all_texts,
-        metadatas=all_metas,
-    )
-    log.info("Indexed %d chunks -> %s", collection.count(),
-             settings.chroma_dir)
-    # Manifest: the single source of truth for "what is in the index".
-    # retrieve.py builds its BM25 side from these files, so both halves of
-    # hybrid search can never disagree about the corpus again.
-    import json
-
-    settings.meta_path.parent.mkdir(parents=True, exist_ok=True)
-    settings.meta_path.write_text(
-        json.dumps({"books": [manifest_book_path(p, settings.data_dir)
-                              for p in jsonl_paths],
-                    "model": settings.embedding_model,
-                    "count": collection.count(), "languages": lang_map},
-                   ensure_ascii=False, indent=1),
-        encoding="utf-8")
-
-    # PART 3: MarianMT model pre-warm — the user runs zero manual commands.
-    # Runs AFTER the collection + manifest writes, so a model download
-    # failure can never affect the index; retrieval falls back to the raw
-    # query. Models cache on first load (~70-80MB per direction).
+    # MarianMT pre-warm: after the switch, so a model problem can never
+    # affect the index; retrieval falls back to the raw query.
     try:
         ensure_translation_packs(lang_map)
     except Exception as exc:
         log.warning("translation model pre-warm skipped: %s", exc)
+    return build_id
+
+
+def _row_metadata(chunk: dict, book_lang: str) -> dict:
+    """Flat per-row metadata used by filters and hits. Pure.
+
+    page_type defaults for JSONLs built before matter tagging; lang is
+    the book's detected language (LangMap).
+    """
+    return {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
+            "page": chunk["page"],
+            "page_type": chunk.get("page_type", "Content"),
+            "lang": book_lang}
+
+
+def migrate_from_chroma() -> str:
+    """Turn a format-1 index (Chroma collection + JSONL books) into a
+    format-2 build without re-encoding: the stored vectors are reused, so
+    retrieval results stay the same. Rows follow the JSONL order and keep
+    their ids (the BM25 side always used that order). Needs `chromadb`
+    (`uv sync --extra migrate`); nothing changes until the final switch.
+    """
+    import chromadb
+
+    settings = get_settings()
+    legacy = read_manifest(settings.meta_path)
+    if legacy.get("format") == MANIFEST_FORMAT:
+        raise ValueError("index is already format 2; nothing to migrate")
+    if legacy.get("model") not in (None, settings.embedding_model):
+        raise ValueError(f"legacy index model {legacy.get('model')!r} != "
+                         f"settings {settings.embedding_model!r}")
+    from .retrieve import resolve_book_path
+
+    collection = chromadb.PersistentClient(
+        path=str(settings.chroma_dir)).get_collection(COLLECTION_NAME)
+    stored: dict[str, tuple] = {}
+    offset = 0
+    while True:
+        got = collection.get(limit=5_000, offset=offset,
+                             include=["embeddings", "metadatas", "documents"])
+        if not got["ids"]:
+            break
+        for cid, emb, meta, doc in zip(got["ids"], got["embeddings"],
+                                       got["metadatas"], got["documents"],
+                                       strict=True):
+            stored[cid] = (emb, meta, doc)
+        offset += len(got["ids"])
+    rows: list[Row] = []
+    vectors = []
+    for book in legacy.get("books", []):
+        for i, c in enumerate(load_chunks(resolve_book_path(book, settings.data_dir))):
+            cid = _chunk_doc_id(c, i)
+            if cid not in stored:
+                raise ValueError(f"migrate: chunk {cid} of {book} is not in "
+                                 "the Chroma collection — rebuild instead")
+            emb, meta, doc = stored.pop(cid)
+            rows.append(Row(cid, doc, dict(meta)))
+            vectors.append(emb)
+    if stored:
+        raise ValueError(f"migrate: {len(stored)} Chroma rows have no JSONL "
+                         "chunk (index and books disagree) — rebuild instead")
+    return _activate_build(settings, rows, np.asarray(vectors),
+                           list(legacy.get("books", [])),
+                           dict(legacy.get("languages", {})),
+                           source="migrate-chroma")
 
 
 def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:

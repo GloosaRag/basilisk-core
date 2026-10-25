@@ -17,7 +17,7 @@ Every domain RAG rebuilds the same plumbing: chunking, embeddings, hybrid search
 
 ```
 PDF -> ingest (clean, chunk 800/120, page-type tags)
-  -> index (multilingual-e5-small embeddings -> Chroma, LangMap: book -> language)
+  -> index (multilingual-e5-small embeddings -> versioned build, LangMap: book -> language)
   -> retrieve: intent route -> translate query per book language (MarianMT, direct pairs, no pivot)
      -> equal-split vector search + BM25 RRF fusion, round-robin merge
   -> [optional] Jev passage gate (hosted discriminator, --jev)
@@ -26,7 +26,7 @@ PDF -> ingest (clean, chunk 800/120, page-type tags)
 
 Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
-- **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50); at 5k vectors exact search costs milliseconds. Chroma stays as store + filter + persistence.
+- **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50). Since 0.4 the index is a versioned snapshot (`vectors.npy` + chunk rows) served from memory: ~2 ms p50 / 5 ms p95 per search at 10k chunks, vs 123 / 155 ms for the old Chroma read at 2.6k. Builds switch atomically; a failed build leaves the previous one serving.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
 - **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§5. Don't retry blindly.
 
@@ -48,7 +48,7 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 uv run ragout models pull
 # 3. PDF -> JSONL chunks
 uv run ragout ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
-# 4. JSONL -> embeddings -> Chroma (few minutes)
+# 4. JSONL -> embeddings -> index build (few minutes); an index from <0.4: `ragout index --migrate`
 uv run ragout index data/processed/yourbook.jsonl
 # 5. Ask
 uv run ragout ask "Які підкласи є у жерця?"
@@ -86,7 +86,7 @@ Web: this repo is the core only. The web app lives in separate repos —
 
 - `src/ragout/cli.py` — the `ragout` command (ask / search / ingest / index / status / warmup / models); `ask.py` — compatibility wrapper
 - `src/ragout/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `ragout-server` · `pipeline.py` — shared retrieve + generate
-- `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → Chroma · `retrieve.py` — search/hybrid/fan-out
+- `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → index build · `store.py` — snapshots + exact serving · `retrieve.py` — search/hybrid/fan-out
 - `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol
 - `src/ragout/decide.py` — Jev intent + passage gate + matter scan
 - `src/ragout/llm.py` — Gemini/Groq providers

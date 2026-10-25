@@ -114,7 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
                             add_help=False)
     ingest.add_argument("args", nargs=argparse.REMAINDER)
     index = sub.add_parser("index", help="JSONL chunks -> index")
-    index.add_argument("jsonl", nargs="+")
+    index.add_argument("jsonl", nargs="*", help="chunk files (one per book)")
+    index.add_argument("--migrate", action="store_true",
+                       help="convert a pre-0.4 (Chroma) index to the current "
+                            "format, reusing its vectors (needs the "
+                            "`migrate` extra)")
 
     sub.add_parser("status", help="index and core state (JSON)")
     sub.add_parser("warmup", help="load the per-process models (JSON report)")
@@ -204,9 +208,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             ingest_main(args.args)
             return EXIT_OK
         if args.command == "index":
-            from .index import build_index
+            from .index import build_index, migrate_from_chroma
 
-            build_index(args.jsonl)
+            if args.migrate == bool(args.jsonl):
+                parser.error("index: give chunk files or --migrate (not both)")
+            print(migrate_from_chroma() if args.migrate else build_index(args.jsonl))
             return EXIT_OK
         if args.command == "status":
             _print_json(RagEngine().status())
