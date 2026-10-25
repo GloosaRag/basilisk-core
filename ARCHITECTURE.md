@@ -412,6 +412,34 @@ unchanged (no golden query carries such a hint); live check: Grappling
 p.94 back in top-3. Remaining gap without a hint -> per-adapter glossary
 (KNOWN_ISSUES #12).
 
+Translation service (C7.3, 2026-10-25). Warm MarianMT on CPU (Apple M,
+10 cores) cost p50 286 / p95 800 ms per query: opus-mt ships `num_beams=6`
+and latency is linear in output tokens (27-word query: 41 tokens in, 44
+out). Five uk queries (5-27 words) x uk->ru/en, result cache cleared:
+
+| beams | weights | p50 ms | p95 ms | golden set (pipeline/scoped) |
+|---|---|---|---|---|
+| 6 (model) | fp32 | 286 | 800 | SAME 34 BETTER 1 REGRESSION 0 |
+| 1 | fp32 | 179 | 478 | SAME 33 BETTER 2 REGRESSION 0 |
+| 6 | int8 | 196 | 527 | SAME 34 BETTER 1 REGRESSION 0 |
+| **1** | **int8** | **132** | **341** | **SAME 33 BETTER 2 REGRESSION 0** |
+| 1 + 6 threads | int8 | 118 | 300 | same translations |
+
+Decision: greedy + dynamic int8 (`torch.ao` quantize_dynamic on Linear)
+by default; `RAGOUT_TRANSLATE_BEAMS=0` / `RAGOUT_TRANSLATE_INT8=0` restore
+the model's own decoding. Threads: 1 -> p95 527, 2 -> 370, 4 -> 325,
+6 -> 290-300, 8 (torch default) -> 341: the efficiency cores slow it, so
+`RAGOUT_TORCH_THREADS` = performance cores is a deployment setting, not a
+code default. The criterion (p95 <= 300 ms, <= 30 words, warm) holds with
+6 threads on this machine. Also: an LRU of 1024 translations (regenerate
+and retries translate once), single-flight loads, a 60 s negative cache
+for loads that failed slowly (a fast offline cache miss retries at once,
+so `models pull` is picked up), a 2 s budget for all fan-out translations
+of a request (later targets search with the raw query), output capped at
+2 x input + 16 tokens (the model's 512 let a repeat loop run for seconds),
+inputs over 128 tokens cut with a warning (lengths only, never text), and
+`translate.service_status()` for diagnostics.
+
 Alternative (documented, not installed): CTranslate2 int8 serving of the same
 OPUS-MT weights for lower latency.
 Engine `ctranslate2>=4.1.0` (4.8.3 verified, macOS ARM64 wheels, Apple

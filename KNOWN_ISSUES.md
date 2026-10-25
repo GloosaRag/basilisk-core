@@ -115,3 +115,9 @@ from commits and docs keep pointing at the right entry.
     (exit 2). Residual: the gate is off in evals (Jev calls cost money), and
     the stored `hyb/scoped` baseline predates fingerprints (measured with the
     RU book indexed) — rewriting it needs approval.
+
+15. **int8 translation rides on a deprecated torch API (2026-10-25).**
+    `torch.ao.quantization.quantize_dynamic` warns that it moves to
+    `torchao`. If a torch upgrade removes it, `_quantize` falls back to the
+    fp32 model with a warning (p95 341 -> 478 ms on the measured CPU);
+    nothing breaks. Migrate to `torchao` when the pin moves past 2.14.

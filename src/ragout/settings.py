@@ -17,6 +17,14 @@ Env vars (all optional):
   RAGOUT_HF_OFFLINE       1/0 — models load from the local HF cache only
                           (a missing model fails loudly / falls back, no
                           surprise download mid-request); 0 allows downloads
+  RAGOUT_TRANSLATE_BEAMS  MarianMT beam count; default 1 (greedy), 0 -> the
+                          model's own (6); measured in ARCHITECTURE §5
+  RAGOUT_TRANSLATE_INT8   1/0 — dynamic int8 quantization of MarianMT
+                          (default 1)
+  RAGOUT_TRANSLATE_BUDGET_MS  time for all fan-out translations of one
+                          request (default 2000); later targets get the raw query;
+                          0 = no limit
+  RAGOUT_TORCH_THREADS    torch intra-op threads; unset or 0 -> torch default
 """
 
 from __future__ import annotations
@@ -47,6 +55,19 @@ def _env_bool(name: str, value: str | None, default: bool) -> bool:
                      f"got {value!r}")
 
 
+def _env_int(name: str, value: str | None, default: int | None) -> int | None:
+    """Parse a non-negative integer env value; junk fails loudly. Pure."""
+    if value is None or not value.strip():
+        return default
+    try:
+        n = int(value.strip())
+    except ValueError:
+        raise ValueError(f"{name} must be an integer, got {value!r}") from None
+    if n < 0:
+        raise ValueError(f"{name} must be >= 0, got {n}")
+    return n
+
+
 @dataclass(frozen=True)
 class Settings:
     """Immutable core configuration; paths are always absolute."""
@@ -56,11 +77,22 @@ class Settings:
     decision_log: bool = True
     hf_offline: bool = True
     default_domain: str | None = None
+    translate_beams: int | None = 1  # None: the model's generation config
+    translate_int8: bool = True
+    translate_budget_ms: int = 2000  # 0: no budget
+    torch_threads: int | None = None  # None: torch decides
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
             raise ValueError(
                 f"embedding_model must be non-empty, got {self.embedding_model!r}")
+        for name in ("translate_beams", "torch_threads"):
+            value = getattr(self, name)
+            if value is not None and value < 1:
+                raise ValueError(f"{name} must be >= 1 or None, got {value}")
+        if self.translate_budget_ms < 0:
+            raise ValueError(
+                f"translate_budget_ms must be >= 0, got {self.translate_budget_ms}")
         # Resolve once: a later chdir() must not move the index.
         object.__setattr__(self, "data_dir",
                            Path(self.data_dir).expanduser().resolve())
@@ -105,6 +137,15 @@ class Settings:
             hf_offline=_env_bool("RAGOUT_HF_OFFLINE",
                                  env.get("RAGOUT_HF_OFFLINE"), True),
             default_domain=env.get("RAGOUT_DOMAIN", "").strip() or None,
+            translate_beams=_env_int("RAGOUT_TRANSLATE_BEAMS",
+                                     env.get("RAGOUT_TRANSLATE_BEAMS"), 1) or None,
+            translate_int8=_env_bool("RAGOUT_TRANSLATE_INT8",
+                                     env.get("RAGOUT_TRANSLATE_INT8"), True),
+            translate_budget_ms=_env_int(
+                "RAGOUT_TRANSLATE_BUDGET_MS",
+                env.get("RAGOUT_TRANSLATE_BUDGET_MS"), 2000) or 0,
+            torch_threads=_env_int("RAGOUT_TORCH_THREADS",
+                                   env.get("RAGOUT_TORCH_THREADS"), None) or None,
         )
 
 

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -446,21 +447,33 @@ def carry_terms(query: str, translated: str) -> str:
 
 
 def query_variants(query: str, query_lang: str, target_langs: list[str],
-                   translator: Translator) -> list[str]:
+                   translator: Translator, budget_ms: int = 0,
+                   clock: Callable[[], float] = time.monotonic) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
-    given translator (explicit dep: stub it in tests, MarianMT in production).
+    given translator and clock (stub both in tests).
 
     Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
     query as one variant (short queries translate poorly), and any backend
     failure falls back to the raw query — never an exception, never empty.
     Terms the user wrote in the target script survive (carry_terms).
+    budget_ms > 0 (C7.3): once spent, the remaining targets search with
+    the raw query (the multilingual encoder still recalls) instead of
+    making the request wait for another model.
     """
-    texts = []
+    deadline = clock() + budget_ms / 1000 if budget_ms > 0 else None
+    texts, skipped = [], []
     for lang in target_langs:
+        if deadline is not None and clock() >= deadline:
+            texts.append(query)
+            skipped.append(lang)
+            continue
         try:
             texts.append(translator.translate(query, query_lang, lang))
         except Exception:
             texts.append(query)
+    if skipped:
+        log.warning("translation budget of %d ms spent; raw query for: %s",
+                    budget_ms, ", ".join(skipped))
     return [carry_terms(query, t) if t and t != query else query
             for t in texts]
 
@@ -503,7 +516,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     groups = books_by_language(books, lang_map, query_lang)
     targets = list(groups)
     tr = translator or create_translator()
-    texts = query_variants(query, query_lang, targets, tr)
+    texts = query_variants(query, query_lang, targets, tr,
+                           budget_ms=get_settings().translate_budget_ms)
     if all(t == query for t in texts):
         return search_fn(query, k=k, **flt.narrow(books).kwargs())
     shares = split_width(k, len(targets))

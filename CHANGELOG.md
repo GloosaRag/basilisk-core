@@ -6,6 +6,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- Translation service (C7.3): greedy decoding + int8 MarianMT by default
+  (warm p50 286 -> 132 ms, p95 800 -> 341 ms; 300 ms with
+  `RAGOUT_TORCH_THREADS=6`; golden set SAME 33, BETTER 2, REGRESSION 0),
+  an LRU of translations, a negative cache for slowly failed loads, a
+  per-request budget (`RAGOUT_TRANSLATE_BUDGET_MS`, 2000), output capped
+  at 2 x input + 16 tokens, a warning when a query is cut at 128 tokens
+  (`TranslationResult.truncated`), and `translate.service_status()`.
+  New settings: `RAGOUT_TRANSLATE_BEAMS`, `RAGOUT_TRANSLATE_INT8`,
+  `RAGOUT_TRANSLATE_BUDGET_MS`, `RAGOUT_TORCH_THREADS`.
 - Stopwords are a domain setting (C6.7): `DomainAdapter.stopwords`
   (`StopwordPolicy` off | lexical | all, default off), so a new domain's
   vector query keeps "before", "without", "no". D&D stays `all`: raw

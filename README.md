@@ -37,7 +37,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.pytho
 ```bash
 uv sync
 cp .env.example .env   # paste GEMINI_API_KEY (aistudio.google.com) and/or GROQ_API_KEY (console.groq.com); TYPESAFE_API_KEY (typesafe.ai) only for --jev
-# optional: RAGOUT_DATA_DIR (data root, default ./data), RAGOUT_EMBEDDING_MODEL, RAGOUT_DECISION_LOG, RAGOUT_HF_OFFLINE — see .env.example
+# optional: RAGOUT_DATA_DIR (data root, default ./data), RAGOUT_EMBEDDING_MODEL, RAGOUT_DECISION_LOG, RAGOUT_HF_OFFLINE, RAGOUT_TRANSLATE_*, RAGOUT_TORCH_THREADS — see .env.example
 ```
 
 Books are **not** in the repo (copyright). For the D&D adapter, get them yourself and build the index:
