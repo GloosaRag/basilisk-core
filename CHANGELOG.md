@@ -3,6 +3,27 @@
 All notable changes to the ragout core. Versions are git tags on `main`
 (`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
 
+## [Unreleased]
+
+### Added
+- `RagEngine.warmup()` → `WarmupReport` (index ready, encoder, BM25 pool,
+  MarianMT pairs by `src->tgt`): loads the slow per-process state before
+  the first query; never raises, a failed stage is reported and degrades
+  at query time (C3.3).
+
+### Fixed
+- Concurrent cold requests (the server's worker threads) loaded the
+  encoder and each MarianMT pair once per thread: loaders are now
+  single-flight per key (`ragout._cache.KeyedCache`); a failed load is
+  not cached and retries (C3.3, CORE-24/77).
+- The BM25 cache keyed `sourcebooks=None` (all books) and `[]` (no book)
+  alike, so an empty book filter could get the all-books pool in hybrid
+  search after an unfiltered query — breaking honest empties. Keys now
+  keep them apart; the cache is bounded (32 filters) (C3.3, CORE-54).
+- No tqdm progress bar on the query encoder (it printed per request).
+- Index manifest stores book paths relative to the data dir, so a moved
+  or containerised data dir keeps working (legacy layouts still load).
+
 ## [0.3.0] — 2026-10-25
 
 Streaming answers for the server's `/v1/ask/stream`.

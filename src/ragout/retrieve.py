@@ -26,21 +26,23 @@ import numpy as np
 from .index import COLLECTION_NAME, UNKNOWN_LANG
 from .domain import (ONLY_DOMAIN, DomainRef, domain_filter,
                      list_adapters, resolve_adapter)
+from ._cache import KeyedCache
 from .settings import get_settings
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
 
-# (system, sourcebooks) -> (BM25Okapi, pool chunks, pool ids). Built once
-# per process: tokenizing docs costs ~1s and must not repeat on every query.
-# Stale if the JSONL changes mid-process (MVP caveat, restart to refresh).
-_BM25_CACHE: dict = {}
+# (system, sourcebooks, content_only, manifest mtime) -> (BM25Okapi, pool
+# chunks, pool ids). Tokenizing docs costs ~1s and must not repeat on every
+# query; a rebuild changes the manifest mtime, so the key refreshes. Bounded:
+# every distinct book filter is an entry holding its own chunk pool.
+_BM25_CACHE: KeyedCache[tuple, tuple] = KeyedCache(maxsize=32)
 # (system, manifest mtime) -> distinct sourcebooks. Same invalidation signal
 # as _BM25_CACHE: a rebuild changes the manifest's mtime, so stale lists
 # refresh automatically instead of persisting for the process lifetime.
-_SOURCEBOOKS_CACHE: dict = {}
+_SOURCEBOOKS_CACHE: KeyedCache[tuple, list] = KeyedCache(maxsize=32)
 # lang -> stopwordsiso set, lazy (keeps import light until first query).
-_STOP_SETS: dict[str, set] = {}
+_STOP_SETS: KeyedCache[str, set] = KeyedCache()
 # One Chroma get() page: bounded fetches instead of a single unbounded call.
 # Exact ranking over pages stays deterministic; growth never OOMs one call.
 _SEARCH_PAGE_SIZE = 5_000
@@ -81,9 +83,8 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
         lang = detect_language(query).lower()
         if lang not in ("uk", "en", "ru"):
             return query
-        if lang not in _STOP_SETS:
-            _STOP_SETS[lang] = stopwords.stopwords(lang)
-        stops = _STOP_SETS[lang]
+        stops = _STOP_SETS.get_or_create(
+            lang, lambda: stopwords.stopwords(lang))
     except Exception:
         return query
     kept = [w for w in query.split()
@@ -230,34 +231,49 @@ def _manifest_mtime() -> int | None:
 def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
                      content_only: bool = False):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
+    key = (system, _books_key(sourcebooks), content_only, _manifest_mtime())
+    return _BM25_CACHE.get_or_create(
+        key, lambda: _build_bm25(system, sourcebooks, content_only))
+
+
+def _books_key(sourcebooks: list[str] | None) -> frozenset[str] | None:
+    """Cache-key form of a book filter. Pure.
+
+    None (every book) and [] (no book: an honest empty) must stay distinct
+    keys — folding both into () served the all-books pool to an empty
+    filter whenever an unfiltered query had warmed the cache first.
+    """
+    return None if sourcebooks is None else frozenset(sourcebooks)
+
+
+def _build_bm25(system: str | None, sourcebooks: list[str] | None,
+                content_only: bool) -> tuple:
+    """BM25 side-index over the filtered chunks (slow: tokenizes all)."""
     from rank_bm25 import BM25Okapi
 
     from .index import load_chunks
 
-    key = (system, tuple(sourcebooks or ()), content_only, _manifest_mtime())
-    if key not in _BM25_CACHE:
-        pool, pool_ids = [], []
-        for book in _index_books():
-            for i, c in enumerate(load_chunks(book)):
-                if system is not None and c.get("system") != system:
-                    continue
-                if content_only and c.get("page_type", "Content") != "Content":
-                    continue
-                if sourcebooks is not None and c.get("sourcebook") not in sourcebooks:
-                    continue
-                pool.append(c)
-                # ids MUST equal build_index()'s (global enumerate over the
-                # JSONL file) — otherwise fusion joins the wrong docs. Silent
-                # corruption class: everything runs, ranks look sane, docs wrong.
-                pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
-        # Empty pool (filter matched nothing): BM25Okapi([]) would
-        # ZeroDivisionError — store None, hybrid_search degrades to vec.
-        if not pool:
-            bm25 = None
-        else:
-            bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
-        _BM25_CACHE[key] = (bm25, pool, pool_ids)
-    return _BM25_CACHE[key]
+    pool, pool_ids = [], []
+    for book in _index_books():
+        for i, c in enumerate(load_chunks(book)):
+            if system is not None and c.get("system") != system:
+                continue
+            if content_only and c.get("page_type", "Content") != "Content":
+                continue
+            if sourcebooks is not None and c.get("sourcebook") not in sourcebooks:
+                continue
+            pool.append(c)
+            # ids MUST equal build_index()'s (global enumerate over the
+            # JSONL file) — otherwise fusion joins the wrong docs. Silent
+            # corruption class: everything runs, ranks look sane, docs wrong.
+            pool_ids.append(f"{c['sourcebook']}-p{c['page']}-{i}")
+    # Empty pool (filter matched nothing): BM25Okapi([]) would
+    # ZeroDivisionError — store None, hybrid_search degrades to vec.
+    if not pool:
+        bm25 = None
+    else:
+        bm25 = BM25Okapi([_tokenize(c["text"]) for c in pool])
+    return (bm25, pool, pool_ids)
 
 
 def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
@@ -270,17 +286,17 @@ def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     from .index import load_chunks
 
-    key = (system, _manifest_mtime())
-    if key in _SOURCEBOOKS_CACHE:
-        return list(_SOURCEBOOKS_CACHE[key])
-    seen = []
-    for book in _index_books():
-        for c in load_chunks(book):
-            sb = c.get("sourcebook")
-            if (system is None or c.get("system") == system) and sb not in seen:
-                seen.append(sb)
-    _SOURCEBOOKS_CACHE[key] = seen
-    return list(seen)
+    def scan() -> list:
+        seen = []
+        for book in _index_books():
+            for c in load_chunks(book):
+                sb = c.get("sourcebook")
+                if (system is None or c.get("system") == system) and sb not in seen:
+                    seen.append(sb)
+        return seen
+
+    return list(_SOURCEBOOKS_CACHE.get_or_create(
+        (system, _manifest_mtime()), scan))
 
 
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,

@@ -13,6 +13,7 @@ per request (Credentials), never process state.
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -28,6 +29,8 @@ from .llm import LLMProvider, make_provider
 from .pipeline import (QueryOptions, Retrieval, generate, generate_stream,
                        retrieve)
 from .settings import Settings, configure, get_settings
+
+log = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 2000
 MAX_K = 50
@@ -166,6 +169,17 @@ class Status(_Model):
     domains: list[str]
 
 
+class WarmupReport(_Model):
+    """What `RagEngine.warmup()` loaded. A False field is not an error:
+    that stage falls back at query time (raw query, vector-only)."""
+
+    index_ready: bool
+    encoder: bool
+    bm25: bool
+    translation: dict[str, bool]  # "src->tgt" -> model usable
+    seconds: float
+
+
 # ----------------------------------------------------------------- ports
 @dataclass(frozen=True)
 class Ports:
@@ -230,6 +244,40 @@ class RagEngine:
                       index_ready=chunks is not None, index_chunks=chunks,
                       embedding_model=s.embedding_model,
                       domains=[a.id for a in list_adapters()])
+
+    def warmup(self) -> WarmupReport:
+        """Load the slow per-process state before the first query: the
+        encoder, the default BM25 pool and the MarianMT pairs the index
+        languages need. Never raises — a failed stage is reported False
+        and degrades at query time, as the pipeline already guarantees.
+        Safe to call from several threads (loaders are single-flight)."""
+        from .index import ensure_translation_packs, load_encoder
+        from .retrieve import _bm25_for_system, load_lang_map
+
+        started = time.perf_counter()
+        index_ready = self.status().index_ready
+
+        def stage(name: str, fn: Callable[[], object]) -> bool:
+            try:
+                fn()
+                return True
+            except Exception as e:
+                log.warning("warmup: %s failed (%s)", name, type(e).__name__)
+                return False
+
+        encoder = stage("encoder", load_encoder)
+        bm25 = index_ready and stage(
+            "bm25", lambda: _bm25_for_system(domain_filter(ONLY_DOMAIN)))
+        pairs: dict[tuple[str, str], bool] = {}
+        if index_ready:
+            try:
+                pairs = ensure_translation_packs(load_lang_map())
+            except Exception as e:
+                log.warning("warmup: translation failed (%s)", type(e).__name__)
+        return WarmupReport(
+            index_ready=index_ready, encoder=encoder, bm25=bm25,
+            translation={f"{a}->{b}": ok for (a, b), ok in pairs.items()},
+            seconds=round(time.perf_counter() - started, 3))
 
     def _options(self, req: SearchRequest, system: DomainRef,
                  credentials: Credentials) -> QueryOptions:
@@ -359,5 +407,5 @@ __all__ = [
     "StreamDone", "StreamEvent", "StreamMeta", "StreamToken",
     "MissingCredentialsError", "Ports", "ProviderError", "RagEngine",
     "RagoutError", "RetrievalError", "SearchRequest", "SearchResult",
-    "Status", "UnknownDomainError", "Credentials",
+    "Status", "UnknownDomainError", "Credentials", "WarmupReport",
 ]

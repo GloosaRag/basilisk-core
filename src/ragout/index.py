@@ -14,6 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
+from ._cache import KeyedCache
 from .settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -43,7 +44,9 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
     return rows
 
 
-_ENCODERS: dict[str, tuple] = {}  # model_name -> (encode_docs, encode_queries)
+# model_name -> (encode_docs, encode_queries); single flight per model so
+# concurrent cold requests load the weights once.
+_ENCODERS: KeyedCache[str, tuple] = KeyedCache()
 
 
 def sample_book_text(chunks: list[dict],
@@ -102,8 +105,11 @@ def load_encoder(model_name: str | None = None):
     Default model: Settings.embedding_model.
     """
     model_name = model_name or get_settings().embedding_model
-    if model_name in _ENCODERS:
-        return _ENCODERS[model_name]
+    return _ENCODERS.get_or_create(model_name, lambda: _build_encoder(model_name))
+
+
+def _build_encoder(model_name: str) -> tuple:
+    """Load one encoder (slow: model weights). Called once per model."""
     if "minishlab" in model_name or "model2vec" in model_name:
         from model2vec import StaticModel
 
@@ -113,8 +119,7 @@ def load_encoder(model_name: str | None = None):
             v = np.asarray(m.encode(texts), dtype=np.float32)
             return v / np.linalg.norm(v, axis=1, keepdims=True)
 
-        _ENCODERS[model_name] = (encode, encode)
-        return _ENCODERS[model_name]
+        return (encode, encode)
     from sentence_transformers import SentenceTransformer
 
     # Offline-first (Settings.hf_offline): a missing model fails loudly
@@ -127,12 +132,16 @@ def load_encoder(model_name: str | None = None):
         return m.encode(texts, batch_size=32, show_progress_bar=True,
                         normalize_embeddings=True)
 
+    # Query side: no progress bar — a tqdm bar per request floods the
+    # server's stderr and costs time on the hot path.
+    def encode_query_texts(texts):
+        return m.encode(texts, batch_size=32, show_progress_bar=False,
+                        normalize_embeddings=True)
+
     if "e5" in model_name.lower():
-        _ENCODERS[model_name] = (encode_docs, lambda texts: encode_docs(
+        return (encode_docs, lambda texts: encode_query_texts(
             [E5_QUERY_PREFIX + t for t in texts]))
-    else:
-        _ENCODERS[model_name] = (encode_docs, encode_docs)
-    return _ENCODERS[model_name]
+    return (encode_docs, encode_query_texts)
 
 
 # Chunk schema build_index() requires (Step 2 contract). Validated per chunk

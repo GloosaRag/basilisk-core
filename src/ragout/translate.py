@@ -26,6 +26,7 @@ from __future__ import annotations
 import logging
 from typing import Protocol, Callable
 
+from ._cache import KeyedCache
 from .settings import get_settings
 
 log = logging.getLogger(__name__)
@@ -53,8 +54,9 @@ _SUPPORTED_LANGS = frozenset(
     {lang for pair in _MARIANMT_MODELS for lang in pair})
 
 # Per-pair caches: (tokenizer, model) after first load, or None if the pair
-# is not supported (fallback path kicks in).
-_marianmt_cache: dict[tuple[str, str], tuple | None] = {}
+# is not supported (fallback path kicks in). Single flight per pair: two
+# cold requests load a ~300 MB model once, not twice.
+_marianmt_cache: KeyedCache[tuple[str, str], tuple | None] = KeyedCache()
 
 
 def _normalize_code(code: str | None) -> str:
@@ -75,16 +77,11 @@ def _load_marianmt(src: str, tgt: str):
     text (fail-safe). Downloads need RAGOUT_HF_OFFLINE=0 (explicit
     `models pull` step: task C7.1).
     """
-    pair = (src, tgt)
-    if pair in _marianmt_cache:
-        return _marianmt_cache[pair]
-
     model_id = _MARIANMT_MODELS.get((src, tgt))
     if model_id is None:
-        _marianmt_cache[pair] = None
-        return None
+        return _marianmt_cache.get_or_create((src, tgt), lambda: None)
 
-    try:
+    def load():
         from transformers import MarianMTModel, MarianTokenizer
 
         local_only = get_settings().hf_offline
@@ -92,14 +89,16 @@ def _load_marianmt(src: str, tgt: str):
             model_id, local_files_only=local_only)
         model = MarianMTModel.from_pretrained(
             model_id, local_files_only=local_only)
-        cache_entry = (tokenizer, model)
-        _marianmt_cache[pair] = cache_entry
-        return cache_entry
+        return (tokenizer, model)
+
+    try:
+        return _marianmt_cache.get_or_create((src, tgt), load)
     except Exception as exc:
-        log.warning("MarianMT load failed for %s->%s: %s", src, tgt, exc)
-        # Transient failure (download/model error) -- do NOT cache as None,
-        # so the next call retries the load. Only unsupported pairs
-        # (model_id is None above) are cached as None.
+        log.warning("MarianMT load failed for %s->%s: %s", src, tgt,
+                    type(exc).__name__)
+        # Transient failure (download/model error): the cache keeps
+        # nothing, so the next call retries the load. Only unsupported
+        # pairs (model_id is None above) are cached as None.
         return None
 
 
