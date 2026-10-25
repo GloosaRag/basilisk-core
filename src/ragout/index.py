@@ -24,8 +24,11 @@ COLLECTION_NAME = "ragout"
 # LangMap: book language ID for translation fan-out (Task query-translation-fanout).
 # Offline local detector (fast_langdetect); never a network call.
 UNKNOWN_LANG = "unknown"
-_LANG_SAMPLE_CHUNKS = 20
-_LANG_SAMPLE_CHARS = 8000
+# Book language (LangMap): chunks sampled across the whole book, one
+# detection each, majority vote. A winner needs this share of the decided
+# votes, else the book stays 'unknown' (fan-out then skips translation).
+_LANG_SAMPLE_CHUNKS = 24
+_LANG_MIN_SHARE = 0.6
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -49,12 +52,36 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
 _ENCODERS: KeyedCache[str, tuple] = KeyedCache()
 
 
-def sample_book_text(chunks: list[dict],
-                     max_chunks: int = _LANG_SAMPLE_CHUNKS,
-                     max_chars: int = _LANG_SAMPLE_CHARS) -> str:
-    """Join first N chunk texts (up to max_chars) for language ID. Pure."""
-    parts = [c.get("text", "") for c in chunks[:max_chunks] if c.get("text")]
-    return " ".join(parts)[:max_chars]
+def sample_book_chunks(chunks: list[dict],
+                       max_chunks: int = _LANG_SAMPLE_CHUNKS) -> list[str]:
+    """Texts of up to max_chunks chunks spread evenly over the book. Pure.
+
+    Content pages only when the book has any: the first chunks are title,
+    imprint and legal pages, often in another language than the book
+    (an English licence in a Russian handbook), and used to decide alone.
+    """
+    with_text = [c for c in chunks if c.get("text", "").strip()]
+    content = [c for c in with_text
+               if c.get("page_type", "Content") == "Content"]
+    pool = content or with_text
+    if len(pool) <= max_chunks:
+        return [c["text"] for c in pool]
+    step = len(pool) / max_chunks
+    return [pool[int(i * step)]["text"] for i in range(max_chunks)]
+
+
+def vote_language(labels: list[str],
+                  min_share: float = _LANG_MIN_SHARE) -> str:
+    """Majority language of per-chunk labels, or 'unknown'. Pure.
+
+    'unknown' labels abstain; the winner needs min_share of the rest, so
+    a genuinely mixed book is not forced into one language.
+    """
+    decided = [lang for lang in labels if lang != UNKNOWN_LANG]
+    if not decided:
+        return UNKNOWN_LANG
+    top = max(set(decided), key=decided.count)
+    return top if decided.count(top) / len(decided) >= min_share else UNKNOWN_LANG
 
 
 def normalize_lang(code: str | None) -> str:
@@ -78,20 +105,29 @@ def detect_text_language(text: str, detect_fn) -> str:
         return UNKNOWN_LANG
 
 
-def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
-    """Book language from a chunk-text sample. Fail-safe -> 'unknown'.
+def _detect_full_text(text: str) -> str:
+    """fast_langdetect on the whole text (offline 'lite' model).
 
-    Default detector is the offline fast_langdetect import (lazy so the
-    module stays import-light; local model, no network). Pure core with
-    an injectable boundary for tests.
+    Its default config truncates input to the first 80 characters, so a
+    chunk was judged by its first line; max_input_length=None reads it all.
     """
-    sample = sample_book_text(chunks)
-    if detect_fn is None:
-        try:
-            from fast_langdetect import detect_language as detect_fn
-        except Exception:
-            return UNKNOWN_LANG
-    return detect_text_language(sample, detect_fn)
+    from fast_langdetect import LangDetectConfig, detect
+
+    config = LangDetectConfig(max_input_length=None, model="lite")
+    return detect(text, model="lite", k=1, config=config)[0]["lang"]
+
+
+def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
+    """Book language by majority vote over chunks sampled across the book
+    (TZ C4.5, CORE-65). Fail-safe -> 'unknown'; never raises.
+
+    detect_fn(text) -> ISO code is injectable for tests; the default is the
+    offline fast_langdetect model on full chunk texts.
+    """
+    detect_fn = detect_fn or _detect_full_text
+    labels = [detect_text_language(text, detect_fn)
+              for text in sample_book_chunks(chunks)]
+    return vote_language(labels)
 
 
 def load_encoder(model_name: str | None = None):

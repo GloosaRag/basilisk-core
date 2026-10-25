@@ -26,6 +26,11 @@ All notable changes to the ragout core. Versions are git tags on `main`
   intent fall back silently (C3.4, CORE-14).
 
 ### Fixed
+- Book language (LangMap) came from the first chunks joined — title and
+  legal pages — and fast_langdetect read only their first 80 characters.
+  Now: up to 24 Content chunks spread over the book, each read whole,
+  majority vote with a 60% share, else `unknown` (C4.5, CORE-65). Applies
+  at the next index build; the current index is unchanged.
 - Ingest: the Jev matter judge read the PyMuPDF document from two worker
   threads (PyMuPDF is not thread-safe); boundary page texts are now read
   in the calling thread and the judge gets strings (C4.3, CORE-60).
