@@ -100,10 +100,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | `LangMap`: per-book lang via fast_langdetect at index
   (`meta.json` + chunk `lang` metadata); numpy<2 pinned (fasttext breaks
   on numpy 2); fasttext+sentencepiece+transformers declared, Argos removed
-- `DONE` | Translation models auto-download at index time
-  (`ensure_translation_packs` pre-warm, `local_files_only=False`
-  overriding embedding `HF_HUB_OFFLINE=1`) + on first query; HF Hub cache
-  is the persistent shelf
+- `DONE` | Translation models cached on the HF Hub shelf. Correction
+  (2026-10-25): auto-download never worked (import-time HF_HUB_OFFLINE=1,
+  audit CORE-32); downloads now need `RAGOUT_HF_OFFLINE=0`; explicit
+  `models pull` = TZ task C7.1
 - `DONE` | Measured: UA cleric recall 0/4 -> 4/4 (p.105 #2 + p.107 #4);
   golden_qa parity (no regression); prompt softened (skip silently +
   total count): UA cleric 4/4 clean, RU classes 12/12

@@ -10,7 +10,6 @@ idempotent rebuild (delete + recreate COLLECTION_NAME).
 from __future__ import annotations
 
 import logging
-import os
 from pathlib import Path
 
 import numpy as np
@@ -29,11 +28,6 @@ _LANG_SAMPLE_CHARS = 8000
 # Query-side languages the fan-out in retrieve.py translates between
 # (retrieve._content_words stopword sets + fanout query detection: uk/ru/en).
 _FANOUT_QUERY_LANGS = ("uk", "ru", "en")
-
-# Offline-first: models resolve from the local HF cache only. A missing
-# model fails loudly instead of silently downloading (or hanging on
-# rate limits). Override by exporting HF_HUB_OFFLINE=0.
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
@@ -126,7 +120,11 @@ def load_encoder(model_name: str | None = None):
         return _ENCODERS[model_name]
     from sentence_transformers import SentenceTransformer
 
-    m = SentenceTransformer(model_name)
+    # Offline-first (Settings.hf_offline): a missing model fails loudly
+    # instead of silently downloading or hanging on rate limits. Passed per
+    # call — the library never flips HF_HUB_OFFLINE for the whole process.
+    m = SentenceTransformer(model_name,
+                            local_files_only=get_settings().hf_offline)
 
     def encode_docs(texts):
         return m.encode(texts, batch_size=32, show_progress_bar=True,
@@ -336,6 +334,12 @@ def ensure_translation_packs(lang_map: dict[str, str],
 
 if __name__ == "__main__":
     import sys
+
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
 
     # Paths from argv (multi-book), default = SRD alone.
     build_index(sys.argv[1:] or "data/processed/srd51.jsonl")

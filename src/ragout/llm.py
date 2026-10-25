@@ -10,9 +10,6 @@ from __future__ import annotations
 
 import logging
 
-from dotenv import load_dotenv
-
-load_dotenv()  # .env -> process env for local runs (.env is gitignored)
 log = logging.getLogger("ragout.llm")
 
 # Bounds the assembled CONTEXT block so one wide retrieval (k=15+) cannot

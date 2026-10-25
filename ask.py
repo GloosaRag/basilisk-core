@@ -50,6 +50,11 @@ def _emit_answer(query: str, hits: list[dict], provider, list_all: bool) -> int:
 
 
 def main() -> None:
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(message)s")
     parser = argparse.ArgumentParser(description="Ask the ragout RAG.")

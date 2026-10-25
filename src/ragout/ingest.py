@@ -465,6 +465,12 @@ if __name__ == "__main__":
     # Example: python -m ragout.ingest data/raw/srd51.pdf
     import sys
 
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
+
     args = [a for a in sys.argv[1:] if a != "--allow-scanned"]
     pdf = args[0] if args else "data/raw/SRD_CC_v5.1.pdf"
     try:

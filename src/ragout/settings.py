@@ -11,6 +11,9 @@ Env vars (all optional):
   RAGOUT_DATA_DIR         data root; default <cwd>/data, resolved absolute
   RAGOUT_EMBEDDING_MODEL  encoder used for both indexing and queries
   RAGOUT_DECISION_LOG     1/0 — append Jev decisions to decisions.jsonl
+  RAGOUT_HF_OFFLINE       1/0 — models load from the local HF cache only
+                          (a missing model fails loudly / falls back, no
+                          surprise download mid-request); 0 allows downloads
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ class Settings:
     data_dir: Path
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     decision_log: bool = True
+    hf_offline: bool = True
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
@@ -94,6 +98,8 @@ class Settings:
             embedding_model=model or DEFAULT_EMBEDDING_MODEL,
             decision_log=_env_bool("RAGOUT_DECISION_LOG",
                                    env.get("RAGOUT_DECISION_LOG"), True),
+            hf_offline=_env_bool("RAGOUT_HF_OFFLINE",
+                                 env.get("RAGOUT_HF_OFFLINE"), True),
         )
 
 

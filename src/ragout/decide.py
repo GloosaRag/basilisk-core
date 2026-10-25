@@ -16,11 +16,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from dotenv import load_dotenv
-
 from .settings import get_settings
-
-load_dotenv()
 
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
 MATTER_TEXT_CAP = 1500  # first chars per page (titles/headers live at the top)

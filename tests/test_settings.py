@@ -28,15 +28,18 @@ class FromEnvTest(unittest.TestCase):
         self.assertEqual(s.meta_path, s.data_dir / "index" / "meta.json")
         self.assertEqual(s.embedding_model, DEFAULT_EMBEDDING_MODEL)
         self.assertTrue(s.decision_log)
+        self.assertTrue(s.hf_offline)
 
     def test_env_overrides(self):
         s = Settings.from_env(env={"RAGOUT_DATA_DIR": "/var/ragout",
                                    "RAGOUT_EMBEDDING_MODEL": "m/x",
-                                   "RAGOUT_DECISION_LOG": "off"},
+                                   "RAGOUT_DECISION_LOG": "off",
+                                   "RAGOUT_HF_OFFLINE": "0"},
                               cwd=Path("/srv/app"))
         self.assertEqual(s.data_dir, Path("/var/ragout").resolve())
         self.assertEqual(s.embedding_model, "m/x")
         self.assertFalse(s.decision_log)
+        self.assertFalse(s.hf_offline)
 
     def test_relative_data_dir_resolves_against_cwd(self):
         s = Settings.from_env(env={"RAGOUT_DATA_DIR": "store"},

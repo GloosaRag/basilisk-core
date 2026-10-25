@@ -284,10 +284,12 @@ per-lang `k = width // N` (equal split, `sum(k)==width` so Jev cost never grows)
 round-robin merge (reuse `per_book_search()` pattern). Translation ONLY for
 retrieval — Jev gate + answer prompt keep the raw query. Fail-safe: model
 missing/unusable -> raw query path. Original query kept as one variant (short
-queries translate poorly). Models auto-download at index time
-(`ensure_translation_packs` pre-warm, `local_files_only=False` overriding the
-embedding-model `HF_HUB_OFFLINE=1` default) and cache after first load —
-zero manual commands.
+queries translate poorly). Models load from the local HF cache only while
+`Settings.hf_offline` (default, `RAGOUT_HF_OFFLINE=1`); an uncached pair falls
+back to the raw query. Correction (2026-10-25): the earlier "auto-download at
+index time" never worked — the import-time `HF_HUB_OFFLINE=1` blocked it
+(audit CORE-32). Downloads now need `RAGOUT_HF_OFFLINE=0` until the explicit
+`models pull` step lands (TZ task C7.1).
 Doctrine (2026-10-14): translation is precision, multilingual-e5 is the
 recall floor. Chunks stay native-language in one mixed index, so the
 encoder must stay multilingual — translation covers only the query side.

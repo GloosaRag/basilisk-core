@@ -533,6 +533,11 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
 
 
 def main() -> None:
+    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # never loads .env, so an importing server never inherits these keys.
+    from dotenv import load_dotenv
+
+    load_dotenv()
     parser = argparse.ArgumentParser(description="Ragout retrieval debug")
     parser.add_argument("query", help="Query (any language)")
     parser.add_argument("--k", type=int, default=5)
