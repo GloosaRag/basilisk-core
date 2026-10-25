@@ -34,6 +34,9 @@ All notable changes to the ragout core. Versions are git tags on `main`
 - Hybrid search: BM25 docs with score 0 no longer get RRF votes; with
   partial signal the zero tail used to fill the BM25 top-`depth` in
   insertion order (C6.1, CORE-33). Golden set unchanged (pipeline SAME 35).
+- `per_book_search` with a single book in scope dropped `content_only`.
+  Fan-out and per-book searches now forward one `retrieve.Filter`
+  (domain, books, content_only) to every inner search (C6.3, CORE-13).
 - Index manifest stores book paths relative to the data dir, so a moved
   or containerised data dir keeps working (legacy layouts still load).
 

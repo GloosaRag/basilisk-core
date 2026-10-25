@@ -19,6 +19,7 @@ import argparse
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,31 @@ _STOP_SETS: KeyedCache[str, set] = KeyedCache()
 # One Chroma get() page: bounded fetches instead of a single unbounded call.
 # Exact ranking over pages stays deterministic; growth never OOMs one call.
 _SEARCH_PAGE_SIZE = 5_000
+
+
+@dataclass(frozen=True)
+class Filter:
+    """Everything that narrows retrieval, forwarded as one unit (TZ C6.3).
+
+    Fan-out and per-book searches call an inner search several times;
+    passing the flags one by one let a branch drop one of them (the
+    single-book per_book_search path lost content_only). Inner calls
+    forward `**flt.kwargs()` instead, so every mode applies the same
+    filter. `sourcebooks` None = every book, [] = none (honest empty).
+    """
+
+    system: str | None
+    sourcebooks: list[str] | None = None
+    content_only: bool = False
+
+    def narrow(self, books: list[str]) -> Filter:
+        """The same filter limited to `books`. Pure."""
+        return replace(self, sourcebooks=list(books))
+
+    def kwargs(self) -> dict:
+        """Keyword arguments of search() / hybrid_search(). Pure."""
+        return {"system": self.system, "sourcebooks": self.sourcebooks,
+                "content_only": self.content_only}
 
 
 def _validate_k(k: int) -> None:
@@ -514,6 +540,7 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     search_fn = search_fn or hybrid_search
+    flt = Filter(system, sourcebooks, content_only)
     books = [b for b in _sourcebooks(system)
              if sourcebooks is None or b in sourcebooks]
     if not books:
@@ -522,15 +549,13 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
         lang_map = load_lang_map()
     query_lang = detect_query_lang(query, detect_fn)
     if query_lang is None:
-        return search_fn(query, k=k, system=system, sourcebooks=books,
-                         content_only=content_only)
+        return search_fn(query, k=k, **flt.narrow(books).kwargs())
     groups = books_by_language(books, lang_map, query_lang)
     targets = list(groups)
     tr = translator or create_translator()
     texts = query_variants(query, query_lang, targets, tr)
     if all(t == query for t in texts):
-        return search_fn(query, k=k, system=system, sourcebooks=books,
-                         content_only=content_only)
+        return search_fn(query, k=k, **flt.narrow(books).kwargs())
     shares = split_width(k, len(targets))
     # Visibility: k < n_langs starves trailing groups by construction
     # (split_width yields 0 shares). Warn — don't silently skip languages.
@@ -540,8 +565,7 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
             "fanout_search: k=%d < n_langs=%d; no search for: %s",
             k, len(targets), ", ".join(zero_share),
         )
-    ranked = [search_fn(text, k=share, system=system,
-                        sourcebooks=groups[lang], content_only=content_only)
+    ranked = [search_fn(text, k=share, **flt.narrow(groups[lang]).kwargs())
               if share > 0 else []
               for text, lang, share in zip(texts, targets, shares)]
     return _round_robin(ranked, k)
@@ -566,14 +590,14 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     per_book = per_book or k
+    flt = Filter(system, sourcebooks, content_only)
     books = [b for b in _sourcebooks(system)
              if sourcebooks is None or b in sourcebooks]
     if not books:
         return []  # unknown book names: honest empty, answer() says Not found
     if len(books) < 2:
-        return hybrid_search(query, k=k, system=system, sourcebooks=books)
-    ranked = [hybrid_search(query, k=per_book, system=system, sourcebooks=[sb],
-                          content_only=content_only)
+        return hybrid_search(query, k=k, **flt.narrow(books).kwargs())
+    ranked = [hybrid_search(query, k=per_book, **flt.narrow([sb]).kwargs())
               for sb in books]
     return _round_robin(ranked, k)
 
