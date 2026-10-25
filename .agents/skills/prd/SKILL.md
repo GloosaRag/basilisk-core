@@ -15,7 +15,7 @@ will not be built, and anything vague here becomes a clarifying question later.
 
 1. Read what already exists — do not re-specify shipped work:
    - `TODO.md` (done steps + next), `ARCHITECTURE.md` (decisions with numbers;
-     §4/§6 list killed experiments), `KNOWN_ISSUES.md` (honest limits).
+     §4/§5 list killed experiments), `KNOWN_ISSUES.md` (honest limits).
    - Navigate the code area with codegraph CLI: `codegraph explore "<area>"`.
 2. If the user gave files, URLs or measurements, read them. Never invent
    numbers: a key result without a baseline is written as "baseline TBD —
@@ -51,6 +51,6 @@ will not be built, and anything vague here becomes a clarifying question later.
 
 - Plain language, short sentences. Name concrete files, flags and endpoints.
 - Flag every assumption so it can be measured.
-- If the feature retries something in `ARCHITECTURE.md` §4/§6, say so and
+- If the feature retries something in `ARCHITECTURE.md` §4/§5, say so and
   state what is different this time — otherwise drop it.
 - Save to `docs/prd/prd-<feature-name>.md`.

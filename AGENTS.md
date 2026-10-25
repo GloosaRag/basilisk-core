@@ -47,7 +47,7 @@ Invariants (every change must keep them):
 
 - **One pipeline.** `ragout.api.RagEngine` (public facade over
   `pipeline.retrieve` + `pipeline.generate`) is the single entry point for
-  `ask.py` (CLI) and every external consumer (`ragout-server`, a separate
+  the `ragout` CLI and every external consumer (`ragout-server`, a separate
   repo); consumers import only `ragout.api`. No consumer re-implements
   retrieval or answering.
 - **Core only.** No web framework, HTTP API, UI or chat log in this repo —
@@ -146,7 +146,7 @@ already showed. Shared symbols that always need `impact` first:
 ## 5. Sources of truth (do not rely on memory)
 
 - **What is done / next:** `TODO.md`. Don't redo DONE work.
-- **Why things are the way they are:** `ARCHITECTURE.md`. §4 and §6 list
+- **Why things are the way they are:** `ARCHITECTURE.md`. §4 and §5 list
   killed experiments with numbers — **do not retry blindly**:
   HNSW/ANN serving, section breadcrumbs in chunk text, smaller chunks
   (800/120 stays), Argos pivot translation, NLLB-CT2 as primary backend,
@@ -296,7 +296,7 @@ Calibrate by size:
 ## 10. Checklist before finishing
 
 1. Scanned the area with codegraph before changing it? Nothing duplicated?
-2. Not a killed experiment (`ARCHITECTURE.md` §4/§6)? Not redoing DONE work?
+2. Not a killed experiment (`ARCHITECTURE.md` §4/§5)? Not redoing DONE work?
 3. Invariants (§1) intact: one pipeline, exact serving, width invariance,
    raw query downstream, fail-safe stages, honest empties?
 4. `codegraph impact` run for every changed shared symbol; consumers checked?

@@ -34,7 +34,7 @@ description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list
      `ragout-client`; the core's contract to them is `run_query`.
    If nothing is runnable, stop and ask. A phase is not done until verification ran and passed.
 5. **Respect the record.** Before planning, read `TODO.md` (don't redo DONE
-   work), `ARCHITECTURE.md` §4/§6 (killed experiments — don't plan them
+   work), `ARCHITECTURE.md` §4/§5 (killed experiments — don't plan them
    again without new evidence), `KNOWN_ISSUES.md`. Use
    `codegraph explore "<area>"` and `codegraph impact <symbol>` to find what
    already exists and what a change touches.
@@ -142,4 +142,4 @@ Source PRD: `docs/prd/prd-<feature>.md`
 7. Every phase opens with a failing test.
 8. Verification commands are concrete and runnable; none starts a server.
 9. Fail-safe fallback covered for every new external/model call.
-10. Nothing from ARCHITECTURE.md §4/§6 re-planned without new evidence.
+10. Nothing from ARCHITECTURE.md §4/§5 re-planned without new evidence.

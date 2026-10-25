@@ -360,10 +360,10 @@ def ensure_translation_packs(lang_map: dict[str, str],
                               ensure_fn=None) -> dict[tuple[str, str], bool]:
     """Pre-warm MarianMT models for every fan-out pair. Never raises.
 
-    Returns {(src, tgt): usable}. MarianMT models download from HF Hub on
-    first use and cache locally — no pack manager, no pivot, no manual setup.
-    Each failure is only logged — the index build already succeeded, and
-    retrieval falls back to the raw query. Injectable ensure_fn keeps
+    Returns {(src, tgt): usable}. Loads follow Settings.hf_offline (cache
+    only by default; `ragout models pull` fetches them). Each failure is
+    only logged — the index build already succeeded, and retrieval falls
+    back to the raw query. Injectable ensure_fn keeps
     tests offline.
     """
     from .translate import translate_result

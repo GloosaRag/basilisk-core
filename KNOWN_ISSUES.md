@@ -73,14 +73,15 @@ from commits and docs keep pointing at the right entry.
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side
-   (`answer_payload()`, `/search`, `gate_summary`) left with `server.py` —
-   port it into `ragout-server` (see git history of `fix/known-issues`).
+   is ported: `ragout-server` `/v1/search` and the stream's `meta` event
+   return `query_lang`, `intent_confidence` and the gate counts.
 
 10. **Translation pre-warm invisible in server stdout (web) (fixed
     2026-10-21, moved).** The fix (`configure_logging()` + `/health`
-    `prewarm.details`) lived in `server.py` and must be ported into
-    `ragout-server`; the core still logs per-pair pre-warm lines via
-    `ragout.*` loggers.
+    `prewarm.details`) lived in the removed `server.py`. The core now
+    reports it: `RagEngine.warmup()` -> `WarmupReport` with a per-pair
+    status (no longer "ready" for a missing model, C7.1); exposing it in
+    `ragout-server` `/ready` is open there.
 
 11. **Task criterion names pytest, repo runs unittest (closed).**
     The criterion lived in the maintainer's local `.opencode/` task files,
