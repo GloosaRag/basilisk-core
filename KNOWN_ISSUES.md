@@ -68,7 +68,11 @@ from commits and docs keep pointing at the right entry.
    could steer the answer. Mitigations: SYSTEM_PROMPT marks CONTEXT as data,
    never instructions; the Jev `contains_prompt_injection` gate drops hostile
    passages when `--jev` is on. The gate stays opt-in (cost/latency per
-   query) — revisit if uploads come from untrusted sources.
+   query) — revisit if uploads come from untrusted sources. Since C9.3 a
+   chunk can no longer forge CONTEXT structure: `[book, p.N]` headers and
+   `---` separator lines inside passage text are neutralized (0 of 2,643
+   SRD chunks change), and answer markers that match no carried passage
+   are reported as `invalid_citations`.
 
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
@@ -115,3 +119,12 @@ from commits and docs keep pointing at the right entry.
     (exit 2). Residual: the gate is off in evals (Jev calls cost money), and
     the stored `hyb/scoped` baseline predates fingerprints (measured with the
     RU book indexed) — rewriting it needs approval.
+
+15. **int8 translation is opt-in and rides on a deprecated torch API
+    (2026-10-25).** Its output depends on the CPU's quantized engine (the
+    x86 CI eval moved one golden query down a rank; Apple M did not), so
+    `RAGOUT_TRANSLATE_INT8` defaults to 0 and the warm p95 stays 478 ms
+    instead of 341 ms (criterion: 300). `torch.ao.quantization
+    .quantize_dynamic` also moves to `torchao`: if a torch upgrade removes
+    it, `_quantize` falls back to fp32 with a warning. Next: a golden run
+    on x86 with int8, then `torchao`.

@@ -15,14 +15,16 @@ Hyphens: real compound hyphens survive line breaks (hyphen_vocab()).
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import pymupdf
 
-from .domain import DomainAdapter, resolve_adapter
+from .domain import DomainAdapter, TextProfile, resolve_adapter
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +33,8 @@ _HYPHENS = "-\xad\u2010\u2011"
 _VISIBLE_HYPHENS = "-\u2010\u2011"
 # word + hyphen run + optional whitespace; the right word is a lookahead so
 # chains ("hand-to-mouth") match link by link.
+# D&D's measured entry/list conventions; adapters override (C4.9).
+_DEFAULT_PROFILE = TextProfile()
 _HYPHEN_RUN = re.compile(r"(\w+)([" + _HYPHENS + r"]+)(\s*)(?=(\w+))")
 # Running header/footer detection: the band at the top/bottom of the page and
 # the share of pages a block must repeat on. SRD 5.1: footer at y 750/792
@@ -42,13 +46,18 @@ RUNNING_MIN_PAGES = 3
 # Rule-based matter scan (fallback when the Jev scan is unavailable, e.g. no
 # TYPESAFE_API_KEY). Conservative: Content unless the evidence is strong.
 MATTER_FALLBACK_CAP = 10  # pages per end, same bound as decide.MATTER_SCAN_CAP
+# Chunk schema written by parse_pdf (TZ C5.1): 2 adds chunk_id, doc_id,
+# doc_sha256, page_index, page_label, char_start/end and bbox to the v1
+# fields (text, system, sourcebook, page, page_type), which keep their meaning.
+CHUNK_SCHEMA = 2
 _LEGAL_MAX_CHARS = 2500  # a real rules page that cites a license is long
 _PAGE_REF_LINE = re.compile(r"(?:\.{2,}|\s)\d{1,4}\s*$")
 _INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$")
 
 
 def clean_block(raw_block: str,
-                keep_hyphen: Callable[[str, str], bool] | None = None) -> str:
+                keep_hyphen: Callable[[str, str], bool] | None = None,
+                profile: TextProfile | None = None) -> str:
     """Clean ONE block (a paragraph or a heading).
 
     FLOW: raw block -> clean paragraph.
@@ -92,8 +101,10 @@ def clean_block(raw_block: str,
 
     # 4. Буллети — кожен з нового рядка: fitz кладе весь список
     #    одним блоком ("• a • b • c"), розрізаємо на окремі рядки.
-    text = re.sub(r'\s*•\s*', '\n• ', text).strip()
-    text = re.sub(r'^\n• ', '• ', text)
+    for bullet in (profile or _DEFAULT_PROFILE).bullets:
+        mark = re.escape(bullet)
+        text = re.sub(rf'\s*{mark}\s*', f'\n{bullet} ', text).strip()
+        text = re.sub(rf'^\n{mark} ', f'{bullet} ', text)
     return text.strip()
 
 def _join_hyphen(m: re.Match,
@@ -182,21 +193,130 @@ def clean_page_blocks(page, drop_keys: frozenset[str] = frozenset(),
         drop_keys: running header/footer keys to drop.
         keep_hyphen: compound-hyphen predicate (hyphen_vocab).
     """
-    parts: list[str] = []
+    blocks, _ = page_blocks(page, drop_keys, keep_hyphen)
+    return '\n\n'.join(b.text for b in blocks)
+
+
+@dataclass(frozen=True)
+class PageBlock:
+    """One cleaned text block and where it sits on the page (PDF points)."""
+
+    text: str
+    bbox: tuple[float, float, float, float]
+
+
+# A digit-only block counts as the printed page number only near the top
+# or bottom edge (a table cell "32" mid-page is not one).
+_PAGE_NUMBER_EDGE = 0.15
+
+
+def page_blocks(page, drop_keys: frozenset[str] = frozenset(),
+                keep_hyphen: Callable[[str, str], bool] | None = None,
+                profile: TextProfile | None = None
+                ) -> tuple[list[PageBlock], str | None]:
+    """Cleaned blocks of a page (same cleaning as clean_page_blocks) plus
+    the printed page number found in a margin block, if any (TZ C4.2)."""
+    blocks: list[PageBlock] = []
+    printed: tuple[float, str] | None = None
+    height = float(page.rect.height) or 1.0
     for b in page.get_text('blocks'):
         txt = b[4]
         if not txt or not txt.strip():
             continue
         # Окремий блок-номер сторінки ("32") — сміття без винятків:
-        # число як чанк не несе смислу в жодному домені.
+        # число як чанк не несе смислу в жодному домені. Але це надрукований
+        # номер сторінки — запам'ятовуємо його як мітку.
         if txt.strip().isdigit():
+            edge = min(float(b[1]), height - float(b[3])) / height
+            if edge <= _PAGE_NUMBER_EDGE and (printed is None or edge < printed[0]):
+                printed = (edge, txt.strip())
             continue
         if drop_keys and _block_key(txt) in drop_keys:
             continue
-        c = clean_block(txt, keep_hyphen)
+        c = clean_block(txt, keep_hyphen, profile)
         if c:
-            parts.append(c)
-    return '\n\n'.join(parts)
+            blocks.append(PageBlock(c, (float(b[0]), float(b[1]),
+                                        float(b[2]), float(b[3]))))
+    return blocks, (printed[1] if printed else None)
+
+
+def page_label(page, printed: str | None) -> str:
+    """The page's own number as readers see it (TZ C4.2): the PDF's page
+    label if it defines one, else the printed number from a margin block,
+    else index + 1. Citations should show this, not the 0-based index."""
+    try:
+        label = page.get_label()
+    except Exception:
+        label = ""
+    if label:
+        return str(label)
+    return printed or str(page.number + 1)
+
+
+def make_chunk_id(doc_id: str, doc_sha256: str, page_index: int,
+                  char_start: int, text: str) -> str:
+    """Stable chunk id (TZ C5.1). Pure.
+
+    Depends only on the document bytes, the page and the chunk's own
+    position and text — re-chunking one page never renames chunks of the
+    other pages (the old id used the chunk's ordinal in the whole file).
+    """
+    digest = hashlib.sha256(
+        f"{doc_sha256}\x1f{page_index}\x1f{char_start}\x1f{text}".encode()
+    ).hexdigest()[:12]
+    return f"{doc_id}-p{page_index}-{digest}"
+
+
+def file_sha256(path: str | Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def block_spans(glued: str, blocks: list[PageBlock]) -> list[tuple[int, int, PageBlock]]:
+    """Where each block's text sits in the heading-glued page text. Pure.
+
+    Gluing only rewrites the separators between blocks, so each block is
+    found in order; a block that cannot be found is skipped (no bbox).
+    """
+    spans, cursor = [], 0
+    for block in blocks:
+        at = glued.find(block.text, cursor)
+        if at < 0:
+            continue
+        spans.append((at, at + len(block.text), block))
+        cursor = at + len(block.text)
+    return spans
+
+
+def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
+                doc_sha256: str, page_index: int, label: str,
+                chunk_size: int, chunk_overlap: int,
+                profile: TextProfile | None = None) -> list[dict]:
+    """Schema-2 fields for each chunk of one page (text unchanged from
+    chunk_text). Offsets are into the heading-glued page text; bbox lists
+    the rects of the blocks the chunk overlaps."""
+    glued = _glue_headings(text, profile)
+    spans = block_spans(glued, blocks)
+    pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
+    out = []
+    for piece, start in zip(pieces, piece_offsets(glued, pieces), strict=True):
+        end = start + len(piece)
+        out.append({
+            "text": piece,
+            "schema": CHUNK_SCHEMA,
+            "chunk_id": make_chunk_id(doc_id, doc_sha256, page_index, start, piece),
+            "doc_id": doc_id,
+            "doc_sha256": doc_sha256,
+            "page_index": page_index,
+            "page_label": label,
+            "char_start": start,
+            "char_end": end,
+            "bbox": [list(b.bbox) for s0, s1, b in spans if s0 < end and s1 > start],
+        })
+    return out
 
 class ScannedPdfError(ValueError):
     """The PDF is mostly scans / OCR layers (KNOWN_ISSUES.md #4)."""
@@ -274,7 +394,10 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
-        List of dicts: {"text", "system", "sourcebook", "page", "page_type"}
+        List of chunk dicts, schema CHUNK_SCHEMA: "text", "system",
+        "sourcebook", "page" (0-based index), "page_type" plus "schema",
+        "chunk_id", "doc_id", "doc_sha256", "page_index", "page_label",
+        "char_start", "char_end", "bbox"
     """
 
     adapter = resolve_adapter(system)  # unknown domain fails before I/O
@@ -304,22 +427,31 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
 
         drop_keys, keep_hyphen = _book_layout(doc)
 
+        try:
+            doc_sha = file_sha256(path)
+        except OSError as e:
+            # The document opened (e.g. from a stream) but its file is not
+            # readable: ids stay stable per path, not per content.
+            log.warning("document bytes unreadable (%s); chunk ids keyed "
+                        "on the path", type(e).__name__)
+            doc_sha = hashlib.sha256(str(path).encode()).hexdigest()
         chunks: list[dict] = []
         for n in range(len(doc)):
             page = doc.load_page(n)
-            text = clean_page_blocks(page, drop_keys, keep_hyphen)
+            blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
+                                          adapter.text_profile)
+            text = "\n\n".join(b.text for b in blocks)
             if len(text) < 100:
                 continue
             page_type = matter.get(n, {}).get("page_type", "Content")
-            for piece in chunk_text(text, chunk_size, chunk_overlap):
-                chunk = {
-                    "text": piece,
-                    "system": system,
-                    "sourcebook": sourcebook,
-                    "page": page.number,
-                    "page_type": page_type,
-                }
-                chunks.append(chunk)
+            for fields in page_chunks(
+                    text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
+                    page_index=page.number, label=page_label(page, printed),
+                    chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+                    profile=adapter.text_profile):
+                chunks.append({**fields, "system": system,
+                               "sourcebook": sourcebook,
+                               "page": page.number, "page_type": page_type})
 
         return chunks
     finally:
@@ -422,7 +554,7 @@ def heuristic_matter(get_text, n_pages: int,
     return out
 
 
-def _glue_headings(page_text: str) -> str:
+def _glue_headings(page_text: str, profile: TextProfile | None = None) -> str:
     """Glue a heading to its whole entry (meta lines + body).
 
     A heading atom must never close a chunk: greedy merge would strand it
@@ -437,12 +569,15 @@ def _glue_headings(page_text: str) -> str:
     makes the entry atomic — the splitter sees one block and keeps it whole
     while it fits chunk_size. Joining with \\n\\n would be a no-op.
     """
+    prof = profile or _DEFAULT_PROFILE
+    bullets = tuple(prof.bullets)
     paras = [p.strip() for p in page_text.split("\n\n") if p.strip()]
 
     def is_heading(p: str) -> bool:
         # bool(p) first: p[-1] below must never see an empty string,
         # whatever upstream filtering does in the future.
-        return bool(p) and len(p) < 80 and not p.startswith("•") and p[-1] not in ".?!"
+        return (bool(p) and len(p) < prof.heading_max_chars
+                and not p.startswith(bullets) and p[-1] not in prof.entry_end)
 
     glued = []
     i = 0
@@ -456,23 +591,24 @@ def _glue_headings(page_text: str) -> str:
         i += 1
         while i < len(paras):
             nxt = paras[i]
-            if nxt.startswith("•"):
+            if nxt.startswith(bullets):
                 break
             entry.append(nxt)
             i += 1
-            if nxt[-1] in ".?!":
+            if nxt[-1] in prof.entry_end:
                 break
         glued.append("\n".join(entry))
     return "\n\n".join(glued)
 
 
-def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120) -> list[str]:
+def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120,
+               profile: TextProfile | None = None) -> list[str]:
     """Split long page text into smaller pieces."""
     from langchain_text_splitters import RecursiveCharacterTextSplitter
 
     # Headings first (see _glue_headings), then the standard split —
     # separators still mirror the cleaning output below.
-    text = _glue_headings(text)
+    text = _glue_headings(text, profile)
     # Separators mirror the cleaning output: clean_page_blocks() emits
     # paragraphs joined by \n\n and bullet lines joined by \n, so the
     # splitter cuts on paragraph boundaries first.
@@ -483,6 +619,22 @@ def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120) -> li
         length_function=len,
     )
     return splitter.split_text(text)
+
+
+def piece_offsets(glued: str, pieces: list[str]) -> list[int]:
+    """Start of each chunk_text piece in the heading-glued page text. Pure.
+
+    Pieces come out in page order and may overlap, so each is searched from
+    just after the previous start (as the splitter's own start_index does).
+    """
+    starts, cursor = [], 0
+    for piece in pieces:
+        at = glued.find(piece, cursor)
+        if at < 0:  # not expected: pieces are substrings of the glued text
+            at = cursor
+        starts.append(at)
+        cursor = at + 1
+    return starts
 
 
 def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:

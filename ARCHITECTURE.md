@@ -207,6 +207,17 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
   behind `--jev`. Model version pinned (`jev-1.13.0`; 1.12 retired mid-pilot —
   the fallback it forced is why pins exist).
   Parallel fan-out, small pool (rate limits).
+- Robustness (C8.1, 2026-10-25). One failing passage used to fail the
+  whole `pool.map`, and the fail-safe then sent EVERY passage ungated —
+  including any the gate would have dropped as injection. Now: errors are
+  isolated per passage (route `error`, excluded); the stage has a 20 s
+  deadline, each call a 10 s timeout (was 120 s); at most 8 Jev calls are
+  in flight per process; one client per key (hashed) is reused across
+  requests; a fallback to the server-default model is routed with the
+  pinned thresholds and marked degraded. `gate_status` = off / ok /
+  degraded / failed reaches `SearchResult`. Nothing judged -> the
+  domain's policy: fail open (D&D, LOOSE — today's behavior) or fail
+  closed under STRICT (no passages -> "Not found"). `typesafe-sdk<0.8`.
 - Cost: ~20 passages × ~400 tokens ≈ $0.0003/query at the official $0.042/M
   (docs still print $0.42/M in places — a 10x discrepancy to recheck
   on the bill). Measured total gate spend stays in thousandths of a cent.
@@ -262,6 +273,16 @@ goes to the LLM for humans to read).
   both `encode()` and BM25 tokenize; fallback to the raw query if cleaning
   empties it. Harness verdict: neutral (12/3/2, all SAME) — kept on ~zero
   cost/risk, kill criterion stays armed.
+- **Stopwords are a domain setting (C6.7, 2026-10-25).** The blind list
+  also hit the vector query of every domain: "Is aspirin contraindicated
+  before surgery or not?" searched for "aspirin contraindicated surgery
+  not?". `DomainAdapter.stopwords` (`StopwordPolicy`): `off` (default for
+  new domains), `lexical` (BM25 only), `all` (BM25 + vector query).
+  Measured for D&D on the golden set: keeping stopwords in the vector
+  query gave SAME 30 / BETTER 3 / REGRESSION 2 (PASS 21 vs 20, but "Які
+  раси доступні…" FAILs and "List all races" drops) — so D&D stays `all`.
+  Searching every domain (`system=None`) strips a path only if every
+  domain does. Gate and answer prompt get the raw query regardless.
 - **Known flaw of the layer.** Blind lists cut without context — classic
   `to be or not to be` → empty. Prepositions carrying meaning
   (`під водою`) die alongside junk. So stopwords are a first-line
@@ -401,6 +422,41 @@ the raw-query rule for gate/prompt are unchanged. Golden fanout verdicts
 unchanged (no golden query carries such a hint); live check: Grappling
 p.94 back in top-3. Remaining gap without a hint -> per-adapter glossary
 (KNOWN_ISSUES #12).
+
+Translation service (C7.3, 2026-10-25). Warm MarianMT on CPU (Apple M,
+10 cores) cost p50 286 / p95 800 ms per query: opus-mt ships `num_beams=6`
+and latency is linear in output tokens (27-word query: 41 tokens in, 44
+out). Five uk queries (5-27 words) x uk->ru/en, result cache cleared:
+
+| beams | weights | p50 ms | p95 ms | golden set (pipeline/scoped) |
+|---|---|---|---|---|
+| 6 (model) | fp32 | 286 | 800 | SAME 34 BETTER 1 REGRESSION 0 |
+| 1 | fp32 | 179 | 478 | SAME 33 BETTER 2 REGRESSION 0 |
+| 6 | int8 | 196 | 527 | SAME 34 BETTER 1 REGRESSION 0 |
+| **1** | **int8** | **132** | **341** | **SAME 33 BETTER 2 REGRESSION 0** |
+| 1 + 6 threads | int8 | 118 | 300 | same translations |
+
+Decision: greedy decoding by default; dynamic int8 (`torch.ao`
+quantize_dynamic on Linear) is opt-in (`RAGOUT_TRANSLATE_INT8=1`). int8
+first shipped as default too, but its translations depend on the CPU's
+quantized engine: identical golden verdicts on Apple M (qnnpack), while
+the Linux x86 CI eval (fbgemm) moved "Чому long rest відновлює всі хіти…"
+down a rank (REGRESSION 1, still PASS) — production runs on x86, so the
+default stays fp32. `RAGOUT_TRANSLATE_BEAMS=0` restores the model's own
+6 beams. Threads: 1 -> p95 527, 2 -> 370, 4 -> 325,
+6 -> 290-300, 8 (torch default) -> 341: the efficiency cores slow it, so
+`RAGOUT_TORCH_THREADS` = performance cores is a deployment setting, not a
+code default. The criterion (p95 <= 300 ms, <= 30 words, warm) holds with
+int8 + 6 threads on this machine; the fp32 default measures p95 478 ms
+(411 ms at 4 threads) — int8 needs its own x86 golden run before it can
+become the default again. Also: an LRU of 1024 translations (regenerate
+and retries translate once), single-flight loads, a 60 s negative cache
+for loads that failed slowly (a fast offline cache miss retries at once,
+so `models pull` is picked up), a 2 s budget for all fan-out translations
+of a request (later targets search with the raw query), output capped at
+2 x input + 16 tokens (the model's 512 let a repeat loop run for seconds),
+inputs over 128 tokens cut with a warning (lengths only, never text), and
+`translate.service_status()` for diagnostics.
 
 Alternative (documented, not installed): CTranslate2 int8 serving of the same
 OPUS-MT weights for lower latency.

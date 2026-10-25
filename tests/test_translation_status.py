@@ -56,3 +56,44 @@ class PrewarmStatusTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OfflineLoadTest(unittest.TestCase):
+    """Offline loads use the cached snapshot directory, never the hub id:
+    transformers starts a hub-calling auto-conversion for hub ids even
+    with local_files_only=True."""
+
+    def setUp(self):
+        translate._marianmt_cache.clear()
+        self.addCleanup(translate._marianmt_cache.clear)
+
+    def fake_transformers(self, seen):
+        import sys
+        import types
+
+        def from_pretrained(source, local_files_only):
+            seen.append((source, local_files_only))
+            return object()
+
+        cls = type("Fake", (), {"from_pretrained": staticmethod(from_pretrained)})
+        mod = types.ModuleType("transformers")
+        mod.MarianMTModel = mod.MarianTokenizer = cls
+        return patch.dict(sys.modules, {"transformers": mod})
+
+    def test_offline_loads_from_the_snapshot_path(self):
+        seen = []
+        with self.fake_transformers(seen), \
+                patch("huggingface_hub.snapshot_download",
+                      return_value="/cache/opus-mt-uk-ru") as snap:
+            self.assertIsNotNone(translate._load_marianmt("uk", "ru"))
+        snap.assert_called_once_with("Helsinki-NLP/opus-mt-uk-ru", local_files_only=True)
+        self.assertEqual(seen, [("/cache/opus-mt-uk-ru", True)] * 2)
+
+    def test_uncached_model_is_unavailable_offline(self):
+        seen = []
+        with self.fake_transformers(seen), \
+                patch("huggingface_hub.snapshot_download",
+                      side_effect=OSError("not in cache")):
+            r = translate_result("тест", "uk", "ru")
+        self.assertEqual(r.status, "model_unavailable")
+        self.assertEqual(seen, [])

@@ -1,0 +1,83 @@
+name: Eval
+
+# $0 retrieval eval gate on the open corpus (TZ C11.4): SRD 5.1 (CC-BY-4.0)
+# from the official URL, hash-checked; models fetched once and cached;
+# ingest (rule-based matter scan, no Jev) -> index -> evals/run.py against
+# evals/baseline.json. A REGRESSION (exit 1) or a different index
+# fingerprint (exit 2: the corpus or chunking changed — a new baseline
+# needs the maintainer's approval) fails the run. The answer harness L1
+# (evals/answers.py) then judges cached answers against TZ §1.4 thresholds.
+# No LLM, no paid API: recording answers is a manual, keyed, local step.
+
+on:
+  pull_request:
+    branches: [main, development]
+    paths:
+      - "src/**"
+      - "evals/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/eval.yml"
+  push:
+    branches: [main, development]
+    paths:
+      - "src/**"
+      - "evals/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/eval.yml"
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"  # nightly: answer harness L1 on the cached answers
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    name: eval
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SRD_URL: https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf
+      SRD_SHA256: 2504d2a0abb0a4d491a939be4f17910a2dde0312570ab8d208080225ccf0a1f0
+      RAGOUT_DATA_DIR: ${{ github.workspace }}/data
+      HF_HOME: ${{ github.workspace }}/.hf
+      TYPESAFE_API_KEY: ""
+      GEMINI_API_KEY: ""
+      GROQ_API_KEY: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Model cache (encoder + MarianMT pairs)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .hf
+          key: hf-${{ hashFiles('src/ragout/translate.py', 'src/ragout/settings.py', 'src/ragout/adapters/**') }}
+      - name: Corpus — official SRD 5.1, hash-checked
+        run: |
+          set -euo pipefail
+          mkdir -p data/raw
+          curl -fsSL --retry 3 -o data/raw/SRD_CC_v5.1.pdf "$SRD_URL"
+          echo "${SRD_SHA256}  data/raw/SRD_CC_v5.1.pdf" | sha256sum -c -
+      - name: Models (downloads allowed for this step only)
+        run: uv run ragout models pull
+      - name: Ingest + index
+        run: |
+          set -euo pipefail
+          uv run ragout ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51
+          uv run ragout index data/processed/srd51.jsonl
+          uv run ragout status
+      - name: Eval gate (scoped)
+        run: uv run python evals/run.py --quiet --scope scoped
+      - name: Eval gate (all)
+        run: uv run python evals/run.py --quiet --scope all
+      - name: Answer harness L1 (cached answers only, no LLM call)
+        run: uv run python evals/answers.py --quiet

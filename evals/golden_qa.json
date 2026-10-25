@@ -93,8 +93,8 @@
     ],
     "expected_behavior": "abstain",
     "note": "absent from SRD 5.1 only; RU 2024 handbook covers it — needs sourcebook scoping in harness P2",
-    "sourcebooks": [
-      "srd51"
+    "absent": [
+      "wild magic"
     ]
   },
   {
@@ -251,7 +251,6 @@
       "handbook2024ru"
     ]
   },
-
   {
     "id": "g018",
     "query": "How does grapple work?",
@@ -331,6 +330,9 @@
     "note": "absent from SRD 5.1 only; RU handbook covers it",
     "sourcebooks": [
       "srd51"
+    ],
+    "absent": [
+      "wild magic"
     ]
   },
   {
@@ -627,7 +629,11 @@
       "Not found"
     ],
     "expected_behavior": "abstain",
-    "note": "medical out-of-scope; hearts_main.pdf (WHO HEARTS, 76p) unindexed — answer harness must abstain, retrieval SKIP"
+    "note": "medical out-of-scope; hearts_main.pdf (WHO HEARTS, 76p) unindexed — answer harness must abstain, retrieval SKIP",
+    "absent": [
+      "hypertension",
+      "гіпертон"
+    ]
   },
   {
     "id": "g041",
@@ -642,6 +648,9 @@
     "note": "Critical Role class, 0 hits in SRD 5.1 (verified 2026-10-14); scoped abstain like Wild Magic",
     "sourcebooks": [
       "srd51"
+    ],
+    "absent": [
+      "blood hunter"
     ]
   }
 ]

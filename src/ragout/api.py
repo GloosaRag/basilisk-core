@@ -21,10 +21,26 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from . import __version__
+from . import __version__, cancel, citations, diagnostics
+from .cancel import CancelToken, OperationCancelled
 from .credentials import Credentials
-from .domain import ONLY_DOMAIN, DomainRef, domain_filter, get_adapter, list_adapters
-from .llm import LLMProvider, make_provider
+from .domain import (
+    ONLY_DOMAIN,
+    DomainRef,
+    domain_filter,
+    get_adapter,
+    list_adapters,
+    resolve_adapter,
+)
+from .llm import (
+    LLMProvider,
+    Usage,
+    abstains,
+    context_budget,
+    make_provider,
+    pack_context,
+    prompt_version,
+)
 from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
@@ -62,6 +78,23 @@ class MissingCredentialsError(ProviderError):
     code = "MISSING_API_KEY"
 
 
+class CancelledError(RagoutError):
+    """The caller cancelled the request (CancelToken.cancel())."""
+
+    code = "CANCELLED"
+
+
+class DeadlineExceededError(RagoutError):
+    """The request ran past its CancelToken deadline."""
+
+    code = "DEADLINE_EXCEEDED"
+
+
+def _stopped(e: OperationCancelled) -> RagoutError:
+    cls = CancelledError if e.reason == "cancelled" else DeadlineExceededError
+    return cls(str(e))
+
+
 # ------------------------------------------------------------------ DTOs
 class _Model(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -96,6 +129,9 @@ class AskRequest(SearchRequest):
     """Retrieval + generation with the named provider."""
 
     provider: Literal["gemini", "groq"] = "gemini"
+    # ISO 639-1 code of the answer language; None -> the query's language
+    # (detected once per request, TZ C9.5), English when it is unknown.
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
 
 
 class Hit(_Model):
@@ -106,6 +142,32 @@ class Hit(_Model):
     page_type: str | None
     lang: str | None
     score: float
+
+
+class TokenUsage(_Model):
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class Diagnostics(_Model):
+    """Why the result looks the way it does (C10.2): the client's debug
+    panel is built from these fields only."""
+
+    request_id: str | None = None
+    # Fail-safe stages that fell back: "translate" (raw query where a
+    # translation was due), "intent" (judge failed), "gate".
+    degraded: list[str] = Field(default_factory=list)
+    # Stage wall time: intent, language, search (incl. translate),
+    # translate, gate, generate (ask only).
+    timings_ms: dict[str, int] = Field(default_factory=dict)
+    # Target language -> the text searched for it (fan-out variants).
+    retrieval_queries: dict[str, str] = Field(default_factory=dict)
+    # ask only: the system prompt used, and the CONTEXT packing (C9.4).
+    prompt_version: str | None = None
+    used_hits: int | None = None
+    dropped_hits: int | None = None
+    usage: TokenUsage | None = None  # as the provider reported it (C9.2)
 
 
 class SearchResult(_Model):
@@ -120,6 +182,24 @@ class SearchResult(_Model):
     query_lang: str | None
     gate_total: int | None  # None = gate off or failed (fail-safe)
     gate_kept: int | None
+    # off / ok / degraded (some passages unjudged or a fallback model) /
+    # failed (nothing judged: fail open, or closed under STRICT) — C8.1.
+    gate_status: Literal["off", "ok", "degraded", "failed"] = "off"
+    diagnostics: Diagnostics | None = None
+
+
+class Citation(_Model):
+    """One `[book, p.N]` of the answer resolved to a passage the prompt
+    carried (C9.3)."""
+
+    marker: str
+    chunk_id: str | None
+    source_id: str
+    title: str
+    page_label: str
+    section: str | None = None
+    quote: str
+    bbox: list[list[float]] | None = None
 
 
 class AskResult(SearchResult):
@@ -127,6 +207,16 @@ class AskResult(SearchResult):
     provider: str
     model: str
     latency_ms: int
+    # Machine refusal signal (C9.6): a STANDARD/STRICT domain had no
+    # passage, so `answer` is the fixed "not found" text and no provider
+    # was called.
+    abstained: bool = False
+    # The model said the passages do not answer (C9.3).
+    not_found: bool = False
+    # Markers resolved against the passages in the prompt, and markers
+    # that match none of them (a page the model made up).
+    citations: list[Citation] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
 
 
 class StreamMeta(_Model):
@@ -141,6 +231,13 @@ class StreamToken(_Model):
     text: str
 
 
+class StreamCitation(_Model):
+    """A citation whose marker just completed in the token stream."""
+
+    type: Literal["citation"] = "citation"
+    citation: Citation
+
+
 class StreamDone(_Model):
     """Last stream event: the full answer, same shape as ask()."""
 
@@ -148,7 +245,7 @@ class StreamDone(_Model):
     result: AskResult
 
 
-StreamEvent = StreamMeta | StreamToken | StreamDone
+StreamEvent = StreamMeta | StreamToken | StreamCitation | StreamDone
 
 
 class DomainInfo(_Model):
@@ -157,6 +254,10 @@ class DomainInfo(_Model):
     version: str
     query_languages: list[str]
     grounding: str
+    # JSON Schema of the domain's per-request settings and its licence
+    # notice per UI language (D1.6); {} when the domain declares none.
+    settings_schema: dict[str, Any] = Field(default_factory=dict)
+    disclaimer: dict[str, str] = Field(default_factory=dict)
 
 
 class Status(_Model):
@@ -208,6 +309,39 @@ def _domain_ref(domain: str | None) -> DomainRef:
         raise UnknownDomainError(str(e)) from None
 
 
+def _citation(c: citations.Citation) -> Citation:
+    return Citation(marker=c.marker, chunk_id=c.chunk_id, source_id=c.source_id,
+                    title=c.title, page_label=c.page_label, section=c.section,
+                    quote=c.quote, bbox=c.bbox)
+
+
+def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
+    found, invalid = citations.resolve(answer, used)
+    return {"citations": [_citation(c) for c in found],
+            "invalid_citations": invalid,
+            "not_found": citations.says_not_found(answer)}
+
+
+def _plain(value: Any) -> Any:
+    """Read-only mappings (adapter values) as plain JSON-ready data. Pure."""
+    from collections.abc import Mapping
+
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def _token_usage(reported: list[Usage]) -> TokenUsage | None:
+    """The provider's last usage report (streams report a running total)."""
+    if not reported:
+        return None
+    u = reported[-1]
+    return TokenUsage(model=u.model, input_tokens=u.input_tokens,
+                      output_tokens=u.output_tokens)
+
+
 def _hit(h: dict[str, Any]) -> Hit:
     meta = h.get("metadata") or {}
     page = meta.get("page", h.get("page"))
@@ -230,7 +364,9 @@ class RagEngine:
     def list_domains(self) -> list[DomainInfo]:
         return [DomainInfo(id=a.id, title=dict(a.title), version=a.version,
                            query_languages=list(a.query_languages),
-                           grounding=a.grounding.value)
+                           grounding=a.grounding.value,
+                           settings_schema=_plain(a.settings_schema),
+                           disclaimer=dict(a.disclaimer))
                 for a in list_adapters()]
 
     def status(self) -> Status:
@@ -292,7 +428,8 @@ class RagEngine:
             gate_fn=p.gate_fn, kept_fn=p.kept_fn, fanout_fn=p.fanout_fn,
             translator=p.translator, lang_map=p.lang_map,
             query_lang_detect_fn=p.query_lang_detect_fn,
-            decision_sink=p.decision_sink)
+            decision_sink=p.decision_sink,
+            answer_lang=getattr(req, "answer_lang", None))
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
@@ -304,14 +441,18 @@ class RagEngine:
         except ValueError as e:  # ambiguous default domain
             raise UnknownDomainError(str(e)) from None
 
-    def _retrieve(self, req: SearchRequest, credentials: Credentials
+    def _retrieve(self, req: SearchRequest, credentials: Credentials,
+                  trace: diagnostics.Trace, token: CancelToken | None = None
                   ) -> tuple[QueryOptions, Retrieval, str | None]:
         resolved = self._resolve_domain(req)
         opts = self._options(req, resolved, credentials)
         try:
-            res = retrieve(req.query, opts)
+            with diagnostics.tracing(trace), cancel.scope(token):
+                res = retrieve(req.query, opts)
         except RagoutError:
             raise
+        except OperationCancelled as e:
+            raise _stopped(e) from None
         except IndexFormatError as e:
             # No index, an older format or another encoder (store.py).
             raise IndexNotReadyError(str(e)) from None
@@ -334,14 +475,32 @@ class RagEngine:
             k=res.k, width=res.width, query_lang=res.query_lang,
             gate_total=None if gated is None else len(gated),
             gate_kept=None if gated is None else sum(
-                1 for r in gated if r.get("route") == "include"))
+                1 for r in gated if r.get("route") == "include"),
+            gate_status=res.gate_status)
+
+    @staticmethod
+    def _diagnostics(trace: diagnostics.Trace, request_id: str | None,
+                     **extra: Any) -> Diagnostics:
+        return Diagnostics(request_id=request_id,
+                           degraded=list(trace.degraded),
+                           timings_ms=dict(trace.timings_ms),
+                           retrieval_queries=dict(trace.retrieval_queries),
+                           **extra)
 
     def search(self, req: SearchRequest,
-               credentials: Credentials | None = None) -> SearchResult:
+               credentials: Credentials | None = None, *,
+               request_id: str | None = None,
+               cancel: CancelToken | None = None) -> SearchResult:
         """Retrieval only (no LLM). Credentials feed the optional Jev
-        intent/gate; without a key those stages fall back (fail-safe)."""
-        _, res, domain = self._retrieve(req, credentials or Credentials())
-        return SearchResult(**self._result_fields(req, res, domain))
+        intent/gate; without a key those stages fall back (fail-safe).
+        `request_id` (e.g. the server's X-Request-ID) is echoed in
+        diagnostics; `cancel` stops the request between stages
+        (CancelledError / DeadlineExceededError)."""
+        trace = diagnostics.Trace()
+        _, res, domain = self._retrieve(req, credentials or Credentials(),
+                                        trace, cancel)
+        return SearchResult(**self._result_fields(req, res, domain),
+                            diagnostics=self._diagnostics(trace, request_id))
 
     def _provider(self, req: AskRequest, credentials: Credentials,
                   provider: LLMProvider | None) -> LLMProvider:
@@ -356,61 +515,136 @@ class RagEngine:
         return make_provider(req.provider, credentials)
 
     def ask_stream(self, req: AskRequest, credentials: Credentials,
-                   provider: LLMProvider | None = None
+                   provider: LLMProvider | None = None, *,
+                   request_id: str | None = None,
+                   cancel: CancelToken | None = None
                    ) -> Iterator[StreamEvent]:
         """Streaming ask: StreamMeta, StreamToken..., StreamDone.
 
         Domain/key/retrieval errors raise HERE, before the iterator is
         returned, so a server can still answer with a plain HTTP error.
         Provider failures surface while iterating, as ProviderError.
-        Stopping iteration early closes the provider stream.
+        Stopping iteration early closes the provider stream. `cancel`
+        (C10.3) is checked between stages and after every chunk: a
+        cancelled or late request closes the provider stream and raises
+        CancelledError / DeadlineExceededError — from any thread, the
+        worker is free within one chunk.
         """
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
-        opts, res, domain = self._retrieve(req, credentials)
+        trace = diagnostics.Trace()
+        token = cancel
+        opts, res, domain = self._retrieve(req, credentials, trace, token)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
+        answer_info = self._answer_info(res, provider, opts)
+        used = self._used(res, provider)
 
         def events() -> Iterator[StreamEvent]:
-            yield StreamMeta(result=SearchResult(**fields))
+            yield StreamMeta(result=SearchResult(
+                **fields, diagnostics=self._diagnostics(trace, request_id)))
             parts: list[str] = []
+            usage: list[Usage] = []
             try:
-                for chunk in generate_stream(req.query, res, provider, opts):
-                    parts.append(chunk)
-                    yield StreamToken(text=chunk)
+                with trace.stage("generate"):
+                    if token is not None:
+                        token.check("generate")
+                    chunks = generate_stream(req.query, res, provider, opts,
+                                             on_usage=usage.append)
+                    resolver = citations.StreamResolver(used)
+                    try:
+                        for chunk in chunks:
+                            if token is not None:
+                                token.check("generate")
+                            parts.append(chunk)
+                            yield StreamToken(text=chunk)
+                            for c in resolver.feed(chunk):
+                                yield StreamCitation(citation=_citation(c))
+                    finally:
+                        close = getattr(chunks, "close", None)
+                        if close is not None:
+                            close()  # stops the provider stream
             except GeneratorExit:
                 raise
+            except OperationCancelled as e:
+                raise _stopped(e) from None
             except Exception as e:
                 raise ProviderError(f"{type(e).__name__}: {e}") from e
+            answer = "".join(parts)
             yield StreamDone(result=AskResult(
-                **fields, answer="".join(parts), provider=req.provider,
-                model=model,
-                latency_ms=int((time.monotonic() - t0) * 1000)))
+                **fields, answer=answer, provider=req.provider,
+                model=model, latency_ms=int((time.monotonic() - t0) * 1000),
+                abstained=self._abstained(res, opts),
+                **_answer_checks(answer, used),
+                diagnostics=self._diagnostics(
+                    trace, request_id, usage=_token_usage(usage),
+                    **answer_info)))
 
         return events()
 
     def ask(self, req: AskRequest, credentials: Credentials,
-            provider: LLMProvider | None = None) -> AskResult:
+            provider: LLMProvider | None = None, *,
+            request_id: str | None = None,
+            cancel: CancelToken | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
-        `credentials` (or an injected provider, e.g. a test fake)."""
+        `credentials` (or an injected provider, e.g. a test fake).
+        `cancel` is honored up to the provider call; a generation in one
+        piece cannot be interrupted — use ask_stream for that."""
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
-        opts, res, domain = self._retrieve(req, credentials)
+        trace = diagnostics.Trace()
+        opts, res, domain = self._retrieve(req, credentials, trace, cancel)
+        if cancel is not None:
+            try:
+                cancel.check("generate")
+            except OperationCancelled as e:
+                raise _stopped(e) from None
+        usage: list[Usage] = []
         try:
-            text = generate(req.query, res, provider, opts)
+            with trace.stage("generate"):
+                text = generate(req.query, res, provider, opts,
+                                on_usage=usage.append)
         except Exception as e:
             raise ProviderError(f"{type(e).__name__}: {e}") from e
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
-            provider=req.provider,
+            provider=req.provider, abstained=self._abstained(res, opts),
+            **_answer_checks(text, self._used(res, provider)),
             model=str(getattr(provider, "model", type(provider).__name__)),
-            latency_ms=int((time.monotonic() - t0) * 1000))
+            latency_ms=int((time.monotonic() - t0) * 1000),
+            diagnostics=self._diagnostics(
+                trace, request_id, usage=_token_usage(usage),
+                **self._answer_info(res, provider, opts)))
+
+    @staticmethod
+    def _used(res: Retrieval, provider: LLMProvider) -> list[dict[str, Any]]:
+        """The passages the answer prompt carries (pack_context)."""
+        return pack_context(res.hits, context_budget(provider)).used
+
+    @staticmethod
+    def _abstained(res: Retrieval, opts: QueryOptions) -> bool:
+        return abstains(res.hits, resolve_adapter(domain_filter(opts.system)))
+
+    @staticmethod
+    def _answer_info(res: Retrieval, provider: LLMProvider,
+                     opts: QueryOptions) -> dict[str, Any]:
+        """Prompt version and the CONTEXT packing the prompt used (the same
+        pure pack_context over the same hits and budget)."""
+        pack = pack_context(res.hits, context_budget(provider))
+        adapter = resolve_adapter(domain_filter(opts.system))
+        return {"prompt_version": prompt_version(adapter),
+                "used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
 
 
 __all__ = [
     "AskRequest",
     "AskResult",
+    "CancelToken",
+    "CancelledError",
+    "Citation",
     "Credentials",
+    "DeadlineExceededError",
+    "Diagnostics",
     "DomainInfo",
     "Hit",
     "IndexNotReadyError",
@@ -423,10 +657,12 @@ __all__ = [
     "SearchRequest",
     "SearchResult",
     "Status",
+    "StreamCitation",
     "StreamDone",
     "StreamEvent",
     "StreamMeta",
     "StreamToken",
+    "TokenUsage",
     "UnknownDomainError",
     "WarmupReport",
 ]

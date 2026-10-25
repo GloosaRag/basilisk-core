@@ -47,7 +47,21 @@ a re-index and a new baseline, which this change must not require.
      for the page-matter judge (labels `TOC/Title/Index/Content/Blank` stay
      core-owned);
    - `keep_words` — words exempt from stopword removal (BM25);
+   - `stopwords` — `off | lexical | all`: which retrieval paths strip
+     stopwords (C6.7; default `off`, D&D `all` as measured);
+   - `refuse_intents` — subset of `out_of_scope`, `chitchat` answered
+     without retrieval when the judge is confident (C8.2; D&D: none);
+   - `translation_models` — `{(src, tgt): model id}` on top of the core's
+     uk/ru/en MarianMT set, and `language_scripts` — `{lang: script}` for
+     languages the core's script table lacks (C7.4): adding a language is
+     adapter config; `ragout models pull`, fan-out and stopwords follow;
    - `blank_markers`, `legal_markers` — rule-based page classification;
+   - `settings_schema` (JSON Schema object of per-request settings a
+     client may offer) and `disclaimer` (licence notice per UI language),
+     served by `list_domains()` (D1.6);
+   - `text_profile` — `TextProfile(entry_end, bullets, heading_max_chars)`:
+     how ingest glues headings to entries and splits lists (C4.9; the
+     default reproduces SRD 5.1 ingest byte for byte);
    - `grounding` — `LOOSE | STANDARD | STRICT` (declared now; only the
      current behavior, `LOOSE`, is implemented in this step).
 

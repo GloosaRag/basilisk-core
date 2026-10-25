@@ -157,7 +157,8 @@ already showed. Shared symbols that always need `impact` first:
 - **Retrieval quality:** `evals/golden_qa.json` + `evals/run.py` vs
   `evals/baseline.json` — not intuition, not a single manual query.
 - **Library APIs:** the installed version in `uv.lock` / `.venv`, not memory.
-  Note the pins: `numpy<2` (fasttext breaks on numpy 2).
+  Note the pins: `numpy<2` until a measured, approved upgrade
+  (`docs/adr/0003-numpy-pin.md`).
 - **Secrets:** `.env` (gitignored) or request-scoped BYOK. Never print them.
 
 ---
@@ -282,7 +283,7 @@ Calibrate by size:
   primary or EasyNMT without new evidence and the user's OK.
 - ❌ Let a translation/detector/intent/gate failure raise to the user.
 - ❌ Turn an empty/unknown book filter into "search all".
-- ❌ Upgrade numpy to 2.x (breaks fasttext).
+- ❌ Upgrade numpy to 2.x without the ADR-0003 checklist and the user's OK.
 - ❌ Weaken, skip or rewrite an existing test, or edit `evals/baseline.json`,
   to make your change pass.
 - ❌ Keep dead code "just in case" (commented-out, `legacy_*`) — delete it;
@@ -325,3 +326,26 @@ user asked for that). Releases: `release/prod-vX.Y.Z` cut from
 Branch per feature. PR description: what changed + unittest count + eval
 numbers (`evals/run.py` summary) + which docs were updated. Review with the
 `code-review` skill before asking a human.
+
+---
+
+## 12. Definition of Done (TZ v2 §7)
+
+**Task** — done only when all hold:
+
+1. The task's own "done when" criterion (TZ v2 roadmap) is met and shown.
+2. New tests for the new behaviour; no existing test weakened.
+3. The repo's full gate is green in CI (an actual run, not a guess).
+4. Retrieval / language change: eval harness 0 REGRESSION (+ language
+   slices). Web change: the business-process e2e is green.
+5. `codegraph impact` run for changed shared symbols; consumers checked.
+6. No secrets in code, logs, output or commits.
+7. README / TODO / ARCHITECTURE / KNOWN_ISSUES / ADR updated when
+   behaviour changed.
+8. Reviewed (`code-review` skill + a human for `main`); the commit or PR
+   names the TZ task id (`Task: C5.3`).
+
+**Phase** (Ф0…Ф4) — done when every P0 task is closed and every P1 is
+closed or explicitly moved; the three repos are tagged together and
+deployed (stage; prod from Ф1); the phase gate metrics are measured and a
+go / no-go is recorded; a short retro adjusts the next phase's estimates.

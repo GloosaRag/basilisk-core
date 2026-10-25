@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
+from typing import Any
 
 # Core-owned taxonomies: the pipeline branches on these labels, so an
 # adapter must describe every one of them and may not invent new ones.
@@ -21,6 +22,7 @@ INTENT_LABELS = ("list_all", "factual", "procedural", "out_of_scope",
                  "chitchat")
 PAGE_LABELS = ("TOC", "Title", "Index", "Content", "Blank")
 
+_REFUSABLE = frozenset({"out_of_scope", "chitchat"})
 _ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 _LANG_RE = re.compile(r"^[a-z]{2,3}$")
 
@@ -38,6 +40,29 @@ class GroundingPolicy(str, Enum):  # noqa: UP042
     STRICT = "strict"
 
 
+class StopwordPolicy(str, Enum):  # noqa: UP042
+    """Which retrieval paths drop stopwords from the query (C6.7).
+
+    OFF by default: a blind list eats words that carry meaning in other
+    domains ("Is aspirin contraindicated before surgery?" loses "before",
+    audit CORE-38). LEXICAL strips for BM25 only; ALL also strips the
+    vector query. The Jev gate and the answer prompt always get the raw
+    query, whatever the policy.
+    """
+
+    OFF = "off"
+    LEXICAL = "lexical"
+    ALL = "all"
+
+    @property
+    def lexical(self) -> bool:
+        return self is not StopwordPolicy.OFF
+
+    @property
+    def vector(self) -> bool:
+        return self is StopwordPolicy.ALL
+
+
 def _frozen_map(name: str, value: Mapping[str, str],
                 labels: tuple[str, ...] | None = None) -> Mapping[str, str]:
     """Validate a label -> text mapping and freeze it. Pure."""
@@ -50,6 +75,50 @@ def _frozen_map(name: str, value: Mapping[str, str],
         if not isinstance(text, str) or not text.strip():
             raise ValueError(f"{name}[{key!r}] must be non-empty text")
     return MappingProxyType(dict(value))
+
+
+_JSON_TYPES = {"object", "array", "string", "integer", "number", "boolean"}
+
+
+def _check_schema(schema: Mapping[str, Any]) -> Mapping[str, Any]:
+    """A settings schema is an object schema whose every property names a
+    JSON type or an enum; {} = the domain offers no settings. Pure."""
+    import copy
+
+    if not schema:
+        return MappingProxyType({})
+    if schema.get("type") != "object" or not isinstance(
+            schema.get("properties"), Mapping):
+        raise ValueError("settings_schema must be a JSON Schema object with "
+                         "'type': 'object' and 'properties'")
+    for name, prop in schema["properties"].items():
+        if not isinstance(prop, Mapping) or not (
+                prop.get("type") in _JSON_TYPES or "enum" in prop):
+            raise ValueError(f"settings_schema property {name!r} needs a JSON "
+                             f"'type' or an 'enum'")
+    return MappingProxyType(copy.deepcopy(dict(schema)))
+
+
+@dataclass(frozen=True)
+class TextProfile:
+    """How a domain's books write entries (C4.9): ingest glues a heading
+    to its entry up to the first paragraph ending in `entry_end`, splits
+    lists on `bullets`, and treats a short unterminated line (< heading
+    _max_chars) as a heading. The defaults are D&D's, measured on SRD 5.1.
+    """
+
+    entry_end: str = ".?!"
+    bullets: tuple[str, ...] = ("•",)
+    heading_max_chars: int = 80
+
+    def __post_init__(self) -> None:
+        if not self.entry_end:
+            raise ValueError("entry_end must name at least one character")
+        if not self.bullets or not all(b.strip() for b in self.bullets):
+            raise ValueError(f"bullets must be non-blank markers, got {self.bullets!r}")
+        if self.heading_max_chars < 1:
+            raise ValueError(
+                f"heading_max_chars must be >= 1, got {self.heading_max_chars}")
 
 
 @dataclass(frozen=True, eq=False)
@@ -66,8 +135,23 @@ class DomainAdapter:
     page_question: str  # matter judge question, e.g. "What kind of page..."
     page_criteria: Mapping[str, str]  # PAGE_LABELS -> description
     keep_words: frozenset[str] = frozenset()  # never stopword-stripped
+    stopwords: StopwordPolicy = StopwordPolicy.OFF
+    # Intents answered without retrieval when the judge is confident
+    # (out_of_scope, chitchat): empty context -> "Not found" (C8.2).
+    refuse_intents: frozenset[str] = frozenset()
+    # Language registry (C7.4): MarianMT model per (src, tgt) pair on top
+    # of the core's uk/ru/en set, and the script of any language the core
+    # does not know — adding a language is a change here, not in code.
+    translation_models: Mapping[tuple[str, str], str] = field(
+        default_factory=dict)
+    language_scripts: Mapping[str, str] = field(default_factory=dict)
+    # Per-request settings a client may offer for this domain, as a JSON
+    # Schema object (D1.6), and the licence/usage notice per UI language.
+    settings_schema: Mapping[str, Any] = field(default_factory=dict)
+    disclaimer: Mapping[str, str] = field(default_factory=dict)
     blank_markers: tuple[str, ...] = ()  # lowercase text of blank pages
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
+    text_profile: TextProfile = field(default_factory=TextProfile)
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
 
     def __post_init__(self) -> None:
@@ -99,6 +183,30 @@ class DomainAdapter:
         set_(self, "legal_markers",
              tuple(m.lower() for m in self.legal_markers))
         set_(self, "grounding", GroundingPolicy(self.grounding))
+        set_(self, "stopwords", StopwordPolicy(self.stopwords))
+        refuse = frozenset(self.refuse_intents)
+        if not refuse <= _REFUSABLE:
+            raise ValueError(f"refuse_intents must be within "
+                             f"{sorted(_REFUSABLE)}, got {sorted(refuse)}")
+        set_(self, "refuse_intents", refuse)
+        models = dict(self.translation_models)
+        for pair, model_id in models.items():
+            if (not isinstance(pair, tuple) or len(pair) != 2
+                    or not all(_LANG_RE.match(code) for code in pair)
+                    or pair[0] == pair[1]):
+                raise ValueError(f"translation_models key must be a (src, tgt) "
+                                 f"pair of language codes, got {pair!r}")
+            if not isinstance(model_id, str) or not model_id.strip():
+                raise ValueError(f"translation_models[{pair!r}] must be a model id")
+        set_(self, "translation_models", MappingProxyType(models))
+        scripts = {lang.lower(): script.upper()
+                   for lang, script in self.language_scripts.items()}
+        if not all(_LANG_RE.match(lang) for lang in scripts):
+            raise ValueError(f"language_scripts keys must be language codes, "
+                             f"got {sorted(scripts)}")
+        set_(self, "language_scripts", MappingProxyType(scripts))
+        set_(self, "settings_schema", _check_schema(self.settings_schema))
+        set_(self, "disclaimer", _frozen_map("disclaimer", self.disclaimer))
 
     def __repr__(self) -> str:
         return f"DomainAdapter(id={self.id!r}, version={self.version!r})"

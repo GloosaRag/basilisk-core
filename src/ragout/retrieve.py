@@ -17,17 +17,19 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
 
+from . import cancel, diagnostics
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .index import UNKNOWN_LANG
 from .settings import get_settings
-from .store import ExactStore, open_store
+from .store import ExactStore, Hit, Row, make_hit, open_store
 from .translate import Translator, create_translator
 
 log = logging.getLogger(__name__)
@@ -90,12 +92,31 @@ def _validate_depth(depth: int) -> None:
         raise ValueError(f"depth must be >= 1, got {depth}")
 
 
+def _retrieval_text(query: str, system: str | None, path: str) -> str:
+    """The query one retrieval path ("vector" | "lexical") sees (C6.7).
+
+    Stopwords are stripped only where the domain's StopwordPolicy says so;
+    system=None ("all") strips a path only if every domain does — never
+    eat a word some domain needs.
+    """
+    adapters = ([resolve_adapter(system)] if system is not None
+                else list_adapters())
+    if not adapters or not all(getattr(a.stopwords, path) for a in adapters):
+        return query
+    return _content_words(query, _keep_words(system))
+
+
 def _keep_words(system: str | None) -> frozenset[str]:
     """Stopword exemptions from the domain adapter; system=None ("all")
     -> union over every registered domain."""
     if system is not None:
         return resolve_adapter(system).keep_words
     return frozenset().union(*(a.keep_words for a in list_adapters()))
+
+
+def _stopword_languages() -> frozenset[str]:
+    """Languages any registered domain queries in (C7.4; was uk/en/ru)."""
+    return frozenset(lang for a in list_adapters() for lang in a.query_languages)
 
 
 def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
@@ -111,7 +132,7 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
         from fast_langdetect import detect_language
 
         lang = detect_language(query).lower()
-        if lang not in ("uk", "en", "ru"):
+        if lang not in _stopword_languages():
             return query
         stops = _STOP_SETS.get_or_create(
             lang, lambda: stopwords.stopwords(lang))
@@ -124,11 +145,11 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
 
 def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
-           content_only: bool = False) -> list[dict]:
+           content_only: bool = False) -> list[Hit]:
     """Find top-k chunks.
 
     Returns:
-        List of {"text", "metadata", "score", "page"}
+        Hits (store.Hit), score_kind "cosine".
     """
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
@@ -138,7 +159,7 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
 
     store = open_index()
     _, encode_queries = load_encoder()
-    q_emb = encode_queries([_content_words(query, _keep_words(system))])
+    q_emb = encode_queries([_retrieval_text(query, system, "vector")])
     # Exact cosine over the filtered rows (ARCHITECTURE §4: ANN serving was
     # entry-sensitive). An empty book list matches nothing (honest empty),
     # never "no filter"; content_only is opt-in (measured mixed).
@@ -244,8 +265,9 @@ def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
 
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
-                  content_only: bool = False) -> list[dict]:
-    """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
+                  content_only: bool = False) -> list[Hit]:
+    """Vector top-50 + BM25 top-50 fused by RRF. Same Hit shape as search(),
+    score_kind "rrf" (cosine when BM25 has no signal and it degrades).
 
     RRF (Reciprocal Rank Fusion): score(doc) = sum over rankings of
     1/(60 + rank). Rank-based (not score-based), so the incompatible scales
@@ -261,7 +283,7 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
-    q_tok = _tokenize(_content_words(query, _keep_words(system)))
+    q_tok = _tokenize(_retrieval_text(query, system, "lexical"))
     scores = bm25.get_scores(q_tok)
     if not q_tok or max(scores) == min(scores):
         # BM25 has no signal: Cyrillic-only queries leave zero Latin tokens,
@@ -274,27 +296,21 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     # order and handed each of those docs a phantom RRF vote.
     order = [i for i in sorted(range(len(scores)), key=lambda i: scores[i],
                                reverse=True)[:depth] if scores[i] > 0]
-    rrf: dict[str, float] = {}
-    for rank, h in enumerate(vec_hits):
-        rrf[h["id"]] = rrf.get(h["id"], 0.0) + 1.0 / (RRF_K + rank + 1)
-    for rank, i in enumerate(order):
-        doc_id = pool_ids[i]
-        rrf[doc_id] = rrf.get(doc_id, 0.0) + 1.0 / (RRF_K + rank + 1)
-    by_id = dict(zip(pool_ids, pool, strict=True))
+    ranks: dict[str, dict[str, int]] = {}
+    for rank, h in enumerate(vec_hits, start=1):
+        ranks.setdefault(h["id"], {})["vector"] = rank
+    for rank, i in enumerate(order, start=1):
+        ranks.setdefault(pool_ids[i], {})["bm25"] = rank
+    rrf = {d: sum(1.0 / (RRF_K + r) for r in by.values())
+           for d, by in ranks.items()}
+    # Metadata from the store row (C6.5): the same fields as search().
+    rows = {d: Row(d, c["text"], {f: v for f, v in c.items() if f != "text"})
+            for d, c in zip(pool_ids, pool, strict=True)}
     top = sorted(rrf, key=lambda d: rrf[d], reverse=True)[:k]
-    return [{
-        "id": d,
-        "text": by_id[d]["text"],
-        "metadata": {"system": by_id[d]["system"],
-                     "sourcebook": by_id[d]["sourcebook"],
-                     "page": by_id[d]["page"],
-                     "page_type": by_id[d].get("page_type", "Content")},
-        "score": rrf[d],
-        "page": by_id[d]["page"],
-    } for d in top]
+    return [make_hit(rows[d], rrf[d], "rrf", ranks[d]) for d in top]
 
 
-def _round_robin(ranked: list[list[dict]], k: int) -> list[dict]:
+def _round_robin(ranked: list[list[Hit]], k: int) -> list[Hit]:
     """Merge per-pool rankings round-robin, capped at k. Pure.
 
     Ranks from different pools are incomparable, so interleaving (not score
@@ -338,9 +354,12 @@ def detect_query_lang(query: str, detect_fn=None) -> str | None:
     """
     if not query or not query.strip():
         return None
+    if detect_fn is None:
+        # Guarded detector: letters, script and confidence (TZ C9.5).
+        from .language import detect_language
+
+        return detect_language(query)
     try:
-        if detect_fn is None:
-            from fast_langdetect import detect_language as detect_fn
         lang = detect_fn(query)
     except Exception:
         return None
@@ -358,6 +377,26 @@ def split_width(width: int, n: int) -> list[int]:
         return []
     base, rem = divmod(max(width, 0), n)
     return [base + 1 if i < rem else base for i in range(n)]
+
+
+def refill(asked: list[int], got: list[int], width: int) -> list[int]:
+    """Next per-group requests after a pass that left slots empty. Pure.
+
+    A group that returned fewer hits than asked is exhausted; the unused
+    slots go to the groups that filled theirs (split equally), so the
+    merged output reaches `width` when the corpus allows it and never
+    exceeds it. [] when nothing is missing or nobody can give more. Each
+    round either fills slots or exhausts a group, so the loop ends.
+    """
+    deficit = width - sum(got)
+    able = [i for i, (a, g) in enumerate(zip(asked, got, strict=True))
+            if a > 0 and g == a]
+    if deficit <= 0 or not able:
+        return []
+    nxt = list(asked)
+    for i, extra in zip(able, split_width(deficit, len(able)), strict=True):
+        nxt[i] += extra
+    return nxt
 
 
 def books_by_language(books: list[str], lang_map: dict[str, str],
@@ -381,8 +420,12 @@ def books_by_language(books: list[str], lang_map: dict[str, str],
     return groups
 
 
-_LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'\-]{2,}")
-_CYRILLIC_WORD = re.compile(r"[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}")
+# Words of 3+ letters, or 2-letter acronyms (AC, HP, DC; КД) — short rule
+# terms MarianMT drops or paraphrases (C7.4).
+_LATIN_WORD = re.compile(r"\b(?:[A-Za-z][A-Za-z'\-]{2,}|[A-Z]{2})\b")
+_CYRILLIC_WORD = re.compile(
+    r"(?<![\u0400-\u04ff])(?:[\u0400-\u04ff][\u0400-\u04ff'\-]{2,}"
+    r"|[\u0400-\u042f\u0401\u0404\u0406\u0407\u0490]{2})(?![\u0400-\u04ff])")
 
 
 def carry_terms(query: str, translated: str) -> str:
@@ -414,23 +457,43 @@ def carry_terms(query: str, translated: str) -> str:
 
 
 def query_variants(query: str, query_lang: str, target_langs: list[str],
-                   translator: Translator) -> list[str]:
+                   translator: Translator, budget_ms: int = 0,
+                   clock: Callable[[], float] = time.monotonic) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
-    given translator (explicit dep: stub it in tests, MarianMT in production).
+    given translator and clock (stub both in tests); notes the searched
+    texts and raw fallbacks into the request's trace, if one is active.
 
     Goes through the fail-safe translate(): same-lang keeps the ORIGINAL
     query as one variant (short queries translate poorly), and any backend
     failure falls back to the raw query — never an exception, never empty.
     Terms the user wrote in the target script survive (carry_terms).
+    budget_ms > 0 (C7.3): once spent, the remaining targets search with
+    the raw query (the multilingual encoder still recalls) instead of
+    making the request wait for another model.
     """
-    texts = []
-    for lang in target_langs:
-        try:
-            texts.append(translator.translate(query, query_lang, lang))
-        except Exception:
-            texts.append(query)
-    return [carry_terms(query, t) if t and t != query else query
-            for t in texts]
+    deadline = clock() + budget_ms / 1000 if budget_ms > 0 else None
+    texts, skipped = [], []
+    with diagnostics.stage("translate"):
+        for lang in target_langs:
+            cancel.check("translate")  # outside the fail-safe try below
+            if deadline is not None and clock() >= deadline:
+                texts.append(query)
+                skipped.append(lang)
+                continue
+            try:
+                texts.append(translator.translate(query, query_lang, lang))
+            except Exception:
+                texts.append(query)
+    if skipped:
+        log.warning("translation budget of %d ms spent; raw query for: %s",
+                    budget_ms, ", ".join(skipped))
+    out = [carry_terms(query, t) if t and t != query else query
+           for t in texts]
+    for lang, text in zip(target_langs, out, strict=True):
+        diagnostics.note_query(lang, text)
+        if lang != query_lang and text == query:
+            diagnostics.degrade("translate")  # raw query where one was due
+    return out
 
 
 def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
@@ -439,13 +502,14 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   search_fn: Callable | None = None,
                   translator: Translator | None = None,
                   lang_map: dict[str, str] | None = None,
-                  detect_fn=None) -> list[dict]:
+                  detect_fn=None) -> list[Hit]:
     """Translate-then-fan-out retrieval, width-invariant. Same hit format as
     search() (api-design: consistent response shape across retrieval modes).
 
     Selected books resolve to distinct langs via LangMap; each group is
     searched with its translated query (filtered to its books) on an equal
-    share of k, merged round-robin. Single-lang selection -> one translation
+    share of k, merged round-robin; a group that runs out hands its slots
+    to the others (refill). Single-lang selection -> one translation
     + one search. Translation is RETRIEVAL-only: callers must still pass the
     raw query to the Jev gate and the answer prompt.
 
@@ -470,7 +534,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     groups = books_by_language(books, lang_map, query_lang)
     targets = list(groups)
     tr = translator or create_translator()
-    texts = query_variants(query, query_lang, targets, tr)
+    texts = query_variants(query, query_lang, targets, tr,
+                           budget_ms=get_settings().translate_budget_ms)
     if all(t == query for t in texts):
         return search_fn(query, k=k, **flt.narrow(books).kwargs())
     shares = split_width(k, len(targets))
@@ -482,17 +547,27 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
             "fanout_search: k=%d < n_langs=%d; no search for: %s",
             k, len(targets), ", ".join(zero_share),
         )
-    ranked = [search_fn(text, k=share, **flt.narrow(groups[lang]).kwargs())
-              if share > 0 else []
-              for text, lang, share in zip(texts, targets, shares,
-                                           strict=True)]
+    def run(i: int, n: int) -> list[Hit]:
+        if n <= 0:
+            return []
+        return search_fn(texts[i], k=n, **flt.narrow(groups[targets[i]]).kwargs())
+
+    asked = list(shares)
+    ranked = [run(i, n) for i, n in enumerate(asked)]
+    # Top-up (C6.6): a group that ran out leaves its slots to the groups
+    # that filled theirs, instead of returning fewer than k.
+    while nxt := refill(asked, [len(r) for r in ranked], k):
+        for i, (old, new) in enumerate(zip(asked, nxt, strict=True)):
+            if new != old:
+                ranked[i] = run(i, new)
+        asked = nxt
     return _round_robin(ranked, k)
 
 
 def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
-                    content_only: bool = False) -> list[dict]:
+                    content_only: bool = False) -> list[Hit]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant

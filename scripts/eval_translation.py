@@ -14,10 +14,13 @@ import argparse
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "src")
+# Anchored at the repo, not the cwd (C11.6: it only worked from the root
+# and read data/index/meta.json past RAGOUT_DATA_DIR).
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
-EVALS = "evals/golden_qa.json"
-DEFAULT_OUT = ".tmp/eval/translation-eval.md"
+EVALS = PROJECT_ROOT / "evals" / "golden_qa.json"
+DEFAULT_OUT = str(PROJECT_ROOT / ".tmp" / "eval" / "translation-eval.md")
 
 
 def needle_recall(hits: list[dict], needles: list[str]) -> tuple[int, int]:
@@ -93,14 +96,17 @@ def main() -> None:
 
     import json as _json
 
-    entries = _json.loads(Path(EVALS).read_text(encoding="utf-8"))
+    from ragout import settings
+
+    settings.configure(settings.Settings.from_env(cwd=PROJECT_ROOT))
+    entries = _json.loads(EVALS.read_text(encoding="utf-8"))
     try:
-        meta = _json.loads(Path("data/index/meta.json").read_text(
+        meta = _json.loads(settings.get_settings().meta_path.read_text(
             encoding="utf-8"))
         index_langs = sorted(set(meta.get("languages", {}).values())
                              - {"unknown"})
-    except Exception:
-        index_langs = ["en", "ru"]
+    except (OSError, ValueError) as e:
+        sys.exit(f"no index manifest ({type(e).__name__}): build the index first")
     print(f"index langs: {index_langs}, entries: {len(entries)}")
 
     results = [run_entry(e, index_langs) for e in entries]

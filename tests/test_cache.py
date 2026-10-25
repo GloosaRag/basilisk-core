@@ -140,6 +140,12 @@ class MarianCacheTest(unittest.TestCase):
     def setUp(self):
         translate._marianmt_cache.clear()
         self.addCleanup(translate._marianmt_cache.clear)
+        # Hermetic: offline loads resolve the cached snapshot first; CI has
+        # no HF cache, so the fake transformers must not depend on one.
+        snap = mock.patch.object(translate, "_local_snapshot",
+                                 side_effect=lambda model_id: model_id)
+        snap.start()
+        self.addCleanup(snap.stop)
 
     def fake_transformers(self, loads, fail_first=False):
         def from_pretrained(model_id, local_files_only):

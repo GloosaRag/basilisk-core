@@ -24,6 +24,10 @@ means "fall back to raw query".
 from __future__ import annotations
 
 import logging
+import sys
+import threading
+import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -51,14 +55,43 @@ _MARIANMT_MODELS: dict[tuple[str, str], str] = {
     ("uk", "en"): "Helsinki-NLP/opus-mt-uk-en",
 }
 
-# The language set this map covers (same-lang pairs need no model).
-_SUPPORTED_LANGS = frozenset(
-    {lang for pair in _MARIANMT_MODELS for lang in pair})
+
+
+def model_for(src: str, tgt: str) -> str | None:
+    """MarianMT model id for src->tgt: an adapter's translation_models
+    first (C7.4), then the core's set above; None = no direct model."""
+    from .domain import list_adapters
+
+    for adapter in list_adapters():
+        model_id = adapter.translation_models.get((src, tgt))
+        if model_id:
+            return model_id
+    return _MARIANMT_MODELS.get((src, tgt))
 
 # Per-pair caches: (tokenizer, model) after first load, or None if the pair
 # is not supported (fallback path kicks in). Single flight per pair: two
-# cold requests load a ~300 MB model once, not twice.
+# cold requests load a ~300 MB model once, not twice. Beams, int8 and
+# threads are read from Settings at the first load of a pair.
 _marianmt_cache: KeyedCache[tuple[str, str], tuple | None] = KeyedCache()
+
+# MarianMT was trained on <= 512 tokens, but quality and latency fall off
+# long before: queries are cut at 128 tokens (with a warning, C7.3).
+MAX_INPUT_TOKENS = 128
+
+# Negative cache (C7.3): a load that failed SLOWLY (network timeout,
+# broken weights) is not retried for LOAD_RETRY_S, so every query does not
+# pay it again. A fast failure (offline cache miss, ~1 ms) is retried at
+# once, so `ragout models pull` is picked up without waiting.
+LOAD_RETRY_S = 60.0
+SLOW_FAILURE_S = 0.25
+_failed_at: dict[tuple[str, str], float] = {}
+_failed_lock = threading.Lock()
+
+# Translations of the same (text, src, tgt, beams, int8): regenerate and
+# retries of one question translate once. Only "translated" results.
+_results: KeyedCache[tuple[str, str, str, int | None, bool],
+                     TranslationResult] = KeyedCache(maxsize=1024)
+_cache_stats = {"hits": 0, "misses": 0}
 
 
 def _normalize_code(code: str | None) -> str:
@@ -66,6 +99,20 @@ def _normalize_code(code: str | None) -> str:
     if not code or not isinstance(code, str):
         return ""
     return code.strip().lower()
+
+
+def _local_snapshot(model_id: str) -> str:
+    """Path of the cached model snapshot; raises if it is not cached.
+
+    Offline loads go through the directory, not the hub id: given a hub id,
+    transformers (5.x) starts a background safetensors auto-conversion
+    that calls the Hugging Face API even with local_files_only=True
+    (observed: 5 requests per MarianMT pair). A local directory never
+    touches the hub.
+    """
+    from huggingface_hub import snapshot_download
+
+    return str(snapshot_download(model_id, local_files_only=True))
 
 
 def _load_marianmt(src: str, tgt: str):
@@ -79,29 +126,100 @@ def _load_marianmt(src: str, tgt: str):
     text (fail-safe). Downloads need RAGOUT_HF_OFFLINE=0 (explicit
     `models pull` step: task C7.1).
     """
-    model_id = _MARIANMT_MODELS.get((src, tgt))
+    model_id = model_for(src, tgt)
     if model_id is None:
         return _marianmt_cache.get_or_create((src, tgt), lambda: None)
+    pair = (src, tgt)
+    if pair not in _marianmt_cache and _retry_wait(pair) > 0:
+        return None
 
     def load():
         from transformers import MarianMTModel, MarianTokenizer
 
-        local_only = get_settings().hf_offline
+        settings = get_settings()
+        local_only = settings.hf_offline
+        source = _local_snapshot(model_id) if local_only else model_id
         tokenizer = MarianTokenizer.from_pretrained(
-            model_id, local_files_only=local_only)
+            source, local_files_only=local_only)
         model = MarianMTModel.from_pretrained(
-            model_id, local_files_only=local_only)
+            source, local_files_only=local_only)
+        _apply_threads(settings.torch_threads)
+        if settings.translate_int8:
+            model = _quantize(model, f"{src}->{tgt}")
         return (tokenizer, model)
 
+    started = time.monotonic()
     try:
-        return _marianmt_cache.get_or_create((src, tgt), load)
+        return _marianmt_cache.get_or_create(pair, load)
     except Exception as exc:
-        log.warning("MarianMT load failed for %s->%s: %s", src, tgt,
-                    type(exc).__name__)
-        # Transient failure (download/model error): the cache keeps
-        # nothing, so the next call retries the load. Only unsupported
-        # pairs (model_id is None above) are cached as None.
+        elapsed = time.monotonic() - started
+        log.warning("MarianMT load failed for %s->%s: %s (%.2fs)", src, tgt,
+                    type(exc).__name__, elapsed)
+        # The model cache keeps nothing; only a slow failure is remembered
+        # (negative cache). Unsupported pairs are cached as None above.
+        if elapsed >= SLOW_FAILURE_S:
+            with _failed_lock:
+                _failed_at[pair] = time.monotonic()
         return None
+
+
+def _retry_wait(pair: tuple[str, str]) -> float:
+    """Seconds until a slowly failed pair may load again (0 = now)."""
+    with _failed_lock:
+        at = _failed_at.get(pair)
+        if at is None:
+            return 0.0
+        wait = at + LOAD_RETRY_S - time.monotonic()
+        if wait <= 0:
+            del _failed_at[pair]
+            return 0.0
+        return wait
+
+
+_threads_set: int | None = None
+
+
+def _apply_threads(n: int | None) -> None:
+    """torch intra-op threads (RAGOUT_TORCH_THREADS), once per process.
+
+    torch defaults to every core; a server with several workers then
+    oversubscribes the CPU. None leaves torch's default.
+    """
+    global _threads_set
+    if n is None or _threads_set == n:
+        return
+    import torch
+
+    torch.set_num_threads(n)
+    _threads_set = n
+
+
+def _quantize(model, label: str):
+    """Dynamic int8 quantization of the Linear layers (RAGOUT_TRANSLATE_INT8).
+
+    Fail-safe: no quantized engine on this CPU -> the fp32 model, warned.
+    Only a real torch module is touched; torch is already loaded by
+    transformers then (importing it here for a stand-in model is wasted
+    seconds, and crashed the interpreter under the test fakes).
+    """
+    torch = sys.modules.get("torch")
+    if torch is None or not isinstance(model, torch.nn.Module):
+        return model
+    try:
+        engines = torch.backends.quantized.supported_engines
+        engine = next(e for e in ("x86", "fbgemm", "qnnpack") if e in engines)
+        torch.backends.quantized.engine = engine
+        # The deprecation warnings are known (KNOWN_ISSUES #15): once per
+        # load, they only add noise to the server log.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", category=UserWarning)
+            warnings.simplefilter("ignore", category=DeprecationWarning)
+            return torch.ao.quantization.quantize_dynamic(
+                model, {torch.nn.Linear}, dtype=torch.qint8)
+    except Exception as exc:
+        log.warning("int8 quantization failed for %s, using fp32: %s",
+                    label, type(exc).__name__)
+        return model
 
 
 TranslationStatus = Literal[
@@ -121,6 +239,7 @@ class TranslationResult:
 
     text: str
     status: TranslationStatus
+    truncated: bool = False  # input was cut at MAX_INPUT_TOKENS
 
     @property
     def translated(self) -> bool:
@@ -151,26 +270,95 @@ def translate_result(text: str, src: str, tgt: str,
                 else TranslationResult(text, "failed"))
 
     # Direct MarianMT, no pivot.
-    if (src_code, tgt_code) not in _MARIANMT_MODELS:
+    if model_for(src_code, tgt_code) is None:
         return TranslationResult(text, "unsupported_pair")
     cache = _load_marianmt(src_code, tgt_code)
     if cache is None:
         return TranslationResult(text, "model_unavailable")
     tokenizer, model = cache
+    settings = get_settings()
+    key = (text, src_code, tgt_code, settings.translate_beams,
+           settings.translate_int8)
+    hit = _results.get(key)
+    _cache_stats["hits" if hit is not None else "misses"] += 1
+    if hit is not None:
+        return hit
     try:
         import torch
 
+        n_in = len(tokenizer(text)["input_ids"])
+        truncated = n_in > MAX_INPUT_TOKENS
+        if truncated:
+            # Lengths only: the query text never goes to the log.
+            log.warning("MarianMT %s->%s: query is %d tokens, translating "
+                        "the first %d", src_code, tgt_code, n_in,
+                        MAX_INPUT_TOKENS)
         tokens = tokenizer(text, return_tensors="pt", padding=True,
-                           truncation=True, max_length=128)
+                           truncation=True, max_length=MAX_INPUT_TOKENS)
+        # max_length, not max_new_tokens: for this encoder-decoder model it
+        # IS the output length, and setting both made transformers warn on
+        # every call (the model config carries max_length=512).
+        gen: dict[str, int] = {"max_length": _max_output_tokens(n_in)}
+        if settings.translate_beams is not None:
+            gen["num_beams"] = settings.translate_beams
         with torch.no_grad():
-            translated = model.generate(**tokens)
+            translated = model.generate(**tokens, **gen)
         out = tokenizer.decode(translated[0], skip_special_tokens=True)
     except Exception as exc:
         log.warning("MarianMT translate failed for %s->%s: %s",
                     src_code, tgt_code, type(exc).__name__)
         return TranslationResult(text, "failed")
-    return (TranslationResult(out, "translated") if out
-            else TranslationResult(text, "failed"))
+    if not out:
+        return TranslationResult(text, "failed")
+    result = TranslationResult(out, "translated", truncated)
+    _results.put(key, result)
+    return result
+
+
+def _max_output_tokens(n_in: int) -> int:
+    """Output cap. Pure. A translation is about as long as its source;
+    the model's own cap (512) let a degenerate repeat loop run for seconds.
+    """
+    return 2 * min(n_in, MAX_INPUT_TOKENS) + 16
+
+
+@dataclass(frozen=True)
+class ServiceStatus:
+    """What the translation service holds now (diagnostics, C7.3/C10.2)."""
+
+    loaded: tuple[str, ...]  # "src->tgt" with a model in memory
+    retry_in: dict[str, float]  # slowly failed pair -> seconds to retry
+    cached_results: int
+    cache_hits: int
+    cache_misses: int
+    beams: int | None  # None: the model's generation config
+    int8: bool
+    threads: int | None
+
+
+def service_status() -> ServiceStatus:
+    """Snapshot for diagnostics; loads nothing."""
+    settings = get_settings()
+    loaded = tuple(f"{a}->{b}" for a, b in _marianmt_cache.snapshot_keys()
+                   if model_for(a, b) is not None)
+    with _failed_lock:
+        pairs = list(_failed_at)
+    retry = {f"{a}->{b}": round(w, 1) for a, b in pairs
+             if (w := _retry_wait((a, b))) > 0}
+    return ServiceStatus(
+        loaded=loaded, retry_in=retry, cached_results=len(_results),
+        cache_hits=_cache_stats["hits"], cache_misses=_cache_stats["misses"],
+        beams=settings.translate_beams, int8=settings.translate_int8,
+        threads=settings.torch_threads)
+
+
+def reset() -> None:
+    """Drop loaded models, cached translations and failure marks (tests)."""
+    _marianmt_cache.clear()
+    _results.clear()
+    with _failed_lock:
+        _failed_at.clear()
+    _cache_stats.update(hits=0, misses=0)
 
 
 def translate(text: str, src: str, tgt: str,

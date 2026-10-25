@@ -57,10 +57,15 @@ class Credentials:
         return cls(**{name: env.get(var) for name, var in ENV_NAMES.items()})
 
 
+class MissingKeyError(RuntimeError):
+    """No key for an optional stage: the stage is not configured, which is
+    not a failure worth a warning on every request (TZ C8.2)."""
+
+
 def require_key(key: str | None, provider: str) -> str:
     """Return the key or fail loudly naming what is missing (never the key)."""
     if key:
         return key
-    raise RuntimeError(
+    raise MissingKeyError(
         f"{ENV_NAMES[provider]} is missing — pass it in Credentials "
         f"(CLI: put it into .env, see .env.example)")

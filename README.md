@@ -37,7 +37,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.pytho
 ```bash
 uv sync
 cp .env.example .env   # paste GEMINI_API_KEY (aistudio.google.com) and/or GROQ_API_KEY (console.groq.com); TYPESAFE_API_KEY (typesafe.ai) only for --jev
-# optional: RAGOUT_DATA_DIR (data root, default ./data), RAGOUT_EMBEDDING_MODEL, RAGOUT_DECISION_LOG, RAGOUT_HF_OFFLINE — see .env.example
+# optional: RAGOUT_DATA_DIR (data root, default ./data), RAGOUT_EMBEDDING_MODEL, RAGOUT_DECISION_LOG, RAGOUT_HF_OFFLINE, RAGOUT_TRANSLATE_*, RAGOUT_TORCH_THREADS — see .env.example
 ```
 
 Books are **not** in the repo (copyright). For the D&D adapter, get them yourself and build the index:
@@ -79,6 +79,7 @@ Web: this repo is the core only. The web app lives in separate repos —
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
+- CI `eval` workflow runs that harness on every change to `src/`, `evals/` or the lock: official SRD 5.1 (hash-checked) → `ragout models pull` → ingest → index → scoped + all. A REGRESSION or a changed index fingerprint fails it.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
 - `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
 

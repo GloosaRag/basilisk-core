@@ -146,7 +146,8 @@ def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
 def load_encoder(model_name: str | None = None):
     """Return (encode_docs, encode_queries) -> normalized np matrices.
 
-    Supports sentence-transformers and model2vec (minishlab/*) checkpoints.
+    Sentence-transformers checkpoints (static model2vec encoders were
+    unused since the e5-small choice and dropped: TZ C1.5).
     Single switch for index + query: both sides must share it, otherwise
     query and corpus live in different spaces and cosine is garbage.
     e5-family models need the query prefix on the query side only.
@@ -159,16 +160,6 @@ def load_encoder(model_name: str | None = None):
 
 def _build_encoder(model_name: str) -> tuple:
     """Load one encoder (slow: model weights). Called once per model."""
-    if "minishlab" in model_name or "model2vec" in model_name:
-        from model2vec import StaticModel
-
-        m = StaticModel.from_pretrained(model_name)
-
-        def encode(texts):
-            v = np.asarray(m.encode(texts), dtype=np.float32)
-            return v / np.linalg.norm(v, axis=1, keepdims=True)
-
-        return (encode, encode)
     from sentence_transformers import SentenceTransformer
 
     # Offline-first (Settings.hf_offline): a missing model fails loudly
@@ -223,8 +214,14 @@ def _validate_chunk(chunk: dict, source, index: int) -> None:
 
 
 def _chunk_doc_id(chunk: dict, index: int) -> str:
-    """Deterministic per-file id (same scheme the BM25 side uses). Pure."""
-    return f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
+    """The chunk's id: its stable schema-2 `chunk_id` (TZ C5.1), else the
+    v1 per-file ordinal id. Pure."""
+    return chunk.get("chunk_id") or f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
+
+
+# Schema-2 chunk fields kept on each index row (citations, PDF highlights).
+_ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
+                   "char_end", "bbox")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -354,10 +351,12 @@ def _row_metadata(chunk: dict, book_lang: str) -> dict:
     page_type defaults for JSONLs built before matter tagging; lang is
     the book's detected language (LangMap).
     """
-    return {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
+    meta = {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
             "page": chunk["page"],
             "page_type": chunk.get("page_type", "Content"),
             "lang": book_lang}
+    meta.update({k: chunk[k] for k in _ROW_EXTRA_KEYS if k in chunk})
+    return meta
 
 
 def migrate_from_chroma() -> str:

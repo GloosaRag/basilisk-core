@@ -1,6 +1,13 @@
 """Domain adapters (ADR-0002): the only place domain knowledge enters."""
 
-from .model import INTENT_LABELS, PAGE_LABELS, DomainAdapter, GroundingPolicy
+from .model import (
+    INTENT_LABELS,
+    PAGE_LABELS,
+    DomainAdapter,
+    GroundingPolicy,
+    StopwordPolicy,
+    TextProfile,
+)
 from .registry import (
                        ENTRY_POINT_GROUP,
                        ONLY_DOMAIN,
@@ -21,6 +28,8 @@ __all__ = [
                        "DomainAdapter",
                        "DomainRef",
                        "GroundingPolicy",
+                       "StopwordPolicy",
+                       "TextProfile",
                        "domain_filter",
                        "get_adapter",
                        "list_adapters",

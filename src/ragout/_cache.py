@@ -53,13 +53,30 @@ class KeyedCache(Generic[K, V]):
             finally:
                 with self._lock:
                     self._inflight.pop(key, None)
-            with self._lock:
-                self._data[key] = value
-                self._data.move_to_end(key)
-                if self.maxsize is not None:
-                    while len(self._data) > self.maxsize:
-                        self._data.popitem(last=False)
+            self.put(key, value)
             return value
+
+    def get(self, key: K) -> V | None:
+        """The cached value (marked recently used), or None."""
+        with self._lock:
+            if key not in self._data:
+                return None
+            self._data.move_to_end(key)
+            return self._data[key]
+
+    def put(self, key: K, value: V) -> None:
+        """Store without single flight: for cheap, idempotent values."""
+        with self._lock:
+            self._data[key] = value
+            self._data.move_to_end(key)
+            if self.maxsize is not None:
+                while len(self._data) > self.maxsize:
+                    self._data.popitem(last=False)
+
+    def snapshot_keys(self) -> list[K]:
+        """Snapshot of the cached keys, least recently used first."""
+        with self._lock:
+            return list(self._data)
 
     def __contains__(self, key: object) -> bool:
         with self._lock:

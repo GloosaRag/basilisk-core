@@ -1,0 +1,125 @@
+"""Structured citations (TZ C9.3, audit CORE-07/19).
+
+Why: answers cite `[book, p.N]` in free text, and clients regex-parsed
+them with no way to tell a real passage from a page the model invented;
+a retrieved chunk could also forge a passage header or separator inside
+its own text and pass itself off as another source. Now every passage
+text is neutralized before it enters the CONTEXT, and every marker in the
+answer is resolved against the passages the prompt actually carried:
+resolved -> Citation (chunk id, page label, quote, bbox), unresolved ->
+invalid. The `[book, p.N]` format itself is unchanged (D&D prompt and
+clients keep working).
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from typing import Any
+
+# What a passage header looks like in the CONTEXT and in answers.
+MARKER = re.compile(r"\[([^\[\],\n]{1,80}),\s*p\.?\s*(\d{1,5})\]")
+SEPARATOR_LINE = re.compile(r"^\s*-{3,}\s*$", re.MULTILINE)
+QUOTE_CHARS = 200
+
+# The model saying the context does not answer (any answer language).
+_NOT_FOUND = re.compile(
+    r"^\W*(not found|не знайдено|не найдено)\b", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class Citation:
+    marker: str  # as written in the answer, e.g. "[srd51, p.94]"
+    chunk_id: str | None
+    source_id: str
+    title: str  # display name of the source (the id until books get titles)
+    page_label: str
+    section: str | None
+    quote: str  # the passage's opening, for hover / verification
+    bbox: list[list[float]] | None
+
+
+def neutralize(text: str) -> str:
+    """Passage text that cannot pose as CONTEXT structure. Pure.
+
+    A chunk could contain '---' on its own line (a fake separator) or
+    '[other, p.1]' (a fake header) and make the model attribute the
+    following text to another source. Brackets become parentheses and
+    separator lines become spaced dashes; ordinary text is untouched.
+    """
+    text = MARKER.sub(lambda m: f"({m.group(1)}, p. {m.group(2)})", text)
+    return SEPARATOR_LINE.sub("- - -", text)
+
+
+def _quote(text: str) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= QUOTE_CHARS else flat[:QUOTE_CHARS - 1] + "…"
+
+
+def _key(hit: dict[str, Any]) -> tuple[str, str] | None:
+    meta = hit.get("metadata") or {}
+    source = meta.get("sourcebook", hit.get("sourcebook"))
+    page = meta.get("page", hit.get("page"))
+    if source is None or page is None:
+        return None
+    return str(source).strip().lower(), str(page)
+
+
+def resolve(answer: str, passages: Iterable[dict[str, Any]]
+            ) -> tuple[list[Citation], list[str]]:
+    """(citations, invalid markers) of an answer against the passages the
+    prompt carried, in order of first appearance, one per (source, page)
+    however the marker was spelled ("p.74", "p. 74", "p74"). Pure."""
+    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    for passage in passages:
+        key = _key(passage)
+        if key is not None:
+            by_key.setdefault(key, passage)
+    found: list[Citation] = []
+    invalid: list[str] = []
+    seen: set[tuple[str, str]] = set()  # one citation per passage page
+    for m in MARKER.finditer(answer):
+        marker = m.group(0)
+        key = (m.group(1).strip().lower(), m.group(2))
+        if key in seen:
+            continue
+        seen.add(key)
+        hit = by_key.get(key)
+        if hit is None:
+            invalid.append(marker)
+            continue
+        meta = hit.get("metadata") or {}
+        bbox = meta.get("bbox")
+        found.append(Citation(
+            marker=marker, chunk_id=hit.get("id"),
+            source_id=str(meta.get("sourcebook", m.group(1).strip())),
+            title=str(meta.get("title") or meta.get("sourcebook")
+                      or m.group(1).strip()),
+            page_label=str(meta.get("page_label") or m.group(2)),
+            section=meta.get("section"),
+            quote=_quote(str(hit.get("text") or "")),
+            bbox=[list(map(float, b)) for b in bbox] if bbox else None))
+    return found, invalid
+
+
+def says_not_found(answer: str) -> bool:
+    """The machine refusal signal for a model answer. Pure."""
+    return bool(_NOT_FOUND.match(answer or ""))
+
+
+class StreamResolver:
+    """Citations as they complete in a token stream: feed() each chunk,
+    get the citations whose marker just closed (each once)."""
+
+    def __init__(self, passages: Iterable[dict[str, Any]]) -> None:
+        self._passages = list(passages)
+        self._text = ""
+        self._emitted: set[str | None] = set()
+
+    def feed(self, chunk: str) -> list[Citation]:
+        self._text += chunk
+        found, _ = resolve(self._text, self._passages)
+        new = [c for c in found if c.chunk_id not in self._emitted]
+        self._emitted.update(c.chunk_id for c in new)
+        return new
