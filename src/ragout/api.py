@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -25,7 +25,8 @@ from .credentials import Credentials
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters
 from .domain import get_adapter
 from .llm import LLMProvider, make_provider
-from .pipeline import QueryOptions, Retrieval, generate, retrieve
+from .pipeline import (QueryOptions, Retrieval, generate, generate_stream,
+                       retrieve)
 from .settings import Settings, configure, get_settings
 
 MAX_QUERY_CHARS = 2000
@@ -124,6 +125,28 @@ class AskResult(SearchResult):
     provider: str
     model: str
     latency_ms: int
+
+
+class StreamMeta(_Model):
+    """First stream event: what was retrieved (before any answer text)."""
+
+    type: Literal["meta"] = "meta"
+    result: SearchResult
+
+
+class StreamToken(_Model):
+    type: Literal["token"] = "token"
+    text: str
+
+
+class StreamDone(_Model):
+    """Last stream event: the full answer, same shape as ask()."""
+
+    type: Literal["done"] = "done"
+    result: AskResult
+
+
+StreamEvent = StreamMeta | StreamToken | StreamDone
 
 
 class DomainInfo(_Model):
@@ -267,16 +290,57 @@ class RagEngine:
         _, res, domain = self._retrieve(req, credentials or Credentials())
         return SearchResult(**self._result_fields(req, res, domain))
 
+    def _provider(self, req: AskRequest, credentials: Credentials,
+                  provider: LLMProvider | None) -> LLMProvider:
+        """Injected provider, else req.provider with its key; a bad
+        domain is reported before a missing key."""
+        self._resolve_domain(req)
+        if provider is not None:
+            return provider
+        if getattr(credentials, req.provider) is None:
+            raise MissingCredentialsError(
+                f"no API key for provider {req.provider!r}")
+        return make_provider(req.provider, credentials)
+
+    def ask_stream(self, req: AskRequest, credentials: Credentials,
+                   provider: LLMProvider | None = None
+                   ) -> Iterator[StreamEvent]:
+        """Streaming ask: StreamMeta, StreamToken..., StreamDone.
+
+        Domain/key/retrieval errors raise HERE, before the iterator is
+        returned, so a server can still answer with a plain HTTP error.
+        Provider failures surface while iterating, as ProviderError.
+        Stopping iteration early closes the provider stream.
+        """
+        provider = self._provider(req, credentials, provider)
+        t0 = time.monotonic()
+        opts, res, domain = self._retrieve(req, credentials)
+        fields = self._result_fields(req, res, domain)
+        model = str(getattr(provider, "model", type(provider).__name__))
+
+        def events() -> Iterator[StreamEvent]:
+            yield StreamMeta(result=SearchResult(**fields))
+            parts: list[str] = []
+            try:
+                for chunk in generate_stream(req.query, res, provider, opts):
+                    parts.append(chunk)
+                    yield StreamToken(text=chunk)
+            except GeneratorExit:
+                raise
+            except Exception as e:
+                raise ProviderError(f"{type(e).__name__}: {e}") from e
+            yield StreamDone(result=AskResult(
+                **fields, answer="".join(parts), provider=req.provider,
+                model=model,
+                latency_ms=int((time.monotonic() - t0) * 1000)))
+
+        return events()
+
     def ask(self, req: AskRequest, credentials: Credentials,
             provider: LLMProvider | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
         `credentials` (or an injected provider, e.g. a test fake)."""
-        self._resolve_domain(req)  # bad domain beats missing key
-        if provider is None:
-            if getattr(credentials, req.provider) is None:
-                raise MissingCredentialsError(
-                    f"no API key for provider {req.provider!r}")
-            provider = make_provider(req.provider, credentials)
+        provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         opts, res, domain = self._retrieve(req, credentials)
         try:
@@ -292,6 +356,7 @@ class RagEngine:
 
 __all__ = [
     "AskRequest", "AskResult", "DomainInfo", "Hit", "IndexNotReadyError",
+    "StreamDone", "StreamEvent", "StreamMeta", "StreamToken",
     "MissingCredentialsError", "Ports", "ProviderError", "RagEngine",
     "RagoutError", "RetrievalError", "SearchRequest", "SearchResult",
     "Status", "UnknownDomainError", "Credentials",

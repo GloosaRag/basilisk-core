@@ -52,7 +52,7 @@ class CredentialsTest(unittest.TestCase):
 def _fake_genai(seen):
     """google.genai stand-in recording the api_key each Client gets."""
     class Client:
-        def __init__(self, api_key):
+        def __init__(self, api_key, http_options=None):
             seen.append(api_key)
             self.models = types.SimpleNamespace(
                 generate_content=lambda **kw: types.SimpleNamespace(
@@ -61,7 +61,8 @@ def _fake_genai(seen):
     genai = types.SimpleNamespace(
         Client=Client,
         types=types.SimpleNamespace(
-            GenerateContentConfig=lambda **kw: kw))
+            GenerateContentConfig=lambda **kw: kw,
+            HttpOptions=lambda **kw: kw))
     google = types.ModuleType("google")
     google.genai = genai
     return {"google": google, "google.genai": genai}

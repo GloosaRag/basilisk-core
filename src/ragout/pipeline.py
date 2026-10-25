@@ -15,14 +15,14 @@ for tests — pass fakes via QueryOptions.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import Credentials
 from .domain import (ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter,
                      resolve_adapter)
-from .llm import LLMProvider, answer
+from .llm import LLMProvider, answer, answer_stream
 from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
                        per_book_search, search)
 
@@ -229,6 +229,13 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     provider errors (ragout.api) without re-composing the pipeline."""
     return answer(query, res.hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)))
+
+
+def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
+                    opts: QueryOptions = QueryOptions()) -> Iterator[str]:
+    """generate() as provider chunks (same prompt, same domain)."""
+    return answer_stream(query, res.hits, provider, list_all=res.list_all,
+                         adapter=resolve_adapter(domain_filter(opts.system)))
 
 
 def run_query(query: str, provider: LLMProvider,
