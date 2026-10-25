@@ -75,7 +75,7 @@ class ServiceTest(unittest.TestCase):
         with self.loaded():
             translate.translate_result(QUERY, "uk", "ru")
         self.assertEqual(self.model.calls[-1],
-                         {"max_new_tokens": 2 * 6 + 16, "num_beams": 1})
+                         {"max_length": 2 * 6 + 16, "num_beams": 1})
         self.use(translate_beams=None)
         with self.loaded():
             translate.translate_result(QUERY, "uk", "ru")
@@ -89,7 +89,7 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(r.truncated)
         self.assertIn("200 tokens", logs.output[0])
         self.assertNotIn(QUERY, "".join(logs.output))
-        self.assertEqual(self.model.calls[-1]["max_new_tokens"],
+        self.assertEqual(self.model.calls[-1]["max_length"],
                          2 * translate.MAX_INPUT_TOKENS + 16)
 
     def test_short_query_is_not_marked_truncated(self):

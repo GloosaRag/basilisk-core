@@ -27,6 +27,7 @@ import logging
 import sys
 import threading
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -208,8 +209,13 @@ def _quantize(model, label: str):
         engines = torch.backends.quantized.supported_engines
         engine = next(e for e in ("x86", "fbgemm", "qnnpack") if e in engines)
         torch.backends.quantized.engine = engine
-        return torch.ao.quantization.quantize_dynamic(
-            model, {torch.nn.Linear}, dtype=torch.qint8)
+        # The deprecation warnings are known (KNOWN_ISSUES #15): once per
+        # load, they only add noise to the server log.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", category=UserWarning)
+            warnings.simplefilter("ignore", category=DeprecationWarning)
+            return torch.ao.quantization.quantize_dynamic(
+                model, {torch.nn.Linear}, dtype=torch.qint8)
     except Exception as exc:
         log.warning("int8 quantization failed for %s, using fp32: %s",
                     label, type(exc).__name__)
@@ -289,7 +295,10 @@ def translate_result(text: str, src: str, tgt: str,
                         MAX_INPUT_TOKENS)
         tokens = tokenizer(text, return_tensors="pt", padding=True,
                            truncation=True, max_length=MAX_INPUT_TOKENS)
-        gen: dict[str, int] = {"max_new_tokens": _max_new_tokens(n_in)}
+        # max_length, not max_new_tokens: for this encoder-decoder model it
+        # IS the output length, and setting both made transformers warn on
+        # every call (the model config carries max_length=512).
+        gen: dict[str, int] = {"max_length": _max_output_tokens(n_in)}
         if settings.translate_beams is not None:
             gen["num_beams"] = settings.translate_beams
         with torch.no_grad():
@@ -306,7 +315,7 @@ def translate_result(text: str, src: str, tgt: str,
     return result
 
 
-def _max_new_tokens(n_in: int) -> int:
+def _max_output_tokens(n_in: int) -> int:
     """Output cap. Pure. A translation is about as long as its source;
     the model's own cap (512) let a degenerate repeat loop run for seconds.
     """

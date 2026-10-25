@@ -32,7 +32,8 @@ Run: uv run python evals/run.py [--mode pipeline|hyb|vec|per-book|fanout]
 Reruns compare against evals/baseline.json SAME / BETTER / REGRESSION
 within the same (mode, scope) combo. Baselines for all combos live in
 one file under `combos` (legacy single-combo files read as scoped).
---quiet prints only the final summary line (no per-query table).
+--quiet prints the final summary line and only the entries that
+regressed or errored (enough for a CI log).
 Exit code (CI gate): 0 ok; 1 any REGRESSION vs baseline or any ERROR entry
 (an exception inside one entry is recorded as ERROR, the run continues);
 2 baseline measured on a different index (fingerprint mismatch).
@@ -239,9 +240,8 @@ def main() -> None:
             verdict, metrics = check_entry(e, hits)
         except Exception as exc:  # one broken entry must not stop the run
             verdict, metrics = 'ERROR', {}
-            if not args.quiet:
-                print(f"{e['query'][:42]:42s} | ERROR  "
-                      f"{type(exc).__name__}: {exc}")
+            print(f"{e['query'][:42]:42s} | ERROR  "
+                  f"{type(exc).__name__}: {exc}")
             counts['ERROR'] += 1
             continue
         key = e.get('id', e['query'])
@@ -254,8 +254,8 @@ def main() -> None:
             cmps[cmp] += 1
         elif verdict not in ('SKIP',):
             cmps['new'] += 1
-        if args.quiet:
-            continue
+        if args.quiet and cmp != 'REGRESSION':
+            continue  # quiet still names every regression (CI logs)
         vtag = {'PASS': 'PASS', 'FAIL': 'FAIL', 'SKIP': 'SKIP'}[verdict]
         rec = metrics.get('recall', '-')
         if isinstance(rec, float):
