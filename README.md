@@ -79,6 +79,7 @@ Web: this repo is the core only. The web app lives in separate repos —
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
+- CI `eval` workflow runs that harness on every change to `src/`, `evals/` or the lock: official SRD 5.1 (hash-checked) → `ragout models pull` → ingest → index → scoped + all. A REGRESSION or a changed index fingerprint fails it.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
 - `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
 

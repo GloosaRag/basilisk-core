@@ -5,6 +5,13 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Added
+- CI `eval` workflow (C11.4): the $0 retrieval harness on the open
+  corpus — official SRD 5.1 (CC-BY-4.0, sha256-checked), `ragout models
+  pull` with a cached HF dir, ingest + index, `evals/run.py` scoped and
+  all; REGRESSION or a fingerprint change fails. Runs on changes to
+  `src/`, `evals/`, `pyproject.toml`, `uv.lock`.
+
 ### Fixed
 - Offline MarianMT loads called the Hugging Face API: given a hub id,
   transformers 5.x starts a background safetensors auto-conversion even
