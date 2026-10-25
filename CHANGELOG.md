@@ -3,6 +3,14 @@
 All notable changes to the ragout core. Versions are git tags on `main`
 (`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
 
+## [Unreleased]
+
+### Removed
+- `fasttext` (never imported — fast-langdetect bundles fasttext-predict;
+  it forced a C++ build) and the unused `model2vec` encoder branch.
+  `torch` is declared explicitly. numpy stays `<2` until the measured
+  upgrade in ADR-0003 is approved (C1.5).
+
 ## [0.4.0] — 2026-10-25
 
 Index storage without Chroma, a thread-safe core for the server, one CLI.

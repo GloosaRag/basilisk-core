@@ -146,7 +146,8 @@ def detect_book_language(chunks: list[dict], detect_fn=None) -> str:
 def load_encoder(model_name: str | None = None):
     """Return (encode_docs, encode_queries) -> normalized np matrices.
 
-    Supports sentence-transformers and model2vec (minishlab/*) checkpoints.
+    Sentence-transformers checkpoints (static model2vec encoders were
+    unused since the e5-small choice and dropped: TZ C1.5).
     Single switch for index + query: both sides must share it, otherwise
     query and corpus live in different spaces and cosine is garbage.
     e5-family models need the query prefix on the query side only.
@@ -159,16 +160,6 @@ def load_encoder(model_name: str | None = None):
 
 def _build_encoder(model_name: str) -> tuple:
     """Load one encoder (slow: model weights). Called once per model."""
-    if "minishlab" in model_name or "model2vec" in model_name:
-        from model2vec import StaticModel
-
-        m = StaticModel.from_pretrained(model_name)
-
-        def encode(texts):
-            v = np.asarray(m.encode(texts), dtype=np.float32)
-            return v / np.linalg.norm(v, axis=1, keepdims=True)
-
-        return (encode, encode)
     from sentence_transformers import SentenceTransformer
 
     # Offline-first (Settings.hf_offline): a missing model fails loudly

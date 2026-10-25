@@ -157,7 +157,8 @@ already showed. Shared symbols that always need `impact` first:
 - **Retrieval quality:** `evals/golden_qa.json` + `evals/run.py` vs
   `evals/baseline.json` — not intuition, not a single manual query.
 - **Library APIs:** the installed version in `uv.lock` / `.venv`, not memory.
-  Note the pins: `numpy<2` (fasttext breaks on numpy 2).
+  Note the pins: `numpy<2` until a measured, approved upgrade
+  (`docs/adr/0003-numpy-pin.md`).
 - **Secrets:** `.env` (gitignored) or request-scoped BYOK. Never print them.
 
 ---
@@ -282,7 +283,7 @@ Calibrate by size:
   primary or EasyNMT without new evidence and the user's OK.
 - ❌ Let a translation/detector/intent/gate failure raise to the user.
 - ❌ Turn an empty/unknown book filter into "search all".
-- ❌ Upgrade numpy to 2.x (breaks fasttext).
+- ❌ Upgrade numpy to 2.x without the ADR-0003 checklist and the user's OK.
 - ❌ Weaken, skip or rewrite an existing test, or edit `evals/baseline.json`,
   to make your change pass.
 - ❌ Keep dead code "just in case" (commented-out, `legacy_*`) — delete it;
