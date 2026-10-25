@@ -12,10 +12,9 @@ import argparse
 import logging
 import sys
 
-from ragout.llm import GeminiProvider, GroqProvider, answer
+from ragout.credentials import Credentials
+from ragout.llm import PROVIDERS, answer, make_provider
 from ragout.pipeline import QueryOptions, retrieve
-
-PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
 
 
 def parse_books_arg(value: str) -> list[str] | None:
@@ -86,7 +85,9 @@ def main() -> None:
 
     # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
     # gate) lives in ragout.pipeline and is shared with ragout-server.
+    creds = Credentials.from_env()
     opts = QueryOptions(
+        credentials=creds,
         k=args.k,
         gate_k=args.gate_k,
         system=None if args.system == "all" else args.system,
@@ -98,7 +99,7 @@ def main() -> None:
         content_only=args.content_only,
     )
     res = retrieve(args.query, opts)
-    if _emit_answer(args.query, res.hits, PROVIDERS[args.provider](),
+    if _emit_answer(args.query, res.hits, make_provider(args.provider, creds),
                     list_all=res.list_all):
         raise SystemExit(1)
 

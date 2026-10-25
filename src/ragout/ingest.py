@@ -253,7 +253,8 @@ def _check_text_layer(doc, allow_scanned: bool) -> None:
 
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
               chunk_size: int = 800, chunk_overlap: int = 120,
-              allow_scanned: bool = False) -> list[dict]:
+              allow_scanned: bool = False,
+              jev_api_key: str | None = None) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -263,6 +264,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         chunk_size: max chars per chunk (RecursiveCharacterTextSplitter)
         chunk_overlap: overlap chars between consecutive chunks
         allow_scanned: ingest even when most pages are scans/OCR layers
+        jev_api_key: TypeSafe key for the Jev matter scan; None -> the
+            local rule-based scan (no page text leaves the machine)
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
@@ -280,7 +283,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             from .decide import scan_matter_boundaries
 
             matter = scan_matter_boundaries(
-                lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook)
+                lambda n: doc.load_page(n).get_text(), len(doc), book=sourcebook,
+                api_key=jev_api_key)
             counts: dict[str, int] = {}
             for v in matter.values():
                 counts[v["page_type"]] = counts.get(v["page_type"], 0) + 1
@@ -474,8 +478,11 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if a != "--allow-scanned"]
     pdf = args[0] if args else "data/raw/SRD_CC_v5.1.pdf"
     try:
+        from .credentials import Credentials
+
         chunks = parse_pdf(pdf, system="dnd-5e", sourcebook="srd51",
-                           allow_scanned="--allow-scanned" in sys.argv)
+                           allow_scanned="--allow-scanned" in sys.argv,
+                           jev_api_key=Credentials.from_env().typesafe)
     except ScannedPdfError as e:
         sys.exit(f"ingest refused: {e}")
     save_jsonl(chunks, "data/processed/srd51.jsonl")

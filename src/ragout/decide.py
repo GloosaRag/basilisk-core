@@ -11,11 +11,11 @@ Usage: gated = gate(query, hits)  # same hit dicts, filtered + annotated
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+from .credentials import require_key
 from .settings import get_settings
 
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
@@ -62,14 +62,12 @@ def route(answers: dict, thresholds: dict = THRESHOLDS) -> str:
     return "exclude"
 
 
-def _client():
+def _client(api_key: str | None):
+    """Jev client for a caller-supplied key (never os.environ: CORE-01)."""
     from typesafe_sdk import TypeSafeClient
 
-    api_key = os.getenv("TYPESAFE_API_KEY")
-    if not api_key:
-        raise RuntimeError(
-            "TYPESAFE_API_KEY is empty — paste it into .env (see .env.example)")
-    return TypeSafeClient(api_key=api_key, timeout=120.0)
+    return TypeSafeClient(api_key=require_key(api_key, "typesafe"),
+                          timeout=120.0)
 
 
 _LOG_LOCK = threading.Lock()
@@ -121,14 +119,14 @@ def _gate_one(client, questions, query: str, hit: dict, model: str) -> dict:
 
 
 def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
-         max_workers: int = 4) -> list[dict]:
+         max_workers: int = 4, *, api_key: str | None = None) -> list[dict]:
     """Score hits, return gated records (hit + answers + route), ranked order.
 
     Small pool: the public endpoint rate-limits. Empty hits in -> empty out.
     """
     if not hits:
         return []
-    client = _client()
+    client = _client(api_key)
     questions = gate_questions()
     with ThreadPoolExecutor(max_workers=max_workers) as pool:
         return list(pool.map(
@@ -167,13 +165,14 @@ def intent_question():
         })
 
 
-def detect_intent(query: str, model: str = JEV_MODEL) -> dict:
+def detect_intent(query: str, model: str = JEV_MODEL, *,
+                  api_key: str | None = None) -> dict:
     """Classify the query intent. Returns {intent, confidence, probs, model}.
 
     Raises on missing key / API failure — the caller falls back to the
     default path (fail-safe: no intent label is better than a forced one).
     """
-    client = _client()
+    client = _client(api_key)
     t0 = time.time()
     resp, used = _call(
         client, {"query": query},
@@ -207,7 +206,8 @@ def matter_question():
 
 
 def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
-                           cap: int = MATTER_SCAN_CAP, book: str = "") -> dict[int, dict]:
+                           cap: int = MATTER_SCAN_CAP, book: str = "", *,
+                           api_key: str | None = None) -> dict[int, dict]:
     """While-scan both ends until the first Content (inclusive).
 
     Returns {page_n: {page_type, confidence}}. Front and back scans run in
@@ -216,7 +216,7 @@ def scan_matter_boundaries(get_text, n_pages: int, model: str = JEV_MODEL,
     Raises on missing key / API failure — the caller defaults everything
     to Content (fail-safe: never eat content blindly).
     """
-    client = _client()
+    client = _client(api_key)
     question = matter_question()
 
     def judge(n: int) -> dict:

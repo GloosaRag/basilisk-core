@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import logging
 
+from .credentials import Credentials, require_key
+
 log = logging.getLogger("ragout.llm")
 
 # Bounds the assembled CONTEXT block so one wide retrieval (k=15+) cannot
@@ -37,20 +39,24 @@ class LLMProvider:
 
 
 class GeminiProvider(LLMProvider):
-    """Free tier of Google AI Studio. Start here."""
+    """Free tier of Google AI Studio. Start here.
+
+    The key is passed in (per request / per user), never read from the
+    environment: see ragout.credentials.
+    """
 
     model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        import os
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = api_key
 
+    def __repr__(self) -> str:
+        return f"GeminiProvider(model={self.model!r})"
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
         from google import genai
 
-        api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            raise RuntimeError(
-                "GEMINI_API_KEY is empty — paste it into .env (see .env.example)")
-        client = genai.Client(api_key=api_key)
+        client = genai.Client(api_key=require_key(self._api_key, "gemini"))
         resp = client.models.generate_content(
             model=self.model,
             contents=user_prompt,
@@ -62,25 +68,39 @@ class GeminiProvider(LLMProvider):
 
 
 class GroqProvider(LLMProvider):
-    """Fast fallback via OpenAI-compatible API."""
+    """Fast fallback via OpenAI-compatible API. Key passed in, like Gemini."""
 
     model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
 
-    def complete(self, system_prompt: str, user_prompt: str) -> str:
-        import os
+    def __init__(self, api_key: str | None = None) -> None:
+        self._api_key = api_key
 
+    def __repr__(self) -> str:
+        return f"GroqProvider(model={self.model!r})"
+
+    def complete(self, system_prompt: str, user_prompt: str) -> str:
         from openai import OpenAI
 
-        api_key = os.getenv("GROQ_API_KEY")
-        if not api_key:
-            raise RuntimeError(
-                "GROQ_API_KEY is empty — paste it into .env (see .env.example)")
         client = OpenAI(base_url="https://api.groq.com/openai/v1",
-                        api_key=api_key)
+                        api_key=require_key(self._api_key, "groq"))
         resp = client.chat.completions.create(model=self.model, temperature=0.0,
             messages=[{"role": "system", "content": system_prompt},
                       {"role": "user", "content": user_prompt}])
         return resp.choices[0].message.content
+
+
+PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
+
+
+def make_provider(name: str, credentials: Credentials) -> LLMProvider:
+    """Provider by name with its key from `credentials`; unknown -> ValueError."""
+    try:
+        cls = PROVIDERS[name]
+    except KeyError:
+        raise ValueError(
+            f"unknown provider {name!r}; expected one of {sorted(PROVIDERS)}"
+        ) from None
+    return cls(api_key=getattr(credentials, name))
 
 
 # ISO 639-1 -> instruction language. Unlisted codes fall back to English.
