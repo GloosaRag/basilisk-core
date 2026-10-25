@@ -12,6 +12,7 @@ import logging
 import threading
 from importlib.metadata import entry_points
 
+from ..settings import get_settings
 from .model import DomainAdapter
 
 log = logging.getLogger(__name__)
@@ -74,16 +75,40 @@ def get_adapter(adapter_id: str) -> DomainAdapter:
     raise ValueError(f"unknown domain {adapter_id!r}; known: {known}")
 
 
-def resolve_adapter(adapter_id: str | None) -> DomainAdapter:
-    """Explicit id -> that adapter; None -> the only registered one.
+class _OnlyDomain:
+    """Default for "caller named no domain" (distinct from None = all)."""
 
-    None with zero or several adapters fails loudly listing the choices:
-    the core never guesses a domain (ADR-0002 §5).
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        return "ONLY_DOMAIN"
+
+
+ONLY_DOMAIN = _OnlyDomain()
+DomainRef = str | None | _OnlyDomain
+
+
+def resolve_adapter(adapter_id: str | None) -> DomainAdapter:
+    """Explicit id -> that adapter; None -> Settings.default_domain
+    (RAGOUT_DOMAIN), else the only registered adapter.
+
+    Zero or several adapters with nothing configured fails loudly listing
+    the choices: the core never guesses a domain (ADR-0002 §5).
     """
     if adapter_id is not None:
         return get_adapter(adapter_id)
+    configured = get_settings().default_domain
+    if configured:
+        return get_adapter(configured)
     adapters = list_adapters()
     if len(adapters) == 1:
         return adapters[0]
     raise ValueError("domain not specified and "
                      f"{len(adapters)} registered: {[a.id for a in adapters]}")
+
+
+def domain_filter(system: DomainRef) -> str | None:
+    """Chunk `system` filter: ONLY_DOMAIN -> resolved id; None = all."""
+    if isinstance(system, _OnlyDomain):
+        return resolve_adapter(None).id
+    return system

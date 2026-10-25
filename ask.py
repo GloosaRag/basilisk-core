@@ -1,7 +1,7 @@
 """Ask the ragout RAG from the terminal (retrieve + generate).
 
 Run: uv run python ask.py "Що вміє чаклун дикої магії?"
-Options: --provider {gemini,groq} --k 5 --system dnd-5e --books all --vec --per-book --jev --no-intent --content-only
+Options: --provider {gemini,groq} --k 5 --domain dnd-5e --books all --vec --per-book --jev --no-intent --content-only
 Intent routing (Jev) is ON unless --no-intent: list_all queries get
 k=15 vec-only + list-ALL prompt; anything else follows the flags below.
 out_of_scope/chitchat labels are detected but do NOT change behavior yet
@@ -15,6 +15,7 @@ import sys
 from ragout.credentials import Credentials
 from ragout.llm import PROVIDERS, answer, make_provider
 from ragout.pipeline import QueryOptions, retrieve
+from ragout.retrieve import cli_domain
 
 
 def parse_books_arg(value: str) -> list[str] | None:
@@ -60,8 +61,12 @@ def main() -> None:
     parser.add_argument("query", help="Question (any language)")
     parser.add_argument("--k", type=_positive_int, default=None,
                         help="top-k chunks (default: 15 for list queries, 5 otherwise)")
-    parser.add_argument("--system", default="dnd-5e",
-                        help='"dnd-5e" or "all" to search everywhere')
+    parser.add_argument(
+        "--domain", default=None,
+        help='domain id (see ragout.adapters) or "all"; default: '
+             'RAGOUT_DOMAIN, else the only registered domain')
+    # Pre-ADR-0002 spelling, kept so old commands keep working.
+    parser.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
     parser.add_argument("--books", default="all",
                         help='comma-separated sourcebooks or "all" '
                              '(e.g. --books srd51,handbook2024ru)')
@@ -85,12 +90,16 @@ def main() -> None:
 
     # Thin wrapper: the pipeline (intent -> width -> fanout(mode_fn) ->
     # gate) lives in ragout.pipeline and is shared with ragout-server.
+    try:
+        domain = cli_domain(args.domain)
+    except ValueError as e:
+        parser.error(str(e))
     creds = Credentials.from_env()
     opts = QueryOptions(
         credentials=creds,
         k=args.k,
         gate_k=args.gate_k,
-        system=None if args.system == "all" else args.system,
+        system=domain,
         sourcebooks=parse_books_arg(args.books),
         use_vec=args.vec,
         use_per_book=args.per_book,

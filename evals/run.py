@@ -165,7 +165,7 @@ def main() -> None:
         # In all-mode the entry's own sourcebooks stay the expectation
         # for the wrong_book diagnostic inside check_entry.
         scope = None if args.scope == 'all' else e.get('sourcebooks')
-        hits = fn(e['query'], k=k, system=e.get('system', 'dnd-5e'),
+        hits = fn(e['query'], k=k, system=e['system'],
                   sourcebooks=scope)
         verdict, metrics = check_entry(e, hits)
         results[e['query']] = metrics

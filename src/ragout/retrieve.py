@@ -24,7 +24,8 @@ from pathlib import Path
 import numpy as np
 
 from .index import COLLECTION_NAME, UNKNOWN_LANG
-from .domain import list_adapters, resolve_adapter
+from .domain import (ONLY_DOMAIN, DomainRef, domain_filter,
+                     list_adapters, resolve_adapter)
 from .settings import get_settings
 from .translate import Translator, create_translator
 
@@ -93,7 +94,7 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
     return " ".join(kept) if kept else query
 
 
-def search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
            content_only: bool = False) -> list[dict]:
     """Find top-k chunks.
@@ -101,6 +102,7 @@ def search(query: str, k: int = 5, system: str | None = "dnd-5e",
     Returns:
         List of {"text", "metadata", "score", "page"}
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     import chromadb
 
@@ -244,13 +246,14 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
     return _BM25_CACHE[key]
 
 
-def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
+def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
     """Distinct sourcebooks in the index (system-filtered), manifest order.
 
     Cached per (system, manifest mtime): scanning every JSONL costs a full
     read per retrieval call (fanout + per-book call this repeatedly), and
     the manifest mtime refreshes the entry after each rebuild.
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     from .index import load_chunks
 
     key = (system, _manifest_mtime())
@@ -266,7 +269,7 @@ def _sourcebooks(system: str | None = "dnd-5e") -> list[str]:
     return list(seen)
 
 
-def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
                   content_only: bool = False) -> list[dict]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same hit format as search().
@@ -276,6 +279,7 @@ def hybrid_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     of cosine similarity and BM25 never meet directly — no weight tuning.
     Docs outside both top-50s can't surface (fine at our scale).
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     _validate_depth(depth)
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
@@ -452,7 +456,7 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
             for t in texts]
 
 
-def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   sourcebooks: list[str] | None = None,
                   content_only: bool = False,
                   search_fn: Callable | None = None,
@@ -473,6 +477,7 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     or every translation falling back to raw) — so model-less environments
     behave exactly as before (no regression by construction).
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     search_fn = search_fn or hybrid_search
     books = [b for b in _sourcebooks(system)
@@ -508,7 +513,7 @@ def fanout_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     return _round_robin(ranked, k)
 
 
-def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
+def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
                     content_only: bool = False) -> list[dict]:
@@ -524,6 +529,7 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     sourcebooks limits which books participate (NotebookLM-style scope);
     None = all books. Single book degrades to plain hybrid.
     """
+    system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     per_book = per_book or k
     books = [b for b in _sourcebooks(system)
@@ -538,6 +544,16 @@ def per_book_search(query: str, k: int = 5, system: str | None = "dnd-5e",
     return _round_robin(ranked, k)
 
 
+def cli_domain(value: str | None) -> DomainRef:
+    """--domain value -> retrieval filter: "all" -> None (every domain),
+    missing -> ONLY_DOMAIN, otherwise a validated adapter id."""
+    if value is None:
+        return ONLY_DOMAIN
+    if value.strip().lower() == "all":
+        return None
+    return resolve_adapter(value.strip()).id
+
+
 def main() -> None:
     # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
     # never loads .env, so an importing server never inherits these keys.
@@ -547,13 +563,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Ragout retrieval debug")
     parser.add_argument("query", help="Query (any language)")
     parser.add_argument("--k", type=int, default=5)
-    parser.add_argument("--system", default="dnd-5e",
-                        help='"dnd-5e" or "all" to search everywhere')
+    parser.add_argument(
+        "--domain", default=None,
+        help='domain id (see ragout.adapters) or "all"; default: '
+             'RAGOUT_DOMAIN, else the only registered domain')
+    # Pre-ADR-0002 spelling, kept so old commands keep working.
+    parser.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
     parser.add_argument("--hybrid", action="store_true",
                         help="fuse vector top-50 with BM25 via RRF")
     args = parser.parse_args()
 
-    system = None if args.system == "all" else args.system
+    try:
+        system = cli_domain(args.domain)
+    except ValueError as e:
+        parser.error(str(e))
     hits = (hybrid_search(args.query, k=args.k, system=system)
             if args.hybrid else search(args.query, k=args.k, system=system))
     for i, h in enumerate(hits, 1):

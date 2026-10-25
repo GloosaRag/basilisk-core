@@ -20,7 +20,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import Credentials
-from .domain import DomainAdapter, resolve_adapter
+from .domain import (ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter,
+                     resolve_adapter)
 from .llm import LLMProvider, answer
 from .retrieve import (detect_query_lang, fanout_search, hybrid_search,
                        per_book_search, search)
@@ -38,7 +39,9 @@ class QueryOptions:
 
     k: int | None = None
     gate_k: int | None = None
-    system: str | None = "dnd-5e"
+    # Domain filter: ONLY_DOMAIN = RAGOUT_DOMAIN or the only registered
+    # adapter (ADR-0002); None = every domain in the index.
+    system: DomainRef = ONLY_DOMAIN
     sourcebooks: list[str] | None = None
     use_vec: bool = False
     use_per_book: bool = False
@@ -194,7 +197,8 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
     query. Width-invariant: the gate never sees more than width candidates.
     """
-    adapter = resolve_adapter(opts.system)
+    system = domain_filter(opts.system)
+    adapter = resolve_adapter(system)
     jev_key = opts.credentials.typesafe
     intent, list_all, confidence = resolve_intent_detail(
         query, use_intent=opts.use_intent, detect_fn=opts.detect_fn,
@@ -204,7 +208,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
                               list_all=list_all)
     fanout = opts.fanout_fn or fanout_search
-    hits = fanout(query, k=width, system=opts.system,
+    hits = fanout(query, k=width, system=system,
                   sourcebooks=opts.sourcebooks, content_only=opts.content_only,
                   search_fn=mode_fn, translator=opts.translator,
                   lang_map=opts.lang_map, detect_fn=opts.query_lang_detect_fn)
@@ -227,7 +231,7 @@ def run_query(query: str, provider: LLMProvider,
     """
     res = retrieve(query, opts)
     text = answer(query, res.hits, provider, list_all=res.list_all,
-                  adapter=resolve_adapter(opts.system))
+                  adapter=resolve_adapter(domain_filter(opts.system)))
     return QueryResult(query=query, answer=text, hits=res.hits,
                        gated=res.gated, intent=res.intent,
                        list_all=res.list_all, k=res.k, width=res.width,

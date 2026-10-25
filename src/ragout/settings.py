@@ -11,6 +11,8 @@ Env vars (all optional):
   RAGOUT_DATA_DIR         data root; default <cwd>/data, resolved absolute
   RAGOUT_EMBEDDING_MODEL  encoder used for both indexing and queries
   RAGOUT_DECISION_LOG     1/0 — append Jev decisions to decisions.jsonl
+  RAGOUT_DOMAIN           domain used when a caller names none (ADR-0002);
+                          unset -> the only registered domain
   RAGOUT_HF_OFFLINE       1/0 — models load from the local HF cache only
                           (a missing model fails loudly / falls back, no
                           surprise download mid-request); 0 allows downloads
@@ -52,6 +54,7 @@ class Settings:
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     decision_log: bool = True
     hf_offline: bool = True
+    default_domain: str | None = None
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
@@ -100,6 +103,7 @@ class Settings:
                                    env.get("RAGOUT_DECISION_LOG"), True),
             hf_offline=_env_bool("RAGOUT_HF_OFFLINE",
                                  env.get("RAGOUT_HF_OFFLINE"), True),
+            default_domain=env.get("RAGOUT_DOMAIN", "").strip() or None,
         )
 
 
