@@ -358,6 +358,26 @@ def split_width(width: int, n: int) -> list[int]:
     return [base + 1 if i < rem else base for i in range(n)]
 
 
+def refill(asked: list[int], got: list[int], width: int) -> list[int]:
+    """Next per-group requests after a pass that left slots empty. Pure.
+
+    A group that returned fewer hits than asked is exhausted; the unused
+    slots go to the groups that filled theirs (split equally), so the
+    merged output reaches `width` when the corpus allows it and never
+    exceeds it. [] when nothing is missing or nobody can give more. Each
+    round either fills slots or exhausts a group, so the loop ends.
+    """
+    deficit = width - sum(got)
+    able = [i for i, (a, g) in enumerate(zip(asked, got, strict=True))
+            if a > 0 and g == a]
+    if deficit <= 0 or not able:
+        return []
+    nxt = list(asked)
+    for i, extra in zip(able, split_width(deficit, len(able)), strict=True):
+        nxt[i] += extra
+    return nxt
+
+
 def books_by_language(books: list[str], lang_map: dict[str, str],
                       query_lang: str) -> dict[str, list[str]]:
     """Group books by their LangMap target language. Pure.
@@ -443,7 +463,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
 
     Selected books resolve to distinct langs via LangMap; each group is
     searched with its translated query (filtered to its books) on an equal
-    share of k, merged round-robin. Single-lang selection -> one translation
+    share of k, merged round-robin; a group that runs out hands its slots
+    to the others (refill). Single-lang selection -> one translation
     + one search. Translation is RETRIEVAL-only: callers must still pass the
     raw query to the Jev gate and the answer prompt.
 
@@ -480,10 +501,20 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
             "fanout_search: k=%d < n_langs=%d; no search for: %s",
             k, len(targets), ", ".join(zero_share),
         )
-    ranked = [search_fn(text, k=share, **flt.narrow(groups[lang]).kwargs())
-              if share > 0 else []
-              for text, lang, share in zip(texts, targets, shares,
-                                           strict=True)]
+    def run(i: int, n: int) -> list[Hit]:
+        if n <= 0:
+            return []
+        return search_fn(texts[i], k=n, **flt.narrow(groups[targets[i]]).kwargs())
+
+    asked = list(shares)
+    ranked = [run(i, n) for i, n in enumerate(asked)]
+    # Top-up (C6.6): a group that ran out leaves its slots to the groups
+    # that filled theirs, instead of returning fewer than k.
+    while nxt := refill(asked, [len(r) for r in ranked], k):
+        for i, (old, new) in enumerate(zip(asked, nxt, strict=True)):
+            if new != old:
+                ranked[i] = run(i, new)
+        asked = nxt
     return _round_robin(ranked, k)
 
 

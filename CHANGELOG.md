@@ -6,6 +6,11 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- Fan-out leaves no empty slots (C6.6): a language group that runs out
+  hands its unused share to the groups that filled theirs (`refill`,
+  re-searched with a larger k only when needed). k=10 over a 2-chunk EN
+  book and a large RU book now returns 10 hits, not 7; the output still
+  never exceeds the width. Eval SAME 34, BETTER 1, REGRESSION 0.
 - One hit shape in every retrieval mode (C6.5): `store.Hit` (`id` = chunk
   id, `text`, `metadata`, `score`, `score_kind` cosine|rrf,
   `rank_sources` {"vector"|"bm25": 1-based rank}, `page`). Hybrid hits
