@@ -3,6 +3,9 @@
 Home for architectural ideas and improvement plans: speed strategy,
 Jev integration, and any future structural decisions.
 Concrete build steps live in `TODO.md`; user-facing limits in `KNOWN_ISSUES.md`.
+Formal decision records live in `docs/adr/` — ADR-0002 domain adapters
+(how a domain plugs into the core; ADR-0001, the three-repo split, is in
+ragout-server / ragout-client).
 
 ---
 
