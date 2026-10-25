@@ -2,7 +2,11 @@
 
 Per dataset entry (evals/golden_qa.json) runs retrieval and checks:
 needles hit/rank, min_recall (lists), need_sources (cross-book),
-junk count (top-k hits with page_type != Content).
+junk count (top-k hits with page_type != Content), and for retrieval-level
+negatives (`absent`) that no listed term surfaces. Report-only (C11.6):
+reciprocal rank and nDCG@k against needles / gold_pages / gold_ids,
+latency, and a slice table by entry type and language (--report writes
+it; --dataset picks an adapter's dataset).
 Entries with expected_behavior abstain / no-crash are SKIP/PASS here
 (answer-harness territory, not retrieval).
 
@@ -42,6 +46,7 @@ Exit code (CI gate): 0 ok; 1 any REGRESSION vs baseline or any ERROR entry
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +56,9 @@ DATASET = PROJECT_ROOT / 'evals' / 'golden_qa.json'
 BASELINE = PROJECT_ROOT / 'evals' / 'baseline.json'
 
 ANSWER_LEVEL = {'abstain'}  # checked by the answer harness, skipped here
+# Shown in the report, never compared against the baseline (rank detail;
+# latency varies by machine).
+REPORT_ONLY = {'rr', 'ndcg'}
 
 
 def index_fingerprint(meta_path):
@@ -72,6 +80,22 @@ def index_fingerprint(meta_path):
     return digest.hexdigest()[:12], desc
 
 
+def resolve_dataset(name):
+    """--dataset: None -> golden_qa.json, an existing path, or an adapter
+    id under evals/datasets/ (one dataset per adapter, C11.6)."""
+    if name is None:
+        return DATASET
+    path = Path(name)
+    if path.exists():
+        return path
+    by_adapter = PROJECT_ROOT / 'evals' / 'datasets' / f'{name}.json'
+    if by_adapter.exists():
+        return by_adapter
+    if name == 'dnd-5e':
+        return DATASET
+    sys.exit(f'no dataset {name!r} (looked for {path} and {by_adapter})')
+
+
 def pipeline_hits(entry, scope):
     """Production retrieval path with an oracle intent ($0, no Jev)."""
     from ragout.pipeline import QueryOptions, retrieve
@@ -84,11 +108,49 @@ def pipeline_hits(entry, scope):
     return retrieve(entry['query'], opts).hits
 
 
+def relevant(entry, hit):
+    """Is this hit gold for the entry? Pure. A needle in its text, or its
+    (source, page) in `gold_pages`, or its id in `gold_ids` (C11.6)."""
+    text = (hit.get('text') or '').lower()
+    if any(n.lower() in text for n in entry.get('needles', [])):
+        return True
+    meta = hit.get('metadata') or {}
+    page = [meta.get('sourcebook'), meta.get('page')]
+    if page in [list(g) for g in entry.get('gold_pages', [])]:
+        return True
+    return hit.get('id') in set(entry.get('gold_ids', []))
+
+
+def rank_metrics(entry, hits, k):
+    """Reciprocal rank and binary nDCG@k of the hit list. Pure.
+
+    Report-only: compare() ignores them, so they never move a verdict
+    or a baseline; they show HOW good a passing ranking is.
+    """
+    rel = [relevant(entry, h) for h in hits[:k]]
+    rr = next((1.0 / (i + 1) for i, r in enumerate(rel) if r), 0.0)
+    import math
+
+    dcg = sum(1.0 / math.log2(i + 2) for i, r in enumerate(rel) if r)
+    ideal_n = min(k, max(len(entry.get('needles', [])),
+                         len(entry.get('gold_pages', [])),
+                         len(entry.get('gold_ids', [])), 1))
+    idcg = sum(1.0 / math.log2(i + 2) for i in range(ideal_n))
+    return {'rr': round(rr, 4), 'ndcg': round(dcg / idcg, 4)}
+
+
 def check_entry(entry, hits):
     """Return (verdict, metrics). Metrics feed the baseline compare."""
     behavior = entry.get('expected_behavior', 'answer')
     if entry.get('type') == 'garbage':
         return 'PASS', {'completed': True}
+    if 'absent' in entry:
+        # Retrieval-level negative (C11.6): none of the terms the corpus
+        # does not cover may surface in the top-k.
+        texts = [(h['text'] or '').lower() for h in hits]
+        leaked = [t for t in entry['absent']
+                  if any(t.lower() in x for x in texts)]
+        return ('PASS' if not leaked else 'FAIL'), {'absent_ok': not leaked}
     if behavior in ANSWER_LEVEL or 'needles' not in entry:
         return 'SKIP', {}
     texts = [(h['text'] or '').lower() for h in hits]
@@ -128,14 +190,54 @@ def check_entry(entry, hits):
     if 'sources_ok' in metrics:
         checks.append(metrics['sources_ok'])
     verdict = 'PASS' if all(checks) else 'FAIL'
+    metrics.update(rank_metrics(entry, hits, max(len(hits), 1)))
     return verdict, metrics
+
+
+def slice_table(rows):
+    """Per-slice aggregates of decided entries. Pure.
+
+    rows: (entry, verdict, metrics, latency_ms). Slices: every entry
+    `type` and `lang` (the language gap: uk vs ru vs en on one corpus).
+    """
+    import statistics
+
+    groups = {}
+    for entry, verdict, metrics, ms in rows:
+        if verdict not in ('PASS', 'FAIL'):
+            continue
+        for key in (f"type:{entry.get('type', '-')}",
+                    f"lang:{entry.get('lang') or '-'}", 'all'):
+            groups.setdefault(key, []).append((verdict, metrics, ms))
+    table = {}
+    for key, items in sorted(groups.items()):
+        def mean(name, items=items):
+            vals = [m[name] for _, m, _ in items if name in m]
+            return round(sum(vals) / len(vals), 3) if vals else None
+        table[key] = {
+            'n': len(items),
+            'pass': sum(1 for v, _, _ in items if v == 'PASS'),
+            'mrr': mean('rr'), 'ndcg': mean('ndcg'), 'recall': mean('recall'),
+            'p50_ms': round(statistics.median(ms for _, _, ms in items)),
+        }
+    return table
+
+
+def format_slices(table):
+    lines = ['slice              |  n pass   mrr  ndcg recall p50_ms']
+    for key, r in table.items():
+        def f(v):
+            return '   -' if v is None else f'{v:.2f}'
+        lines.append(f"{key:18s} | {r['n']:2d} {r['pass']:4d} {f(r['mrr']):>5} "
+                     f"{f(r['ndcg']):>5} {f(r['recall']):>6} {r['p50_ms']:6d}")
+    return '\n'.join(lines)
 
 
 def compare(old, new):
     """Per-metric direction-aware compare. Returns SAME/BETTER/REGRESSION."""
     worse = better = False
     for k, v in new.items():
-        if k not in old or (old[k] is None and v is None):
+        if k in REPORT_ONLY or k not in old or (old[k] is None and v is None):
             continue
         o = old[k]
         if k in ('junk', 'first_rank', 'wrong_book'):
@@ -160,6 +262,28 @@ def compare(old, new):
     return 'BETTER' if better else 'SAME'
 
 
+def write_report(path, combo, rows, slices):
+    """Per-entry metrics + slice table: JSON, or Markdown for *.md."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.suffix == '.md':
+        body = [f'# Retrieval eval {combo}', '', '```', format_slices(slices),
+                '```', '', '| id | type | lang | verdict | rr | ndcg | ms |',
+                '|---|---|---|---|---|---|---|']
+        for e, verdict, m, ms in rows:
+            body.append(f"| {e.get('id', '-')} | {e.get('type', '-')} | "
+                        f"{e.get('lang') or '-'} | {verdict} | "
+                        f"{m.get('rr', '-')} | {m.get('ndcg', '-')} | {ms:.0f} |")
+        path.write_text('\n'.join(body) + '\n', encoding='utf-8')
+    else:
+        path.write_text(json.dumps({
+            'combo': combo, 'slices': slices,
+            'entries': [{'id': e.get('id'), 'type': e.get('type'),
+                         'lang': e.get('lang'), 'verdict': v, 'metrics': m,
+                         'latency_ms': round(ms)} for e, v, m, ms in rows]},
+            ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'report written: {path}')
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='RAG retrieval eval.')
     parser.add_argument('--mode', default='pipeline',
@@ -175,6 +299,12 @@ def main() -> None:
     parser.add_argument('--compare-anyway', action='store_true',
                         help='compare even if the baseline was measured '
                              'on a different index')
+    parser.add_argument('--dataset', default=None,
+                        help='an adapter id (evals/datasets/<id>.json) or a '
+                             'path; default: evals/golden_qa.json (dnd-5e)')
+    parser.add_argument('--report', default=None,
+                        help='write per-entry metrics + slice table here '
+                             '(.json, or .md for a table)')
     args = parser.parse_args()
 
     if args.k < 1:
@@ -192,7 +322,8 @@ def main() -> None:
     fn = fns.get(args.mode)
     fingerprint, index_desc = index_fingerprint(
         ragout_settings.get_settings().meta_path)
-    dataset = json.loads(DATASET.read_text(encoding='utf-8'))
+    dataset_path = resolve_dataset(args.dataset)
+    dataset = json.loads(dataset_path.read_text(encoding='utf-8'))
     # Baselines are keyed by (mode, scope): combos live in one file.
     # Legacy files without `combos` read as "<mode>/scoped".
     combo = f'{args.mode}/{args.scope}'
@@ -221,7 +352,7 @@ def main() -> None:
         print(f'(no baseline for combo {combo} '
               f'(known: {known}), comparing anyway)\n')
 
-    results = {}
+    results, rows = {}, []
     counts = {'PASS': 0, 'FAIL': 0, 'SKIP': 0, 'ERROR': 0}
     cmps = {'SAME': 0, 'BETTER': 0, 'REGRESSION': 0, 'new': 0}
     if not args.quiet:
@@ -234,9 +365,11 @@ def main() -> None:
         # for the wrong_book diagnostic inside check_entry.
         scope = None if args.scope == 'all' else e.get('sourcebooks')
         try:
+            t0 = time.perf_counter()
             hits = (pipeline_hits(e, scope) if fn is None else
                     fn(e['query'], k=k, system=e['system'],
                        sourcebooks=scope))
+            ms = (time.perf_counter() - t0) * 1000
             verdict, metrics = check_entry(e, hits)
         except Exception as exc:  # one broken entry must not stop the run
             verdict, metrics = 'ERROR', {}
@@ -246,6 +379,7 @@ def main() -> None:
             continue
         key = e.get('id', e['query'])
         results[key] = metrics
+        rows.append((e, verdict, metrics, ms))
         counts[verdict] += 1
         cmp = ''
         old = baseline.get(key, baseline.get(e['query']))
@@ -271,6 +405,11 @@ def main() -> None:
               f"{metrics.get('junk', '-'):>4} {wb:>5}")
     decided = counts['PASS'] + counts['FAIL']
     rate = counts['PASS'] / decided if decided else 0.0
+    slices = slice_table(rows)
+    if not args.quiet:
+        print('\n' + format_slices(slices))
+    if args.report:
+        write_report(Path(args.report), combo, rows, slices)
     print(f"\nsummary [{args.mode}/{args.scope}]: "
           f"PASS {counts['PASS']} FAIL {counts['FAIL']} SKIP {counts['SKIP']} "
           f"ERROR {counts['ERROR']} "

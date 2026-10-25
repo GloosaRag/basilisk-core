@@ -6,6 +6,14 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Eval metrics and datasets (C11.6): report-only reciprocal rank and
+  nDCG@k (relevance = needle text, `gold_pages` or `gold_ids`), latency,
+  a slice table by entry type and language (`--report run.md|run.json`),
+  `--dataset <adapter id|path>`, and retrieval-level negatives (`absent`
+  terms; g006, g022, g040, g041 now PASS/FAIL instead of SKIP — scoped
+  PASS 24/39, SKIP 2). `--quiet` still prints every REGRESSION/ERROR
+  entry. `scripts/eval_translation.py` is anchored at the repo and reads
+  the manifest via Settings (it only ran from the repo root).
 - Cancellation and deadlines (C10.3): `CancelToken` (`cancel()` from any
   thread, optional `deadline_s`) for `search` / `ask` / `ask_stream`,
   checked before intent, search and gate, per translation target, while
