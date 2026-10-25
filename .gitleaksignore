@@ -1,3 +1,5 @@
 # False positives only — each line is a gitleaks fingerprint with a reason.
 # Fake test constant in a historical commit (value replaced afterwards).
 2c97af0586aa90f63ce966d8c04b8148f77b2797:tests/test_credentials.py:generic-api-key:24
+# Fake BYOK header value in the removed in-core server tests (chat-log redaction test).
+6108e4773308c5211a8042dbf6d74cfc65c77faa:tests/test_server.py:generic-api-key:214
