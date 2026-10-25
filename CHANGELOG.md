@@ -6,6 +6,14 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Changed
+- Robust Jev gate (C8.1): per-passage error isolation (an unjudged
+  passage is excluded instead of opening the gate for all), a 20 s stage
+  deadline, 10 s call timeout (was 120 s), at most 8 Jev calls in flight,
+  a shared client per key, a degraded mark when the pinned model falls
+  back, and STRICT domains fail closed. `SearchResult.gate_status`
+  (off / ok / degraded / failed; ragout-server must add it to its port on
+  the next core bump). `decide.PassageJudge` / `IntentRouter` protocols
+  type the injectable judges. `typesafe-sdk` bounded `<0.8`.
 - CONTEXT budget in tokens (C9.4): the answer prompt carries whole
   passages packed by rank into `LLMProvider.context_tokens` (Gemini
   12,000, Groq 4,000; estimate 3 chars/token); a passage that does not

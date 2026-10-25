@@ -20,7 +20,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .credentials import Credentials
-from .domain import ONLY_DOMAIN, DomainAdapter, DomainRef, domain_filter, resolve_adapter
+from .domain import (
+    ONLY_DOMAIN,
+    DomainAdapter,
+    DomainRef,
+    GroundingPolicy,
+    domain_filter,
+    resolve_adapter,
+)
 from .llm import LLMProvider, answer, answer_stream
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 
@@ -50,6 +57,7 @@ class QueryOptions:
     # os.environ. LLM provider keys are bound when the provider is built.
     credentials: Credentials = field(default_factory=Credentials)
     # Injectable deps (all optional, default to production behavior).
+    # detect_fn: decide.IntentRouter; gate_fn: decide.PassageJudge.
     detect_fn: Callable | None = None
     gate_fn: Callable | None = None
     kept_fn: Callable | None = None
@@ -76,6 +84,7 @@ class Retrieval:
     width: int = 5
     query_lang: str | None = None  # detected ISO code; None = undetectable
     intent_confidence: float | None = None  # None = intent off/failed
+    gate_status: str = "off"  # decide.GateStatus: off / ok / degraded / failed
 
 
 @dataclass(frozen=True)
@@ -92,6 +101,7 @@ class QueryResult:
     width: int = 5
     query_lang: str | None = None
     intent_confidence: float | None = None
+    gate_status: str = "off"
 
 
 def _sink_kw(sink: Any | None) -> dict[str, Any]:
@@ -177,30 +187,58 @@ def resolve_mode_fn(*, per_book: bool = False, vec: bool = False,
     return hybrid_search
 
 
+@dataclass(frozen=True)
+class GateOutcome:
+    hits: list[dict]  # what reaches the answer prompt
+    gated: list[dict] | None  # judge records; None when off or failed
+    status: str  # decide.GateStatus
+
+
+def run_gate(query: str, hits: list[dict], *, use_gate: bool = False,
+             gate_fn: Callable | None = None,
+             kept_fn: Callable | None = None,
+             jev_api_key: str | None = None,
+             sink: Any | None = None,
+             fail_closed: bool = False) -> GateOutcome:
+    """Jev gate before generation, with its status (TZ C8.1).
+
+    Unjudged passages (route "error") never reach the prompt. When nothing
+    could be judged, the domain's policy decides: fail open (ungated
+    hits, today's default) or, for STRICT grounding, fail closed (no
+    passages -> "Not found"). Never raises.
+    """
+    if not use_gate:
+        return GateOutcome(hits, None, "off")
+    try:
+        from .decide import gate, gate_status, kept
+
+        gated = (gate_fn(query, hits) if gate_fn
+                 else gate(query, hits, api_key=jev_api_key,
+                           **_sink_kw(sink)))
+        status = gate_status(gated)
+    except Exception as e:
+        log.warning("[jev gate failed (%s)]", type(e).__name__)
+        status, gated = "failed", None
+    if gated is None or status == "failed":
+        log.warning("[jev gate: nothing judged; %s]",
+                    "no passages (fail closed)" if fail_closed
+                    else "using ungated hits")
+        return GateOutcome([] if fail_closed else hits, None, "failed")
+    kept_n = len([r for r in gated if r["route"] == "include"])
+    log.info("[jev gate: %d/%d kept, %s]", kept_n, len(gated), status)
+    return GateOutcome((kept_fn or kept)(gated), gated, status)
+
+
 def apply_gate(query: str, hits: list[dict], *, use_gate: bool = False,
                gate_fn: Callable | None = None,
                kept_fn: Callable | None = None,
                jev_api_key: str | None = None,
                sink: Any | None = None
                ) -> tuple[list[dict], list[dict] | None]:
-    """Jev gate before generation. Fail-safe: errors -> ungated hits."""
-    if not use_gate:
-        return hits, None
-    try:
-        from .decide import gate, kept
-
-        gated = (gate_fn(query, hits) if gate_fn
-                 else gate(query, hits, api_key=jev_api_key,
-                           **_sink_kw(sink)))
-        kept_n = len([r for r in gated if r["route"] == "include"])
-        log.info("[jev gate: %d/%d kept]", kept_n, len(gated))
-        return (kept_fn or kept)(gated), gated
-    except Exception as e:
-        # Transient Jev errors must not kill the answer — ungated hits are
-        # today's default path.
-        log.warning("[jev gate failed (%s); using ungated hits]",
-                    type(e).__name__)
-        return hits, None
+    """run_gate as (hits, gated), fail-open. Fail-safe: errors -> ungated."""
+    out = run_gate(query, hits, use_gate=use_gate, gate_fn=gate_fn,
+                   kept_fn=kept_fn, jev_api_key=jev_api_key, sink=sink)
+    return out.hits, out.gated
 
 
 def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
@@ -227,13 +265,15 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                   sourcebooks=opts.sourcebooks, content_only=opts.content_only,
                   search_fn=mode_fn, translator=opts.translator,
                   lang_map=opts.lang_map, detect_fn=lambda _q: query_lang)
-    hits, gated = apply_gate(query, hits, use_gate=opts.use_gate,
-                             gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
-                             jev_api_key=jev_key, sink=opts.decision_sink)
-    return Retrieval(hits=hits, gated=gated, intent=intent,
+    gated = run_gate(query, hits, use_gate=opts.use_gate,
+                     gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
+                     jev_api_key=jev_key, sink=opts.decision_sink,
+                     fail_closed=adapter.grounding is GroundingPolicy.STRICT)
+    return Retrieval(hits=gated.hits, gated=gated.gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
                      query_lang=query_lang,
-                     intent_confidence=confidence)
+                     intent_confidence=confidence,
+                     gate_status=gated.status)
 
 
 def generate(query: str, res: Retrieval, provider: LLMProvider,
@@ -267,4 +307,5 @@ def run_query(query: str, provider: LLMProvider,
                        gated=res.gated, intent=res.intent,
                        list_all=res.list_all, k=res.k, width=res.width,
                        query_lang=res.query_lang,
-                       intent_confidence=res.intent_confidence)
+                       intent_confidence=res.intent_confidence,
+                       gate_status=res.gate_status)

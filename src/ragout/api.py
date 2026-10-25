@@ -123,6 +123,9 @@ class SearchResult(_Model):
     query_lang: str | None
     gate_total: int | None  # None = gate off or failed (fail-safe)
     gate_kept: int | None
+    # off / ok / degraded (some passages unjudged or a fallback model) /
+    # failed (nothing judged: fail open, or closed under STRICT) — C8.1.
+    gate_status: Literal["off", "ok", "degraded", "failed"] = "off"
 
 
 class AskResult(SearchResult):
@@ -342,7 +345,8 @@ class RagEngine:
             k=res.k, width=res.width, query_lang=res.query_lang,
             gate_total=None if gated is None else len(gated),
             gate_kept=None if gated is None else sum(
-                1 for r in gated if r.get("route") == "include"))
+                1 for r in gated if r.get("route") == "include"),
+            gate_status=res.gate_status)
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None) -> SearchResult:

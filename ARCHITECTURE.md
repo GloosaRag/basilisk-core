@@ -207,6 +207,17 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
   behind `--jev`. Model version pinned (`jev-1.13.0`; 1.12 retired mid-pilot —
   the fallback it forced is why pins exist).
   Parallel fan-out, small pool (rate limits).
+- Robustness (C8.1, 2026-10-25). One failing passage used to fail the
+  whole `pool.map`, and the fail-safe then sent EVERY passage ungated —
+  including any the gate would have dropped as injection. Now: errors are
+  isolated per passage (route `error`, excluded); the stage has a 20 s
+  deadline, each call a 10 s timeout (was 120 s); at most 8 Jev calls are
+  in flight per process; one client per key (hashed) is reused across
+  requests; a fallback to the server-default model is routed with the
+  pinned thresholds and marked degraded. `gate_status` = off / ok /
+  degraded / failed reaches `SearchResult`. Nothing judged -> the
+  domain's policy: fail open (D&D, LOOSE — today's behavior) or fail
+  closed under STRICT (no passages -> "Not found"). `typesafe-sdk<0.8`.
 - Cost: ~20 passages × ~400 tokens ≈ $0.0003/query at the official $0.042/M
   (docs still print $0.42/M in places — a 10x discrepancy to recheck
   on the bill). Measured total gate spend stays in thousandths of a cent.

@@ -3381,7 +3381,7 @@ requires-dist = [
     { name = "stopwordsiso", specifier = ">=0.7.1" },
     { name = "torch", specifier = ">=2.4" },
     { name = "transformers", specifier = ">=4.40" },
-    { name = "typesafe-sdk", specifier = ">=0.7.4" },
+    { name = "typesafe-sdk", specifier = ">=0.7.4,<0.8" },
 ]
 provides-extras = ["migrate"]
 

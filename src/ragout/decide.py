@@ -10,14 +10,46 @@ Usage: gated = gate(query, hits)  # same hit dicts, filtered + annotated
 
 from __future__ import annotations
 
+import hashlib
+import logging
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
+from typing import Any, Literal, Protocol
 
+from ._cache import KeyedCache
 from .credentials import require_key
 from .decisions import DecisionSink, emit
 from .domain import DomainAdapter, resolve_adapter
 
+log = logging.getLogger(__name__)
+
 JEV_MODEL = "jev-1.13.0"  # pinned: thresholds only mean something per version
+# Robust gate (TZ C8.1, audit CORE-03/15/16): one Jev call may not hold a
+# request longer than JEV_TIMEOUT_S (was 120 s), the whole gate stage not
+# longer than GATE_DEADLINE_S, and the process never has more than
+# JEV_MAX_CONCURRENCY calls in flight (the public endpoint rate-limits).
+JEV_TIMEOUT_S = 10.0
+GATE_DEADLINE_S = 20.0
+JEV_MAX_CONCURRENCY = 8
+_JEV_SLOTS = threading.BoundedSemaphore(JEV_MAX_CONCURRENCY)
+
+GateStatus = Literal["off", "ok", "degraded", "failed"]
+
+
+class PassageJudge(Protocol):
+    """Judges retrieved passages: one record per hit, in hit order —
+    {"hit", "answers", "route"[, "degraded", "error"]}. route "error" means
+    the passage was not judged; it never reaches the prompt."""
+
+    def __call__(self, query: str, hits: list[dict]) -> list[dict]: ...
+
+
+class IntentRouter(Protocol):
+    """Labels a query: {"intent", "confidence", ...}. Raises on failure
+    (the pipeline falls back to the default path)."""
+
+    def __call__(self, query: str) -> dict: ...
 MATTER_TEXT_CAP = 1500  # first chars per page (titles/headers live at the top)
 MATTER_SCAN_CAP = 10  # max pages judged per end; bounds cost on foreword-heavy books
 
@@ -28,6 +60,9 @@ THRESHOLDS = {
     "relevant_min": 0.45,    # below: not about the query at all
     "evidence_min": 0.55,    # above: states something usable in an answer
 }
+# Calibrated thresholds per pinned model version. A call that fell back to
+# the server default is routed with the pinned values and marked degraded.
+THRESHOLDS_BY_MODEL = {JEV_MODEL: THRESHOLDS}
 
 
 def gate_questions():
@@ -66,7 +101,18 @@ def _client(api_key: str | None):
     from typesafe_sdk import TypeSafeClient
 
     return TypeSafeClient(api_key=require_key(api_key, "typesafe"),
-                          timeout=120.0)
+                          timeout=JEV_TIMEOUT_S)
+
+
+# One client per key (hashed: no raw key in the cache) — the gate's 10-20
+# calls per request reuse its connections across requests.
+_clients: KeyedCache[str, Any] = KeyedCache(maxsize=32)
+
+
+def _shared_client(api_key: str | None) -> Any:
+    require_key(api_key, "typesafe")  # missing key: fail before caching
+    digest = hashlib.sha256((api_key or "").encode()).hexdigest()
+    return _clients.get_or_create(digest, lambda: _client(api_key))
 
 
 def _call(client, state: dict, questions: dict, model: str):
@@ -79,11 +125,15 @@ def _call(client, state: dict, questions: dict, model: str):
     from typesafe_sdk import TypeSafeBadRequestError, TypeSafeNotFoundError
 
     try:
-        return client.system_one(state=state, questions=questions, model=model), model
+        with _JEV_SLOTS:
+            return (client.system_one(state=state, questions=questions,
+                                      model=model), model)
     except (TypeSafeNotFoundError, TypeSafeBadRequestError):
         # Pinned version may retire (seen twice already with LLM models);
         # one fallback to the server default, then fail loudly.
-        return client.system_one(state=state, questions=questions), "server-default"
+        with _JEV_SLOTS:
+            return (client.system_one(state=state, questions=questions),
+                    "server-default")
 
 
 def _gate_one(client, questions, query: str, hit: dict, model: str,
@@ -93,31 +143,62 @@ def _gate_one(client, questions, query: str, hit: dict, model: str,
                          "sourcebook": hit["metadata"].get("sourcebook"),
                          "page": hit["metadata"].get("page")}}
     t0 = time.time()
-    resp, model = _call(client, state, questions, model)
+    resp, used = _call(client, state, questions, model)
     answers = {k: resp.answers[k].noul for k in questions}
+    degraded = used != model
     rec = {"kind": "gate", "query": query, "id": hit["id"], "answers": answers,
-           "route": route(answers), "seconds": round(time.time() - t0, 2),
+           "route": route(answers, THRESHOLDS_BY_MODEL.get(used, THRESHOLDS)),
+           "seconds": round(time.time() - t0, 2),
            "input_tokens": getattr(resp.usage, "input_tokens", 0) or 0,
-           "model": model}
+           "model": used, "degraded": degraded}
     emit(sink, rec)
-    return {"hit": hit, "answers": answers, "route": rec["route"]}
+    return {"hit": hit, "answers": answers, "route": rec["route"],
+            "degraded": degraded}
 
 
 def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
          max_workers: int = 4, *, api_key: str | None = None,
-         sink: DecisionSink | None = None) -> list[dict]:
+         sink: DecisionSink | None = None,
+         deadline_s: float = GATE_DEADLINE_S) -> list[dict]:
     """Score hits, return gated records (hit + answers + route), ranked order.
 
     Small pool: the public endpoint rate-limits. Empty hits in -> empty out.
+    Errors are isolated per passage (C8.1): a passage whose call failed or
+    missed the deadline gets route "error" and is excluded — one bad call
+    no longer throws the whole gate away and lets every passage through.
+    A missing key still raises (nothing could be judged).
     """
     if not hits:
         return []
-    client = _client(api_key)
+    client = _shared_client(api_key)
     questions = gate_questions()
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        return list(pool.map(
-            lambda h: _gate_one(client, questions, query, h, model, sink),
-            hits))
+    pool = ThreadPoolExecutor(max_workers=max_workers)
+    futures = [pool.submit(_gate_one, client, questions, query, h, model, sink)
+               for h in hits]
+    done, _ = wait(futures, timeout=deadline_s)
+    pool.shutdown(wait=False, cancel_futures=True)
+    out = []
+    for h, f in zip(hits, futures, strict=True):
+        exc = f.exception() if f in done else TimeoutError("gate deadline")
+        if exc is None:
+            out.append(f.result())
+            continue
+        log.warning("jev gate: passage %s not judged (%s); excluded",
+                    h.get("id"), type(exc).__name__)
+        out.append({"hit": h, "answers": None, "route": "error",
+                    "error": type(exc).__name__})
+    return out
+
+
+def gate_status(gated: list[dict]) -> GateStatus:
+    """ok / degraded (some passages unjudged or judged by a fallback
+    model) / failed (none judged). Pure."""
+    errors = sum(1 for r in gated if r.get("route") == "error")
+    if gated and errors == len(gated):
+        return "failed"
+    if errors or any(r.get("degraded") for r in gated):
+        return "degraded"
+    return "ok"
 
 
 def kept(gated: list[dict]) -> list[dict]:

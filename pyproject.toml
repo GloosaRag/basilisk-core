@@ -24,7 +24,7 @@ dependencies = [
     "transformers>=4.40",
     "sentencepiece>=0.2",  # MarianMT tokenizers (translation backend)
     "sacremoses>=0.0.43",  # Moses normalization for Marian tokenizers
-    "typesafe-sdk>=0.7.4",
+    "typesafe-sdk>=0.7.4,<0.8",  # 0.x: minor releases may break the API
     "stopwordsiso>=0.7.1",
     "pydantic>=2.10,<3",  # public DTOs of ragout.api (JSON Schema for the server)
 ]
