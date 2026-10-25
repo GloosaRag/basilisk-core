@@ -11,7 +11,6 @@ Run: uv run python scripts/eval_translation.py [--out .tmp/eval/translation-eval
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 

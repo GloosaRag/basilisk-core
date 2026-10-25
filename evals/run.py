@@ -134,7 +134,7 @@ def compare(old, new):
     """Per-metric direction-aware compare. Returns SAME/BETTER/REGRESSION."""
     worse = better = False
     for k, v in new.items():
-        if k not in old or old[k] is None and v is None:
+        if k not in old or (old[k] is None and v is None):
             continue
         o = old[k]
         if k in ('junk', 'first_rank', 'wrong_book'):
