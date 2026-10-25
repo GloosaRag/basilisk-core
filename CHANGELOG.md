@@ -1,0 +1,65 @@
+# Changelog
+
+All notable changes to the ragout core. Versions are git tags on `main`
+(`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
+
+## [0.2.0] — 2026-10-25
+
+The core becomes a domain-agnostic library that a server can run
+in-process. Task ids refer to TZ v2; audit ids to its section 3.
+
+### Breaking
+- **Web server removed from the core** (`ragout.server`, `ragout.chatlog`,
+  `templates/chat.html`). HTTP lives in `ragout-server`; `v0.1.0` is the
+  last core with the in-core server.
+- **Consumers import `ragout.api`** — `RagEngine` (`search`, `ask`,
+  `list_domains`, `status`), frozen Pydantic DTOs and typed errors with
+  codes (`UNKNOWN_DOMAIN`, `INDEX_NOT_READY`, `RETRIEVAL_ERROR`,
+  `MISSING_API_KEY`, `PROVIDER_ERROR`).
+- **API keys are per request**: `ragout.credentials.Credentials`;
+  `GeminiProvider/GroqProvider(api_key=...)`, `llm.make_provider(name,
+  creds)`; Jev functions take `api_key`. The library never reads keys from
+  `os.environ` and never loads `.env` (only the CLIs do).
+- **Domains are adapters** (ADR-0002): prompts, judge criteria, keep-words,
+  languages and page markers live in `ragout.adapters.dnd5e`. Retrieval
+  functions no longer default to `system="dnd-5e"`; an unnamed domain
+  resolves to `RAGOUT_DOMAIN` or the only registered adapter, else errors.
+- **CLIs**: `python -m ragout.ingest PDF --source-id ID [--domain ...]
+  [--out ...]` (it used to overwrite `srd51.jsonl` for every PDF);
+  `python -m ragout.index` requires paths; `ask.py` / `ragout.retrieve`
+  take `--domain` (`--system` still accepted).
+- A missing index manifest is an error ("build the index first") instead
+  of silently searching `srd51.jsonl`.
+
+### Added
+- `ragout.settings.Settings`: absolute paths and models from `RAGOUT_*`
+  (`RAGOUT_DATA_DIR`, `RAGOUT_EMBEDDING_MODEL`, `RAGOUT_DECISION_LOG`,
+  `RAGOUT_HF_OFFLINE`, `RAGOUT_DOMAIN`); the core works from any cwd.
+- `ragout.domain`: `DomainAdapter`, `GroundingPolicy`, adapter registry
+  via the `ragout.adapters` entry point; a toy test domain and a CI guard
+  against domain vocabulary in core code.
+- Eval harness: `--mode pipeline` (production path, oracle intent, $0) as
+  default, exit codes (1 regression/error, 2 baseline from another index),
+  index-fingerprinted baselines, stable golden ids `g001…g041`; approved
+  baselines `pipeline/scoped` and `pipeline/all` (SRD-only index:
+  PASS 19 / FAIL 16 / SKIP 6).
+- CI workflow (`test`: compile + unittest offline with an empty HF cache;
+  `secrets`: gitleaks).
+- From `fix/known-issues` (shipped in this release): running-header and
+  hyphen cleanup, scanned-PDF guard, user's book-script terms carried
+  through translation, intent/query-language debug fields.
+
+### Fixed
+- Import side effects: `load_dotenv()` and `HF_HUB_OFFLINE=1` at import
+  (a server inherited the core's keys) — CORE-02.
+- Index manifest stored cwd-relative book paths — CORE-45.
+- Golden entry g017 could never pass (book ids as needles) — CORE-49.
+
+### Changed
+- `.gitignore` covers all of `data/` and `.env.*`.
+- Branching: `development` = build/test, `main` = production; releases are
+  cut from `development`.
+
+## [0.1.0] — 2026-10-21
+
+First tagged state: D&D RAG with the in-core FastAPI/htmx web server.
