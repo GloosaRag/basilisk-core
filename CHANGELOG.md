@@ -5,6 +5,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Fixed
+- Offline MarianMT loads called the Hugging Face API: given a hub id,
+  transformers 5.x starts a background safetensors auto-conversion even
+  with `local_files_only=True` (5 requests per pair, seen on `ragout
+  index`). Offline loads now pass the cached snapshot directory, which
+  never touches the hub; an uncached pair is `model_unavailable`.
+- Index rebuilt from a schema-2 re-ingest of SRD 5.1 (C4.7, local data):
+  eval pipeline scoped/all SAME 35, REGRESSION 0, fingerprint unchanged.
+
 ### Added
 - Chunk schema 2 (C5.1, C4.2): `parse_pdf` adds `schema`, `chunk_id`
   (sha256 of document bytes + page + start + text — re-chunking one page

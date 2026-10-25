@@ -68,6 +68,20 @@ def _normalize_code(code: str | None) -> str:
     return code.strip().lower()
 
 
+def _local_snapshot(model_id: str) -> str:
+    """Path of the cached model snapshot; raises if it is not cached.
+
+    Offline loads go through the directory, not the hub id: given a hub id,
+    transformers (5.x) starts a background safetensors auto-conversion
+    that calls the Hugging Face API even with local_files_only=True
+    (observed: 5 requests per MarianMT pair). A local directory never
+    touches the hub.
+    """
+    from huggingface_hub import snapshot_download
+
+    return str(snapshot_download(model_id, local_files_only=True))
+
+
 def _load_marianmt(src: str, tgt: str):
     """Load and cache the MarianMT model for src->tgt.
 
@@ -87,10 +101,11 @@ def _load_marianmt(src: str, tgt: str):
         from transformers import MarianMTModel, MarianTokenizer
 
         local_only = get_settings().hf_offline
+        source = _local_snapshot(model_id) if local_only else model_id
         tokenizer = MarianTokenizer.from_pretrained(
-            model_id, local_files_only=local_only)
+            source, local_files_only=local_only)
         model = MarianMTModel.from_pretrained(
-            model_id, local_files_only=local_only)
+            source, local_files_only=local_only)
         return (tokenizer, model)
 
     try:
