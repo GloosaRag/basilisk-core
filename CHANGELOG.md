@@ -5,6 +5,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-10-25
+
+### Fixed
+- Providers that implement only `complete()` / `stream()` without
+  subclassing `LLMProvider` (duck-typed fakes, consumer providers written
+  for 0.4) raised `AttributeError: no attribute 'generate'` in 0.5.0;
+  `completion()` / `deltas()` fall back to them. Found by ragout-server's
+  real-core contract test.
+
 ## [0.5.0] — 2026-10-25
 
 TZ v2 phase 1 core: structured citations, grounding policy, diagnostics,

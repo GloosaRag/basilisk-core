@@ -137,10 +137,19 @@ def _cached_client(cls: Any, api_key: str, timeout_s: float,
     return _clients.get_or_create((cls, digest, timeout_s), build)
 
 
+def _generate(provider: Any, messages: Sequence[Message], **kw: Any) -> Any:
+    """provider.generate(), or the v1 complete()/stream() pair of a
+    provider that does not subclass LLMProvider (duck-typed fakes and
+    consumer providers written for 0.4: they broke in 0.5.0)."""
+    if hasattr(provider, "generate"):
+        return provider.generate(messages, **kw)
+    return LLMProvider.generate(provider, messages, **kw)
+
+
 def completion(provider: LLMProvider, messages: Sequence[Message],
                **kw: Any) -> Completion:
     """provider.generate(stream=False), type-checked."""
-    out = provider.generate(messages, **kw)
+    out = _generate(provider, messages, **kw)
     if not isinstance(out, Completion):
         raise TypeError(f"{type(provider).__name__}.generate() returned "
                         f"{type(out).__name__}, expected Completion")
@@ -150,7 +159,7 @@ def completion(provider: LLMProvider, messages: Sequence[Message],
 def deltas(provider: LLMProvider, messages: Sequence[Message],
            **kw: Any) -> Iterator[Delta]:
     """provider.generate(stream=True), type-checked."""
-    out = provider.generate(messages, stream=True, **kw)
+    out = _generate(provider, messages, stream=True, **kw)
     if isinstance(out, Completion):
         raise TypeError(f"{type(provider).__name__}.generate(stream=True) "
                         "returned a Completion")

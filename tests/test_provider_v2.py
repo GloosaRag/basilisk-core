@@ -198,6 +198,28 @@ class PipelineTest(Base):
         self.assertIsNone(res.diagnostics.usage)
         self.assertEqual(llm.completion(Plain(), MESSAGES).text, "plain answer")
 
+    def test_duck_typed_v1_providers_keep_working(self):
+        # 0.5.0 regression: a provider that only has complete()/stream()
+        # and does not subclass LLMProvider raised AttributeError.
+        class V1:
+            model = "v1"
+
+            def complete(self, system_prompt, user_prompt):
+                return "Athletics [srd51, p.74]"
+
+            def stream(self, system_prompt, user_prompt):
+                yield from ("Athletics ", "[srd51, p.74]")
+
+        self.assertEqual(llm.completion(V1(), MESSAGES).text, "Athletics [srd51, p.74]")
+        self.assertEqual([d.text for d in llm.deltas(V1(), MESSAGES)],
+                         ["Athletics ", "[srd51, p.74]"])
+        res = engine().ask(AskRequest(query="q", use_intent=False), Credentials(),
+                           provider=V1())
+        self.assertEqual(res.answer, "Athletics [srd51, p.74]")
+        done = list(engine().ask_stream(AskRequest(query="q", use_intent=False),
+                                        Credentials(), provider=V1()))[-1]
+        self.assertEqual(done.result.answer, "Athletics [srd51, p.74]")
+
     def test_wrong_generate_shape_is_a_type_error(self):
         class Wrong(llm.LLMProvider):
             def generate(self, messages, **kw):
