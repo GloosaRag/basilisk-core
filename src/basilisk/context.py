@@ -27,7 +27,9 @@ NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 # Workspace ids may carry a kind prefix ("user:<uuid>" until workspaces
 # exist on the server, P01.M02.S01.T01).
 WORKSPACE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_:-]{0,79}$"
-TRACE_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+# Accepts what the server takes from X-Request-ID ([A-Za-z0-9._-], may
+# start with "." or "-"); no spaces, slashes or control characters.
+TRACE_ID_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
 
 
 class _Model(BaseModel):

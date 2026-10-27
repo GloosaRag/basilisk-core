@@ -71,8 +71,12 @@ class ContextTest(unittest.TestCase):
             with self.subTest(workspace=bad), self.assertRaises(ValidationError):
                 self.ctx(workspace=bad)
         self.ctx(workspace="user:018f6c1e-7b2a-7c3d-9e4f-0a1b2c3d4e5f")
-        with self.assertRaises(ValidationError):
-            TraceContext(request_id="a b\nc")
+        for bad in ("a b\nc", "", "a/b", "x" * 129):
+            with self.subTest(trace=bad), self.assertRaises(ValidationError):
+                TraceContext(request_id=bad)
+        # Server request ids may start with "-" or "." (observability.py).
+        for ok in ("-abc", ".1", "5f2c-9a", "job:42"):
+            TraceContext(request_id=ok, job_id=ok)
 
     def test_budget_bounds(self):
         self.assertEqual(ExecutionBudget().max_k, MAX_K)
