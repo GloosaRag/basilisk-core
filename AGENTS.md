@@ -352,7 +352,7 @@ go / no-go is recorded; a short retro adjusts the next phase's estimates.
 
 ---
 
-## 13. Task tracker — close an issue only with evidence
+## 13. Task tracker — order and closing
 
 Work follows Master ТЗ v2.0 (`docs/tz/` in `GloosaRag/basilisk-server`).
 Every task is a GitHub issue titled `[P..M..S..T..] title` with the label
@@ -361,6 +361,19 @@ core-only tasks in `GloosaRag/basilisk-core`, client-only tasks in
 `GloosaRag/basilisk-client`. Board: https://github.com/orgs/GloosaRag/projects/1
 (fields TZ Status, Phase, Priority, Task ID).
 
+- **Take tasks in order.** The order is the Task ID — phase → module →
+  submodule → task (`P00.M01.S01.T01`, `…T02`, … `P12.M03.S02.T03`), not
+  the issue number (core and client issues are numbered in their own
+  repos). The next task is the lowest open Task ID whose **Зависимости**
+  in the issue are all closed and whose phase gate is met; inside a
+  submodule the tasks go one by one. Do not skip ahead or start a task
+  with an open dependency; preparatory work on stable contracts may run
+  in parallel but never closes a downstream task. P12 (real
+  staging/production) never starts before P11 is closed. To find it:
+  board sorted by Task ID, or
+  `gh issue list -R GloosaRag/basilisk-server --label tz-v2 --state open --search "sort:created-asc"`
+  (plus the same in basilisk-core / basilisk-client). Moving a task out
+  of order needs the owner's recorded decision in the issue.
 - **Done, tested, evidenced → close.** When a task is implemented, the
   repo's full gate is green and its evidence is written
   (`docs/verification/<TASK_ID>.md`: commit, commands, results, negative
