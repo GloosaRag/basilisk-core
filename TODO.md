@@ -169,8 +169,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | Notebook isolation in the store (A4.3) · documents without a
   rebuild (A4.2) · `ingest_document` as a library (A2.1) ·
   `RagEngine.ingest/list_documents/delete_document` (A10.1) — ADR-0007
-- `TODO` | SRD 5.1 eval run: 0 REGRESSION vs baseline (needs the open
-  SRD download + models)
+- `DONE` | SRD 5.1 eval (2026-10-27): pipeline scoped and all SAME 37
+  BETTER 2 REGRESSION 0 (PASS 24/39, same as before). Live smoke with the
+  real models: 3-page PDF ingested in 7.5 s (29 chunks), a UA query finds
+  it in its notebook only; delete restores the 2643-chunk library
 - `TODO` | ragout-server: Postgres, notebooks, upload API + worker on
   these calls (frontend waits for the new design)
 
