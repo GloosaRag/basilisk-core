@@ -28,6 +28,13 @@ from . import __version__, cancel, citations, diagnostics
 from .cancel import CancelToken, OperationCancelled
 from .cancel import check as check_cancel
 from .cancel import scope as cancel_scope
+
+# Re-exported: consumers import the context types from basilisk.api only.
+from .context import MAX_K, NOTEBOOK_ID_PATTERN
+from .context import AuthorizedCorpus as AuthorizedCorpus
+from .context import ExecutionBudget as ExecutionBudget
+from .context import ExecutionContext as ExecutionContext
+from .context import TraceContext as TraceContext
 from .credentials import Credentials
 from .domain import (
     ONLY_DOMAIN,
@@ -64,11 +71,8 @@ from .store import IndexFormatError
 log = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 2000
-MAX_K = 50
 MAX_HISTORY_TURNS = 20
 MAX_HISTORY_CHARS = 20_000
-# Opaque caller id (the server uses UUIDs); no path or filter syntax.
-NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
 
 # ---------------------------------------------------------------- errors
