@@ -8,6 +8,19 @@ Rules Engine, credits; P1 Rules QA, Co-DM memory, exports, recap/prep;
 P2 images/TTS; P3 ambient, Roll20). Second domains (law, medicine) and
 answer ratings are out of scope by product decision.
 
+## 0. Evidence and the v2.0 plan
+
+Statuses below were written against the commits and runs in
+`current-state.md` §0 (core `8b6099c7e6f1`, server `300a52b48dfb`, client
+`1bb2c8b95b8f`). Core and server rows are **verified** by local runs and
+CI; client rows are **reported** (CI only). Master ТЗ v2.0
+(`~/Desktop/ТЗ/Ragout_Master_TZ_v2_0_RU.md`) is now the work plan: its
+task IDs replace the priorities and ADR candidates below, and DEC-09
+overrides ADR candidate 0008 — Notebook is **not** renamed to Campaign;
+Workspace becomes the tenant boundary (P01.M02) and Campaign a separate
+entity (P05). The Rules Engine belongs to the server (v2.0 §2.1, P05.M02),
+not to the core as §5 below proposed.
+
 ## 1. Capability table
 
 | # | Capability (spec) | Status | Current implementation | Risk if left | Recommended change | Prio |

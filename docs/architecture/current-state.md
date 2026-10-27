@@ -4,11 +4,31 @@ Repository audit for the TTRPG specs (`docs/TZ_TTRPG_Core_Architecture_RU.md`
 §0.3; TZ_AI_TTRPG_Expansion v1.1 §19 "Phase 0"). Scope: D&D only.
 Audited 2026-10-27 at core `9260762`, server `300a52b`, client `1bb2c8b`
 (all `development`). Read-only; nothing was changed to produce it.
+Evidence re-bound to commits for Master ТЗ v2.0 task P00.M01.S01.T01 (§0).
 
 Evidence tags: **Observed** = seen in code (path:line; core paths are
 relative to this repo, `server/` = GloosaRag/glossa-server, `client/` =
 GloosaRag/glossa-client), **Inferred** = follows from evidence,
 **Unknown** = not verifiable from the repositories.
+
+## 0. Evidence baseline (P00.M01.S01.T01, 2026-10-27)
+
+Reported = stated in a status message without an attached artifact.
+Verified = a command run or CI run recorded below (re-run on these exact
+commits). GitHub renamed the repositories to `GloosaRag/basilisk-core`,
+`basilisk-server`, `basilisk-client`; the old `glossa-*` names still
+redirect (local remotes and the server's core pin use the old names).
+
+| Repo (branch) | Commit | Version tags | Local run (UTC) | Result | CI on that commit |
+|---|---|---|---|---|---|
+| core (`development`) | `8b6099c7e6f1` | `v0.3.0`, `v0.4.0`, `v0.5.0`, `v0.5.1` (latest); work since v0.5.1 **unreleased** | 2026-10-27 18:05 `uv run python -m unittest discover -s tests` · `uv run python evals/run.py --quiet --scope scoped` / `--scope all` (SRD 5.1 index, hash-checked PDF) | **Verified:** 612 tests OK · evals PASS 24 / FAIL 15 / SKIP 2, SAME 37 BETTER 2 **REGRESSION 0** (both scopes) | CI success (test, lint, typecheck, secrets): actions/runs/40547486344; Eval success on `024521a9`: actions/runs/40543962297 (Eval is not run per docs-only commit) |
+| server (`development`) | `300a52b48dfb` | **none** (no git tags; releases were branches `release/prod-v0.x`) | 2026-10-27 18:05 `uv run pytest` (PostgreSQL 16 + Redis 7 from `docker compose`, real core `024521a` installed) | **Verified:** 179 passed, 0 skipped, coverage 97.77% (gate 90%) | CI success, all 7 jobs (lint, typecheck, test, test-core, audit, secrets, docker): actions/runs/40546787184 |
+| client (`development`) | `1bb2c8b95b8f` | **none** | **Not run locally** (machine has Node 22; the client pins Node 24) | **Reported** by CHANGELOG; CI verified only what CI covers | CI success, 10 jobs incl. e2e (fake server) and contract (vendored copy): actions/runs/40215002354 — the vendored contract predates the server's notebook/auth/source APIs and still contains `/v1/feedback` (known defect) |
+
+CI links are relative to `https://github.com/GloosaRag/basilisk-<repo>/`.
+Not provided: CI logs for the 612/179 figures reported earlier in the day
+(superseded by the runs above); any frontend run outside CI; release tags
+for server and client.
 
 ## 1. Shape of the system
 
