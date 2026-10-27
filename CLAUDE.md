@@ -1,4 +1,4 @@
-# CLAUDE.md — ragout
+# CLAUDE.md — basilisk
 
 System prompt for Claude Code. Directives for the agent, not human
 onboarding. The shared rules for every agent live in `AGENTS.md` and are

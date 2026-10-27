@@ -12,9 +12,9 @@ from unittest import mock
 
 import pymupdf
 
-from ragout import cancel, ingest
-from ragout.cancel import CancelToken, OperationCancelled
-from ragout.ingest import EmptyDocumentError, ScannedPdfError, UnsupportedFormatError
+from basilisk import cancel, ingest
+from basilisk.cancel import CancelToken, OperationCancelled
+from basilisk.ingest import EmptyDocumentError, ScannedPdfError, UnsupportedFormatError
 
 RULE = ("A creature that is grappled has its speed reduced to zero, and it "
         "can use its action to escape the grapple with an Athletics check. ")

@@ -1,4 +1,4 @@
-"""Unit tests for the shared pipeline (ragout/pipeline.py) — no index, no API.
+"""Unit tests for the shared pipeline (basilisk/pipeline.py) — no index, no API.
 
 Parity with ask.py CLI defaults: intent -> width -> fanout_search(mode_fn)
 -> gate -> answer. All external stages are faked via QueryOptions deps.
@@ -14,8 +14,8 @@ for p in (str(ROOT), str(SRC)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
-from ragout import llm
-from ragout.pipeline import (
+from basilisk import llm
+from basilisk.pipeline import (
     QueryOptions,
     apply_gate,
     resolve_intent,
@@ -25,7 +25,7 @@ from ragout.pipeline import (
     retrieve,
     run_query,
 )
-from ragout.retrieve import hybrid_search, search
+from basilisk.retrieve import hybrid_search, search
 
 
 class StubProvider(llm.LLMProvider):
@@ -106,7 +106,7 @@ class ResolveModeTest(unittest.TestCase):
         self.assertIs(resolve_mode_fn(list_all=True), search)
 
     def test_per_book_wins_over_vec(self):
-        from ragout.retrieve import per_book_search
+        from basilisk.retrieve import per_book_search
         self.assertIs(resolve_mode_fn(per_book=True, vec=True),
                       per_book_search)
 

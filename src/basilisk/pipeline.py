@@ -3,7 +3,7 @@
 ask.py's pipeline extracted verbatim: intent -> width ->
 fanout_search(mode_fn) -> gate -> answer. Zero behavior change:
 width-invariant + fail-safe rules live here once; ask.py is a thin CLI
-wrapper and ragout-server (separate repo) reuses run_query().
+wrapper and basilisk-server (separate repo) reuses run_query().
 
 Core retrieve/llm/decide are called, never duplicated. Pure where possible:
 width/mode resolution are pure; intent/gate stages keep their fail-safe
@@ -47,7 +47,7 @@ class QueryOptions:
 
     k: int | None = None
     gate_k: int | None = None
-    # Domain filter: ONLY_DOMAIN = RAGOUT_DOMAIN or the only registered
+    # Domain filter: ONLY_DOMAIN = BASILISK_DOMAIN or the only registered
     # adapter (ADR-0002); None = every domain in the index.
     system: DomainRef = ONLY_DOMAIN
     sourcebooks: list[str] | None = None
@@ -342,7 +342,7 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
              on_usage: Callable[[Usage], None] | None = None) -> str:
     """Answer from a finished retrieval with the RAW query and the domain's
     prompt. Split from run_query so callers can tell retrieval errors from
-    provider errors (ragout.api) without re-composing the pipeline."""
+    provider errors (basilisk.api) without re-composing the pipeline."""
     return answer(query, res.hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
                   answer_lang=opts.answer_lang or res.query_lang,
@@ -364,7 +364,7 @@ def run_query(query: str, provider: LLMProvider,
               opts: QueryOptions = QueryOptions()) -> QueryResult:
     """Full pipeline: retrieve() then answer() with the RAW query.
 
-    Answer errors propagate (CLI prints exit 1, ragout-server returns an
+    Answer errors propagate (CLI prints exit 1, basilisk-server returns an
     error envelope) — only intent/gate stages are fail-safe silenced.
     """
     res = retrieve(query, opts)

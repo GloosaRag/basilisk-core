@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 from pydantic import ValidationError
 
-from ragout import language, llm, pipeline, retrieve
-from ragout.api import AskRequest
-from ragout.language import detect_language, text_script
+from basilisk import language, llm, pipeline, retrieve
+from basilisk.api import AskRequest
+from basilisk.language import detect_language, text_script
 
 
 class GuardTest(unittest.TestCase):

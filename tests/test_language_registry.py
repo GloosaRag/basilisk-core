@@ -13,8 +13,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import language, models, retrieve, translate
-from ragout.domain import register, unregister
+from basilisk import language, models, retrieve, translate
+from basilisk.domain import register, unregister
 from toy_domain import TOY
 
 GERMAN = dataclasses.replace(

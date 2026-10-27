@@ -1,11 +1,11 @@
 ---
 name: git-commit
-description: 'Create a git commit in ragout with a Conventional Commits message derived from the actual diff: detect type and scope, stage files deliberately, never commit secrets or data. Use when the user asks to commit, create a commit, or mentions "/commit".'
+description: 'Create a git commit in basilisk with a Conventional Commits message derived from the actual diff: detect type and scope, stage files deliberately, never commit secrets or data. Use when the user asks to commit, create a commit, or mentions "/commit".'
 license: MIT
 allowed-tools: Bash
 ---
 
-# Git Commit with Conventional Commits (ragout)
+# Git Commit with Conventional Commits (basilisk)
 
 Commit only when the user asked for it (AGENTS.md rule 1). Never on `main`.
 Tasks land on `development` — directly when the user asked for that, else

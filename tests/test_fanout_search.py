@@ -20,8 +20,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import retrieve
-from ragout.index import UNKNOWN_LANG
+from basilisk import retrieve
+from basilisk.index import UNKNOWN_LANG
 
 RU_QUERY = "Какие подклассы у жреца"
 UA_QUERY = "Які підкласи є у жерця"
@@ -459,7 +459,7 @@ class ZeroShareWarningTest(unittest.TestCase):
         tr = StubTranslator(mapping=dict(mapping))
         # Act.
         with patch.object(retrieve, "_sourcebooks", return_value=books):
-            with self.assertLogs("ragout.retrieve",
+            with self.assertLogs("basilisk.retrieve",
                                  level="WARNING") as logs:
                 hits = retrieve.fanout_search(
                     UA_QUERY, k=1, sourcebooks=None,

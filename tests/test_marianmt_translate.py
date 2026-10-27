@@ -4,7 +4,7 @@ Direct Helsinki-NLP models (uk<->ru) with fallback to
 the raw query. Heavy deps (transformers models, chromadb, encoder) are
 stubbed/mocked. The live MarianMT smoke tests (LiveMarianMTTest) assert real
 translation quality; they need the HF models on disk, so they run only when
-the models are cached or RAGOUT_LIVE_MT=1 forces them (nightly / model CI),
+the models are cached or BASILISK_LIVE_MT=1 forces them (nightly / model CI),
 and skip on a clean runner instead of failing for a missing download.
 """
 
@@ -22,8 +22,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import index, settings, translate
-from ragout.settings import Settings
+from basilisk import index, settings, translate
+from basilisk.settings import Settings
 
 
 def _model_cached(repo: str) -> bool:
@@ -35,13 +35,13 @@ def _model_cached(repo: str) -> bool:
     return isinstance(try_to_load_from_cache(repo, "config.json"), str)
 
 
-LIVE_MT = os.environ.get("RAGOUT_LIVE_MT") == "1" or all(
+LIVE_MT = os.environ.get("BASILISK_LIVE_MT") == "1" or all(
     _model_cached(translate._MARIANMT_MODELS[pair])
     for pair in (("uk", "ru"), ("ru", "uk")))
 
 
 @unittest.skipUnless(LIVE_MT, "MarianMT models not cached; "
-                     "set RAGOUT_LIVE_MT=1 to force")
+                     "set BASILISK_LIVE_MT=1 to force")
 class LiveMarianMTTest(unittest.TestCase):
     def test_uk_ru_direct_model(self):
         # Arrange/Act: the previously broken pair, now direct (no pivot).

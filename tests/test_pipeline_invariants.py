@@ -11,7 +11,7 @@ test that calls a fake gate with the raw query itself.
 import unittest
 from unittest.mock import patch
 
-from ragout import llm, pipeline, retrieve
+from basilisk import llm, pipeline, retrieve
 
 RAW = "як працює захоплення"
 BOOKS = ["srd51", "phb_ru"]

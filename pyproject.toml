@@ -1,5 +1,5 @@
 [project]
-name = "ragout"
+name = "basilisk"
 version = "0.5.1"
 description = "Multilingual RAG core with pluggable domain adapters (D&D first)"
 readme = "README.md"
@@ -26,27 +26,27 @@ dependencies = [
     "sacremoses>=0.0.43",  # Moses normalization for Marian tokenizers
     "typesafe-sdk>=0.7.4,<0.8",  # 0.x: minor releases may break the API
     "stopwordsiso>=0.7.1",
-    "pydantic>=2.10,<3",  # public DTOs of ragout.api (JSON Schema for the server)
+    "pydantic>=2.10,<3",  # public DTOs of basilisk.api (JSON Schema for the server)
 ]
 
 [project.optional-dependencies]
-# Only to convert a pre-0.4 index (Chroma) once: `ragout index --migrate`.
+# Only to convert a pre-0.4 index (Chroma) once: `basilisk index --migrate`.
 # Serving never imports it (store.py).
 migrate = ["chromadb>=0.5"]
 
 [project.scripts]
-ragout = "ragout.cli:run"
+basilisk = "basilisk.cli:run"
 
 # Domain adapters (ADR-0002). External packages register the same way.
-[project.entry-points."ragout.adapters"]
-dnd-5e = "ragout.adapters.dnd5e:ADAPTER"
+[project.entry-points."basilisk.adapters"]
+dnd-5e = "basilisk.adapters.dnd5e:ADAPTER"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/ragout"]
+packages = ["src/basilisk"]
 
 [tool.uv]
 package = true
@@ -72,7 +72,7 @@ ignore = ["RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen dataclass: a shared default instance cannot be mutated.
-extend-immutable-calls = ["ragout.pipeline.QueryOptions", "QueryOptions"]
+extend-immutable-calls = ["basilisk.pipeline.QueryOptions", "QueryOptions"]
 
 [tool.ruff.lint.per-file-ignores]
 # Tests and scripts put src/ on sys.path before importing, use temp paths,
@@ -90,19 +90,19 @@ python_version = "3.11"
 strict = true
 plugins = ["pydantic.mypy"]
 files = [
-    "src/ragout/api.py",
-    "src/ragout/settings.py",
-    "src/ragout/credentials.py",
-    "src/ragout/domain",
-    "src/ragout/decisions.py",
-    "src/ragout/_cache.py",
-    "src/ragout/models.py",
-    "src/ragout/cli.py",
-    "src/ragout/store.py",
-    "src/ragout/diagnostics.py",
-    "src/ragout/cancel.py",
-    "src/ragout/citations.py",
-    "src/ragout/language.py",
+    "src/basilisk/api.py",
+    "src/basilisk/settings.py",
+    "src/basilisk/credentials.py",
+    "src/basilisk/domain",
+    "src/basilisk/decisions.py",
+    "src/basilisk/_cache.py",
+    "src/basilisk/models.py",
+    "src/basilisk/cli.py",
+    "src/basilisk/store.py",
+    "src/basilisk/diagnostics.py",
+    "src/basilisk/cancel.py",
+    "src/basilisk/citations.py",
+    "src/basilisk/language.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

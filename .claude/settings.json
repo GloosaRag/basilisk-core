@@ -19,7 +19,7 @@
       "Bash(uv run python -m py_compile *)",
       "Bash(uv run python evals/run.py *)",
       "Bash(uv run python evals/run.py)",
-      "Bash(uv run python -m ragout.retrieve *)",
+      "Bash(uv run python -m basilisk.retrieve *)",
       "Bash(git status *)",
       "Bash(git status)",
       "Bash(git diff *)",

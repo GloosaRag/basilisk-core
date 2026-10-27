@@ -1,10 +1,10 @@
-# Code Reviewer Prompt Template (ragout)
+# Code Reviewer Prompt Template (basilisk)
 
 Fill the placeholders and pass the block as the subagent prompt
 (`subagent_type: "Explore"` — read-only by construction).
 
 ```
-You are a senior reviewer for ragout, a local multilingual RAG engine
+You are a senior reviewer for basilisk, a local multilingual RAG engine
 (Python 3.11, uv). Review the change below against its requirements and the
 repo rules in AGENTS.md. Answer in the user's language.
 
@@ -32,7 +32,7 @@ Do not spawn further subagents. Navigate with the codegraph CLI
 Repo invariants (any violation is Critical):
 - Fail-safe: translation / language detector / intent / Jev gate failure
   still degrades to the raw-query path; nothing new can crash a request.
-- CLI and server share `ragout.pipeline.run_query`; behavior identical.
+- CLI and server share `basilisk.pipeline.run_query`; behavior identical.
 - Fan-out width invariance: sum of per-language k == width.
 - Jev gate and answer prompt receive the RAW query, never the translation.
 - Serving stays exact numpy cosine (no ANN reintroduced without the

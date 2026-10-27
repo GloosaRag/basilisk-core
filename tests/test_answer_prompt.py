@@ -9,7 +9,7 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import llm
+from basilisk import llm
 
 
 class StubProvider(llm.LLMProvider):

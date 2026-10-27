@@ -45,7 +45,7 @@ jobs:
     env:
       SRD_URL: https://media.wizards.com/2023/downloads/dnd/SRD_CC_v5.1.pdf
       SRD_SHA256: 2504d2a0abb0a4d491a939be4f17910a2dde0312570ab8d208080225ccf0a1f0
-      RAGOUT_DATA_DIR: ${{ github.workspace }}/data
+      BASILISK_DATA_DIR: ${{ github.workspace }}/data
       HF_HOME: ${{ github.workspace }}/.hf
       TYPESAFE_API_KEY: ""
       GEMINI_API_KEY: ""
@@ -60,7 +60,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .hf
-          key: hf-${{ hashFiles('src/ragout/translate.py', 'src/ragout/settings.py', 'src/ragout/adapters/**') }}
+          key: hf-${{ hashFiles('src/basilisk/translate.py', 'src/basilisk/settings.py', 'src/basilisk/adapters/**') }}
       - name: Corpus — official SRD 5.1, hash-checked
         run: |
           set -euo pipefail
@@ -68,13 +68,13 @@ jobs:
           curl -fsSL --retry 3 -o data/raw/SRD_CC_v5.1.pdf "$SRD_URL"
           echo "${SRD_SHA256}  data/raw/SRD_CC_v5.1.pdf" | sha256sum -c -
       - name: Models (downloads allowed for this step only)
-        run: uv run ragout models pull
+        run: uv run basilisk models pull
       - name: Ingest + index
         run: |
           set -euo pipefail
-          uv run ragout ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51
-          uv run ragout index data/processed/srd51.jsonl
-          uv run ragout status
+          uv run basilisk ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51
+          uv run basilisk index data/processed/srd51.jsonl
+          uv run basilisk status
       - name: Eval gate (scoped)
         run: uv run python evals/run.py --quiet --scope scoped
       - name: Eval gate (all)

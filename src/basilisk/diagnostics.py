@@ -42,7 +42,7 @@ class Trace:
             self.timings_ms[name] = self.timings_ms.get(name, 0) + ms
 
 
-_CURRENT: ContextVar[Trace | None] = ContextVar("ragout_trace", default=None)
+_CURRENT: ContextVar[Trace | None] = ContextVar("basilisk_trace", default=None)
 
 
 def current() -> Trace | None:

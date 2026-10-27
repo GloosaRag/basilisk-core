@@ -1,9 +1,16 @@
 # Changelog
 
-All notable changes to the ragout core. Versions are git tags on `main`
-(`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
+All notable changes to the basilisk core. Versions are git tags on `main`
+(`vX.Y.Z`); basilisk-server pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
+
+### Changed
+- **Renamed to Basilisk**: Python package `ragout` -> `basilisk`, CLI
+  `ragout` -> `basilisk` (`python -m basilisk`), env prefix `RAGOUT_*` ->
+  `BASILISK_*`, public error base `RagoutError` -> `BasiliskError`.
+  Historical entries below keep the old names as written; the pre-rename
+  record is in git history and `docs/adr/`.
 
 ### Added
 - Notebook briefing (TZ A8.1): `RagEngine.brief(BriefRequest(notebook,

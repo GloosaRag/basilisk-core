@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import llm
-from ragout.api import (
+from basilisk import llm
+from basilisk.api import (
     AskRequest,
     MissingCredentialsError,
     Ports,
@@ -23,7 +23,7 @@ from ragout.api import (
     StreamToken,
     UnknownDomainError,
 )
-from ragout.credentials import Credentials
+from basilisk.credentials import Credentials
 
 CTX = [{"text": "Grappling uses Athletics.",
         "metadata": {"sourcebook": "srd51", "page": 74}}]

@@ -15,8 +15,8 @@ import numpy as np
 import pymupdf
 from pydantic import ValidationError
 
-from ragout import index, ingest, retrieve, settings, store
-from ragout.api import (
+from basilisk import index, ingest, retrieve, settings, store
+from basilisk.api import (
     CancelledError,
     CancelToken,
     DocumentNotFoundError,
@@ -31,7 +31,7 @@ from ragout.api import (
     UnknownDomainError,
     UnsupportedDocumentError,
 )
-from ragout.settings import Settings
+from basilisk.settings import Settings
 
 DIM = 8
 RULE = ("A creature that is grappled has its speed reduced to zero, and it "

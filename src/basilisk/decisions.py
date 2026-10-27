@@ -7,8 +7,8 @@ volume made each write raise inside the gate — which then silently fell
 back to ungated hits. Now the trail is a port:
 
 - library default: no sink, nothing is written;
-- CLIs (`ask.py`, `python -m ragout.ingest`) install `cli_sink()`, a JSONL
-  file under the data dir when RAGOUT_DECISION_LOG is on;
+- CLIs (`ask.py`, `python -m basilisk.ingest`) install `cli_sink()`, a JSONL
+  file under the data dir when BASILISK_DECISION_LOG is on;
 - a server binds its own sink per request (`BoundSink(sink,
   request_id=...)`).
 
@@ -97,7 +97,7 @@ def emit(sink: DecisionSink | None, entry: Mapping[str, Any]) -> None:
 def cli_sink(settings: Settings | None = None, *,
              include_query: bool = False) -> DecisionSink:
     """CLI trail: <data>/decisions.jsonl when Settings.decision_log
-    (RAGOUT_DECISION_LOG, default on), else nothing."""
+    (BASILISK_DECISION_LOG, default on), else nothing."""
     settings = settings or get_settings()
     if not settings.decision_log:
         return NullSink()

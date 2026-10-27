@@ -77,7 +77,7 @@ from commits and docs keep pointing at the right entry.
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side
-   is ported: `ragout-server` `/v1/search` and the stream's `meta` event
+   is ported: `basilisk-server` `/v1/search` and the stream's `meta` event
    return `query_lang`, `intent_confidence` and the gate counts.
 
 10. **Translation pre-warm invisible in server stdout (web) (fixed
@@ -85,7 +85,7 @@ from commits and docs keep pointing at the right entry.
     `prewarm.details`) lived in the removed `server.py`. The core now
     reports it: `RagEngine.warmup()` -> `WarmupReport` with a per-pair
     status (no longer "ready" for a missing model, C7.1); exposing it in
-    `ragout-server` `/ready` is open there.
+    `basilisk-server` `/ready` is open there.
 
 11. **Task criterion names pytest, repo runs unittest (closed).**
     The criterion lived in the maintainer's local `.opencode/` task files,
@@ -123,7 +123,7 @@ from commits and docs keep pointing at the right entry.
 15. **int8 translation is opt-in and rides on a deprecated torch API
     (2026-10-25).** Its output depends on the CPU's quantized engine (the
     x86 CI eval moved one golden query down a rank; Apple M did not), so
-    `RAGOUT_TRANSLATE_INT8` defaults to 0 and the warm p95 stays 478 ms
+    `BASILISK_TRANSLATE_INT8` defaults to 0 and the warm p95 stays 478 ms
     instead of 341 ms (criterion: 300). `torch.ao.quantization
     .quantize_dynamic` also moves to `torchao`: if a torch upgrade removes
     it, `_quantize` falls back to fp32 with a warning. Next: a golden run

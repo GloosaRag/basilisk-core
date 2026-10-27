@@ -13,10 +13,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import diagnostics, llm, retrieve
-from ragout.api import AskRequest, Ports, RagEngine, SearchRequest
-from ragout.credentials import Credentials
-from ragout.domain import get_adapter
+from basilisk import diagnostics, llm, retrieve
+from basilisk.api import AskRequest, Ports, RagEngine, SearchRequest
+from basilisk.credentials import Credentials
+from basilisk.domain import get_adapter
 
 QUERY = "Як працює захоплення?"
 BOOKS = {"srd51": "en", "phb": "ru"}

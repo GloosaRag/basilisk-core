@@ -13,9 +13,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import llm
-from ragout.api import AskRequest, Ports, RagEngine, StreamToken
-from ragout.credentials import Credentials
+from basilisk import llm
+from basilisk.api import AskRequest, Ports, RagEngine, StreamToken
+from basilisk.credentials import Credentials
 
 MESSAGES = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]
 CTX = [{"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,

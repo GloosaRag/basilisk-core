@@ -12,10 +12,10 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, pipeline, retrieve
-from ragout.api import Ports, RagEngine, SearchRequest
-from ragout.retrieve import Filter
-from ragout.store import ExactStore, Row
+from basilisk import index, pipeline, retrieve
+from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.retrieve import Filter
+from basilisk.store import ExactStore, Row
 
 DIM = 8
 

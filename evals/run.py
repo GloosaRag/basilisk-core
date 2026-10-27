@@ -98,7 +98,7 @@ def resolve_dataset(name):
 
 def pipeline_hits(entry, scope):
     """Production retrieval path with an oracle intent ($0, no Jev)."""
-    from ragout.pipeline import QueryOptions, retrieve
+    from basilisk.pipeline import QueryOptions, retrieve
 
     intent = 'list_all' if entry.get('type') == 'list' else 'factual'
     opts = QueryOptions(
@@ -310,18 +310,18 @@ def main() -> None:
     if args.k < 1:
         parser.error(f"--k must be >= 1, got {args.k}")
 
-    from ragout import settings as ragout_settings
-    from ragout.retrieve import fanout_search, hybrid_search, per_book_search, search
+    from basilisk import settings as basilisk_settings
+    from basilisk.retrieve import fanout_search, hybrid_search, per_book_search, search
 
-    # Data root: RAGOUT_DATA_DIR, else <repo>/data (not the caller's cwd).
-    ragout_settings.configure(
-        ragout_settings.Settings.from_env(cwd=PROJECT_ROOT))
+    # Data root: BASILISK_DATA_DIR, else <repo>/data (not the caller's cwd).
+    basilisk_settings.configure(
+        basilisk_settings.Settings.from_env(cwd=PROJECT_ROOT))
 
     fns = {'hyb': hybrid_search, 'vec': search, 'per-book': per_book_search,
            'fanout': fanout_search}
     fn = fns.get(args.mode)
     fingerprint, index_desc = index_fingerprint(
-        ragout_settings.get_settings().meta_path)
+        basilisk_settings.get_settings().meta_path)
     dataset_path = resolve_dataset(args.dataset)
     dataset = json.loads(dataset_path.read_text(encoding='utf-8'))
     # Baselines are keyed by (mode, scope): combos live in one file.

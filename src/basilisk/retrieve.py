@@ -7,7 +7,7 @@ per_book_search(): top-k from EACH sourcebook, round-robin (--per-book flag).
 fanout_search(): query translated per book-language, equal-split fan-out
 (width-invariant: sum(per_lang_k) == k), round-robin merge. Translation is
 RETRIEVAL-only: the Jev gate and the answer prompt always get the raw query.
-Run: python -m ragout.retrieve "how does grapple work?" --k 5 [--hybrid]
+Run: python -m basilisk.retrieve "how does grapple work?" --k 5 [--hybrid]
 
 Status: 5/5 golden_qa queries in top-5 via hybrid (grapple/death/rest #0-1,
 fireball #3, plate #2). If it regresses — tune chunk_size/k, not the LLM.
@@ -47,7 +47,7 @@ def open_index() -> ExactStore:
     """The live index build (loaded once per process and build id).
 
     Raises store.IndexFormatError (a RuntimeError) when there is no index,
-    an older format or another encoder — ragout.api maps it to
+    an older format or another encoder — basilisk.api maps it to
     INDEX_NOT_READY instead of serving garbage similarities.
     """
     settings = get_settings()
@@ -205,7 +205,7 @@ def _index_books() -> list[str]:
         raise RuntimeError(
             f"index manifest missing or invalid at {path} "
             f"({type(e).__name__}); build the index first: "
-            "python -m ragout.index CHUNKS.jsonl") from None
+            "python -m basilisk.index CHUNKS.jsonl") from None
     return [str(resolve_book_path(b, get_settings().data_dir)) for b in books]
 
 

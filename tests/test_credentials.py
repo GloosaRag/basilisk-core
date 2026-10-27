@@ -18,8 +18,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import decide, llm, pipeline
-from ragout.credentials import Credentials, require_key
+from basilisk import decide, llm, pipeline
+from basilisk.credentials import Credentials, require_key
 
 # Obviously fake, low-entropy value: must not look like a real key to
 # secret scanners (gitleaks) while still being checked for leaks.

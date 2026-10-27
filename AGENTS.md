@@ -1,4 +1,4 @@
-# AGENTS.md — ragout
+# AGENTS.md — basilisk
 
 System prompt for AI coding agents (Claude Code, Codex, OpenCode, …). These
 are directives, not human onboarding — humans start at `README.md`. Follow
@@ -9,7 +9,7 @@ Claude-specific rules on top.
 
 ## 0. Vision
 
-ragout is a local multilingual **RAG core engine** with domain adapters on
+basilisk is a local multilingual **RAG core engine** with domain adapters on
 top. The core does the hard parts once — ingestion, indexing, cross-language
 retrieval, passage gating, grounded generation — and each domain (TTRPG,
 medicine, law, docs) plugs in as an adapter: its books, chunking rules,
@@ -45,19 +45,19 @@ PDF -> ingest (clean, chunk 800/120, page_type tags)
 
 Invariants (every change must keep them):
 
-- **One pipeline.** `ragout.api.RagEngine` (public facade over
+- **One pipeline.** `basilisk.api.RagEngine` (public facade over
   `pipeline.retrieve` + `pipeline.generate`) is the single entry point for
-  the `ragout` CLI and every external consumer (`ragout-server`, a separate
-  repo); consumers import only `ragout.api`. No consumer re-implements
+  the `basilisk` CLI and every external consumer (`basilisk-server`, a separate
+  repo); consumers import only `basilisk.api`. No consumer re-implements
   retrieval or answering.
 - **Core only.** No web framework, HTTP API, UI or chat log in this repo —
-  they live in `ragout-server` / `ragout-client`.
+  they live in `basilisk-server` / `basilisk-client`.
 - **Exact serving.** `search()` ranks with exact numpy cosine over the
   live index build (`store.ExactStore`: unit vectors + boolean filter
   masks, loaded once per build). No ANN without the exact-vs-served check
   (§4 of `ARCHITECTURE.md`). Builds switch atomically (`meta.json`
   format 2); a format-1 (Chroma) index converts with
-  `ragout index --migrate`.
+  `basilisk index --migrate`.
 - **Width invariance.** Fan-out splits k across languages so that
   `sum(per_lang_k) == width`; the Jev gate never sees more candidates.
 - **Raw query downstream.** Translation is retrieval-only; the Jev gate and
@@ -76,15 +76,15 @@ Invariants (every change must keep them):
 
 Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
 
-- `src/ragout/cli.py` — the `ragout` CLI over `ragout.api` (`ask.py` wraps
-  `ragout ask`)
-- `src/ragout/ingest.py` PDF → JSONL · `index.py` JSONL → Chroma + LangMap ·
+- `src/basilisk/cli.py` — the `basilisk` CLI over `basilisk.api` (`ask.py` wraps
+  `basilisk ask`)
+- `src/basilisk/ingest.py` PDF → JSONL · `index.py` JSONL → Chroma + LangMap ·
   `retrieve.py` search / hybrid / per-book / fan-out · `translate.py`
   MarianMT behind the `Translator` protocol · `decide.py` Jev intent + gate +
   matter scan · `llm.py` Gemini/Groq providers + answer prompt ·
   `api.py` public facade (RagEngine + DTOs + error codes) ·
   `pipeline.py` shared retrieve/generate · `settings.py` paths/models from
-  `RAGOUT_*` · `credentials.py` per-request API keys (BYOK) ·
+  `BASILISK_*` · `credentials.py` per-request API keys (BYOK) ·
   `domain/` DomainAdapter + registry (ADR-0002) · `adapters/dnd5e.py`
   adapter #1 (all D&D wording lives here, nowhere else)
 - `tests/` — unittest suite · `evals/` — golden_qa + $0 retrieval harness ·
@@ -99,7 +99,7 @@ Do not memorize the tree — ask codegraph (§4): `codegraph files src`.
 
 - `data/raw/*.pdf` (copyrighted books), `data/processed/`, `data/index/`,
   `*.jsonl` (chunks, chat logs) — gitignored. Regenerate with
-  `ragout.ingest` / `ragout.index`; never edit by hand.
+  `basilisk.ingest` / `basilisk.index`; never edit by hand.
 - `.env` — secrets, gitignored. Only `.env.example` is committed.
 - `.codegraph/` — local index; only its `.gitignore` is committed.
 - `scratch/` — one-off probes, gitignored.
@@ -138,7 +138,7 @@ Commands by intent:
 
 `explore` output is the verbatim on-disk source; do not re-read files it
 already showed. Shared symbols that always need `impact` first:
-`RagEngine` and the `ragout.api` DTOs, `run_query`, `generate`,
+`RagEngine` and the `basilisk.api` DTOs, `run_query`, `generate`,
 `QueryOptions`, `QueryResult`, `search`, `hybrid_search`,
 `fanout_search`, `per_book_search`, `answer`, `LLMProvider`, `Translator`,
 `route`.
@@ -169,13 +169,13 @@ already showed. Shared symbols that always need `impact` first:
 uv sync                                        # install
 uv run python -m unittest discover -s tests    # full suite — must stay green
 uv run python -m unittest tests.test_pipeline  # one file
-uv run ragout ask "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline (= ask.py)
-uv run ragout search "query" --k 5 [--vec]                         # retrieval only, no LLM
+uv run basilisk ask "..." [--jev] [--books srd51] [--provider groq]   # CLI pipeline (= ask.py)
+uv run basilisk search "query" --k 5 [--vec]                         # retrieval only, no LLM
 uv run python evals/run.py [--quiet]           # $0 retrieval harness vs baseline (SAME/BETTER/REGRESSION)
 uv run python scripts/eval_lang_gap.py         # language-gap diagnostics
-uv run ragout ingest data/raw/Book.pdf --source-id book    # PDF -> JSONL
-uv run ragout index data/processed/book.jsonl              # JSONL -> Chroma
-uv run ragout models pull | status                         # fetch / check models
+uv run basilisk ingest data/raw/Book.pdf --source-id book    # PDF -> JSONL
+uv run basilisk index data/processed/book.jsonl              # JSONL -> Chroma
+uv run basilisk models pull | status                         # fetch / check models
 ```
 
 Ingest/index rebuild the local index and download models — run them only
@@ -275,9 +275,9 @@ Calibrate by size:
 - ❌ Print, log, commit or paste API keys (`GEMINI_API_KEY`, `GROQ_API_KEY`,
   `TYPESAFE_API_KEY`) or put them in chat logs — presence flags only.
 - ❌ Commit books, indexes, processed chunks, chat logs or `.env`.
-- ❌ Fork the pipeline: the CLI and every consumer go through `ragout.api`.
-- ❌ Add web/HTTP/UI code to the core — it belongs in `ragout-server` /
-  `ragout-client`.
+- ❌ Fork the pipeline: the CLI and every consumer go through `basilisk.api`.
+- ❌ Add web/HTTP/UI code to the core — it belongs in `basilisk-server` /
+  `basilisk-client`.
 - ❌ Send the translated query to the Jev gate or the answer prompt.
 - ❌ Reintroduce ANN serving, breadcrumbs, smaller chunks, Argos, NLLB-CT2
   primary or EasyNMT without new evidence and the user's OK.

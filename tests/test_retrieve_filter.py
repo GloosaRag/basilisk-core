@@ -9,8 +9,8 @@ import inspect
 import unittest
 from unittest.mock import patch
 
-from ragout import retrieve
-from ragout.retrieve import Filter
+from basilisk import retrieve
+from basilisk.retrieve import Filter
 
 
 class Recorder:

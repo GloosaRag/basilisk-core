@@ -1,13 +1,13 @@
-"""`ragout` — one command line for the core (TZ C1.7, C7.1).
+"""`basilisk` — one command line for the core (TZ C1.7, C7.1).
 
-  ragout ask QUERY [flags]        retrieve + answer (needs a provider key)
-  ragout search QUERY [flags]     retrieval only, no LLM ($0)
-  ragout ingest PDF --source-id   PDF -> JSONL chunks
-  ragout index CHUNKS.jsonl...    JSONL -> index (+ LangMap)
-  ragout status | warmup          index/models state as JSON
-  ragout models pull | status     fetch / check the models queries need
+  basilisk ask QUERY [flags]        retrieve + answer (needs a provider key)
+  basilisk search QUERY [flags]     retrieval only, no LLM ($0)
+  basilisk ingest PDF --source-id   PDF -> JSONL chunks
+  basilisk index CHUNKS.jsonl...    JSONL -> index (+ LangMap)
+  basilisk status | warmup          index/models state as JSON
+  basilisk models pull | status     fetch / check the models queries need
 
-ask and search go through ragout.api — the same facade the server uses.
+ask and search go through basilisk.api — the same facade the server uses.
 Exit codes by error class: 0 ok, 1 runtime/provider failure, 2 usage or
 invalid input (incl. unknown domain), 3 index not ready, 4 missing key.
 """
@@ -25,11 +25,11 @@ from pydantic import ValidationError
 
 from .api import (
     AskRequest,
+    BasiliskError,
     IndexNotReadyError,
     MissingCredentialsError,
     Ports,
     RagEngine,
-    RagoutError,
     SearchRequest,
     UnknownDomainError,
 )
@@ -71,8 +71,8 @@ def _retrieval_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--k", type=_positive_int, default=None,
                    help="top-k chunks (default: 15 for list queries, 5 otherwise)")
     p.add_argument("--domain", default=None,
-                   help='domain id (see ragout.adapters) or "all"; default: '
-                        "RAGOUT_DOMAIN, else the only registered domain")
+                   help='domain id (see basilisk.adapters) or "all"; default: '
+                        "BASILISK_DOMAIN, else the only registered domain")
     # Pre-ADR-0002 spelling, kept so old commands keep working.
     p.add_argument("--system", dest="domain", help=argparse.SUPPRESS)
     p.add_argument("--books", default="all",
@@ -100,7 +100,7 @@ def _retrieval_flags(p: argparse.ArgumentParser) -> None:
 def build_parser() -> argparse.ArgumentParser:
     from .llm import PROVIDERS
 
-    parser = argparse.ArgumentParser(prog="ragout", description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(prog="basilisk", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
     ask = sub.add_parser("ask", help="retrieve + answer")
@@ -184,7 +184,7 @@ def _cmd_models(args: argparse.Namespace) -> int:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one command; returns the exit status (see module docstring)."""
-    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # CLI only: .env -> process env (keys, BASILISK_*). The library itself
     # never loads .env, so an importing server never inherits these keys.
     from dotenv import load_dotenv
 
@@ -224,7 +224,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     except ValidationError as e:
         print(f"Error [VALIDATION_ERROR]: {e}", file=sys.stderr)
         return EXIT_USAGE
-    except RagoutError as e:
+    except BasiliskError as e:
         # Code + message, never a traceback.
         print(f"Error [{e.code}]: {e}", file=sys.stderr)
         return exit_code(e)

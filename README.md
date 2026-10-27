@@ -1,10 +1,10 @@
-# Ragoût (ragout)
+# Ragoût (basilisk)
 
 Local multilingual **RAG core engine** with domain adaptations on top. The core handles the hard parts once — ingestion, indexing, cross-language retrieval, passage gating, grounded generation — and each domain (tabletop RPGs, medicine, law, docs) plugs in as an adapter: its books, its chunking rules, its grounding policy, its evals.
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline working (web app: `ragout-server` + `ragout-client`). Retrieval core is measured and stable (41 eval queries, 178 unit tests, zero-regression harness).
+Status: core pipeline working (web app: `basilisk-server` + `basilisk-client`). Retrieval core is measured and stable (41 eval queries, 178 unit tests, zero-regression harness).
 
 ## Why a core, not another chatbot
 
@@ -37,7 +37,7 @@ Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.pytho
 ```bash
 uv sync
 cp .env.example .env   # paste GEMINI_API_KEY (aistudio.google.com) and/or GROQ_API_KEY (console.groq.com); TYPESAFE_API_KEY (typesafe.ai) only for --jev
-# optional: RAGOUT_DATA_DIR (data root, default ./data), RAGOUT_EMBEDDING_MODEL, RAGOUT_DECISION_LOG, RAGOUT_HF_OFFLINE, RAGOUT_TRANSLATE_*, RAGOUT_TORCH_THREADS — see .env.example
+# optional: BASILISK_DATA_DIR (data root, default ./data), BASILISK_EMBEDDING_MODEL, BASILISK_DECISION_LOG, BASILISK_HF_OFFLINE, BASILISK_TRANSLATE_*, BASILISK_TORCH_THREADS — see .env.example
 ```
 
 Books are **not** in the repo (copyright). For the D&D adapter, get them yourself and build the index:
@@ -45,52 +45,52 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 ```bash
 # 1. Drop native-digital PDFs into data/raw/ (SRD 5.1 is free; RU Player's Handbook is commercial)
 # 2. Models (encoder + MarianMT pairs) — once per machine; queries never download
-uv run ragout models pull
+uv run basilisk models pull
 # 3. PDF -> JSONL chunks
-uv run ragout ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
-# 4. JSONL -> embeddings -> index build (few minutes); an index from <0.4: `ragout index --migrate`
-uv run ragout index data/processed/yourbook.jsonl
+uv run basilisk ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter]
+# 4. JSONL -> embeddings -> index build (few minutes); an index from <0.4: `basilisk index --migrate`
+uv run basilisk index data/processed/yourbook.jsonl
 # 5. Ask
-uv run ragout ask "Які підкласи є у жерця?"
+uv run basilisk ask "Які підкласи є у жерця?"
 ```
 
 ## Usage
 
-One CLI, `ragout` (also `python -m ragout`; `ask.py` = `ragout ask`), going
+One CLI, `basilisk` (also `python -m basilisk`; `ask.py` = `basilisk ask`), going
 through the same facade as the server:
 
 ```bash
-uv run ragout ask "How does grapple work?" --books srd51 --provider groq
-uv run ragout ask "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
-uv run ragout ask "..." --vec           # vector-only (lists); hybrid is the default
-uv run ragout ask "..." --no-intent --content-only --gate-k 10 --k 5
-uv run ragout search "query" --k 5      # retrieval only, no LLM ($0); same flags
-uv run ragout status                    # index state (JSON) · ragout warmup
-uv run ragout models status             # which models are cached (no download)
+uv run basilisk ask "How does grapple work?" --books srd51 --provider groq
+uv run basilisk ask "Які раси доступні?" --jev --per-book   # Jev gate + cross-book coverage
+uv run basilisk ask "..." --vec           # vector-only (lists); hybrid is the default
+uv run basilisk ask "..." --no-intent --content-only --gate-k 10 --k 5
+uv run basilisk search "query" --k 5      # retrieval only, no LLM ($0); same flags
+uv run basilisk status                    # index state (JSON) · basilisk warmup
+uv run basilisk models status             # which models are cached (no download)
 ```
 
 Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
 unknown domain · 3 index not ready · 4 missing API key.
 
 Web: this repo is the core only. The web app lives in separate repos —
-`ragout-server` (FastAPI backend, imports `ragout.api`) and `ragout-client` (React UI).
+`basilisk-server` (FastAPI backend, imports `basilisk.api`) and `basilisk-client` (React UI).
 
 ## Evals & tests (the culture of this repo)
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
-- CI `eval` workflow runs that harness on every change to `src/`, `evals/` or the lock: official SRD 5.1 (hash-checked) → `ragout models pull` → ingest → index → scoped + all. A REGRESSION or a changed index fingerprint fails it.
+- CI `eval` workflow runs that harness on every change to `src/`, `evals/` or the lock: official SRD 5.1 (hash-checked) → `basilisk models pull` → ingest → index → scoped + all. A REGRESSION or a changed index fingerprint fails it.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
 - `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
 
 ## Project layout
 
-- `src/ragout/cli.py` — the `ragout` command (ask / search / ingest / index / status / warmup / models); `ask.py` — compatibility wrapper
-- `src/ragout/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `ragout-server` · `pipeline.py` — shared retrieve + generate
-- `src/ragout/ingest.py` — PDF → JSONL · `index.py` — JSONL → index build · `store.py` — snapshots + exact serving · `retrieve.py` — search/hybrid/fan-out
-- `src/ragout/translate.py` — MarianMT direct pairs behind a `Translator` protocol
-- `src/ragout/decide.py` — Jev intent + passage gate + matter scan
-- `src/ragout/llm.py` — Gemini/Groq providers
+- `src/basilisk/cli.py` — the `basilisk` command (ask / search / ingest / index / status / warmup / models); `ask.py` — compatibility wrapper
+- `src/basilisk/api.py` — public facade `RagEngine` (search / ask / domains / status, typed errors): the one entry point for the CLI and `basilisk-server` · `pipeline.py` — shared retrieve + generate
+- `src/basilisk/ingest.py` — PDF → JSONL · `index.py` — JSONL → index build · `store.py` — snapshots + exact serving · `retrieve.py` — search/hybrid/fan-out
+- `src/basilisk/translate.py` — MarianMT direct pairs behind a `Translator` protocol
+- `src/basilisk/decide.py` — Jev intent + passage gate + matter scan
+- `src/basilisk/llm.py` — Gemini/Groq providers
 - `TODO.md` — roadmap (done steps + next) · `ARCHITECTURE.md` — decisions with numbers · `KNOWN_ISSUES.md` — honest limits
 
 ## Roadmap: core → domain packs

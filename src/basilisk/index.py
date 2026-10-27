@@ -10,7 +10,7 @@ switch (Chroma, manifest format 1) convert with migrate_from_chroma().
 Documents (TZ A4.2): add_document() / remove_document() write a new build
 from the live one plus or minus one document — no other chunk is
 re-encoded — and the manifest lists them under "documents". A full
-rebuild (build_index) carries them over, so `ragout index` never drops
+rebuild (build_index) carries them over, so `basilisk index` never drops
 an uploaded source. One writer at a time (_write_lock); readers never
 wait, they serve the build the manifest names.
 """
@@ -45,7 +45,7 @@ from .store import clear_cache as clear_store_cache
 
 log = logging.getLogger(__name__)
 
-COLLECTION_NAME = "ragout"
+COLLECTION_NAME = "basilisk"
 
 # LangMap: book language ID for translation fan-out (Task query-translation-fanout).
 # Offline local detector (fast_langdetect); never a network call.
@@ -434,7 +434,7 @@ def _read_live(settings) -> tuple[dict[str, Any] | None, Any]:
     if manifest.get("format") != MANIFEST_FORMAT:
         raise IndexFormatError(
             f"index at {settings.meta_path} is format "
-            f"{manifest.get('format', 1)}: run `ragout index --migrate` first")
+            f"{manifest.get('format', 1)}: run `basilisk index --migrate` first")
     return manifest, load_build(settings.index_dir, str(manifest["build"]))
 
 
@@ -712,7 +712,7 @@ def ensure_translation_packs(lang_map: dict[str, str],
     """Pre-warm MarianMT models for every fan-out pair. Never raises.
 
     Returns {(src, tgt): usable}. Loads follow Settings.hf_offline (cache
-    only by default; `ragout models pull` fetches them). Each failure is
+    only by default; `basilisk models pull` fetches them). Each failure is
     only logged — the index build already succeeded, and retrieval falls
     back to the raw query. Injectable ensure_fn keeps
     tests offline.
@@ -748,7 +748,7 @@ def ensure_translation_packs(lang_map: dict[str, str],
 if __name__ == "__main__":
     import sys
 
-    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # CLI only: .env -> process env (keys, BASILISK_*). The library itself
     # never loads .env, so an importing server never inherits these keys.
     from dotenv import load_dotenv
 
@@ -756,6 +756,6 @@ if __name__ == "__main__":
 
     # Paths from argv (multi-book); no default book (ADR-0002).
     if not sys.argv[1:]:
-        raise SystemExit("usage: python -m ragout.index CHUNKS.jsonl "
+        raise SystemExit("usage: python -m basilisk.index CHUNKS.jsonl "
                          "[MORE.jsonl ...]")
     build_index(sys.argv[1:])

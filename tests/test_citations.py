@@ -12,9 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import citations, llm
-from ragout.api import AskRequest, Ports, RagEngine, StreamCitation, StreamDone
-from ragout.credentials import Credentials
+from basilisk import citations, llm
+from basilisk.api import AskRequest, Ports, RagEngine, StreamCitation, StreamDone
+from basilisk.credentials import Credentials
 
 
 def passage(i, text, page, bbox=None, label=None):

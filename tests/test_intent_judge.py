@@ -14,9 +14,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import pipeline
-from ragout.credentials import MissingKeyError, require_key
-from ragout.domain import get_adapter, register, unregister
+from basilisk import pipeline
+from basilisk.credentials import MissingKeyError, require_key
+from basilisk.domain import get_adapter, register, unregister
 from toy_domain import TOY
 
 

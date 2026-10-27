@@ -9,7 +9,7 @@ in every indexed chunk and in evals/golden_qa.json.
 
 from __future__ import annotations
 
-from ragout.domain import DomainAdapter, GroundingPolicy, StopwordPolicy
+from basilisk.domain import DomainAdapter, GroundingPolicy, StopwordPolicy
 
 ADAPTER = DomainAdapter(
     id="dnd-5e",

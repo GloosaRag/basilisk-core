@@ -20,7 +20,7 @@ from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 from .followup import ANSWER_TURN_CHARS, Turn, recent, render
 
-log = logging.getLogger("ragout.llm")
+log = logging.getLogger("basilisk.llm")
 
 # Token estimate for the CONTEXT budget (C9.4). No local tokenizer exists
 # for the hosted models; 3 chars/token over-counts English (~4) and
@@ -218,7 +218,7 @@ class GeminiProvider(_NativeProvider):
     """Free tier of Google AI Studio. Start here.
 
     The key is passed in (per request / per user), never read from the
-    environment: see ragout.credentials.
+    environment: see basilisk.credentials.
     """
 
     model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
@@ -371,7 +371,7 @@ DETECT: Final = object()
 
 def _answer_language(query: str, lang: object = DETECT) -> object:
     # fastText language ID (fast-langdetect, local, no API) behind the
-    # guards of ragout.language. Unknown/untrusted -> None (English):
+    # guards of basilisk.language. Unknown/untrusted -> None (English):
     # language ID must never break answers.
     if lang is DETECT:
         from .language import detect_language

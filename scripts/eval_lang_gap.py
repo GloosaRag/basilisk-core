@@ -123,7 +123,7 @@ def main() -> None:
     parser.add_argument("--out", default=DEFAULT_OUT)
     args = parser.parse_args()
 
-    from ragout.retrieve import hybrid_search, search
+    from basilisk.retrieve import hybrid_search, search
 
     modes = {"vec": search, "hyb": hybrid_search}
     runs = [run_case(q, lang, name, fn)

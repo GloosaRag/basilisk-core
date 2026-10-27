@@ -1,4 +1,4 @@
-# Current state — Glossa (core + server + client)
+# Current state — Basilisk (core + server + client)
 
 Repository audit for the TTRPG specs (`docs/TZ_TTRPG_Core_Architecture_RU.md`
 §0.3; TZ_AI_TTRPG_Expansion v1.1 §19 "Phase 0"). Scope: D&D only.
@@ -7,8 +7,8 @@ Audited 2026-10-27 at core `9260762`, server `300a52b`, client `1bb2c8b`
 Evidence re-bound to commits for Master ТЗ v2.0 task P00.M01.S01.T01 (§0).
 
 Evidence tags: **Observed** = seen in code (path:line; core paths are
-relative to this repo, `server/` = GloosaRag/glossa-server, `client/` =
-GloosaRag/glossa-client), **Inferred** = follows from evidence,
+relative to this repo, `server/` = GloosaRag/basilisk-server, `client/` =
+GloosaRag/basilisk-client), **Inferred** = follows from evidence,
 **Unknown** = not verifiable from the repositories.
 
 ## 0. Evidence baseline (P00.M01.S01.T01, 2026-10-27)
@@ -16,8 +16,9 @@ GloosaRag/glossa-client), **Inferred** = follows from evidence,
 Reported = stated in a status message without an attached artifact.
 Verified = a command run or CI run recorded below (re-run on these exact
 commits). GitHub renamed the repositories to `GloosaRag/basilisk-core`,
-`basilisk-server`, `basilisk-client`; the old `glossa-*` names still
-redirect (local remotes and the server's core pin use the old names).
+`basilisk-server`, `basilisk-client`. At these baseline commits the local
+remotes and the server's core pin still used the redirected `glossa-*`
+names; the `chore/rename-to-basilisk` change moves both to `basilisk-*`.
 
 | Repo (branch) | Commit | Version tags | Local run (UTC) | Result | CI on that commit |
 |---|---|---|---|---|---|
@@ -46,10 +47,10 @@ client (React SPA)          server (FastAPI, one image, two processes)          
 
 - **Observed:** three repositories, order core → server → client
   (`server/AGENTS.md` §0). The server is the only consumer of the core and
-  imports it in one file (`server/src/ragout_server/adapters/ragout_core.py`).
+  imports it in one file (`server/src/basilisk_server/adapters/basilisk_core.py`).
 - **Observed:** API and worker are separate processes of one image
   (`server/docker-compose.yml` services `api`, `worker`, `migrate`;
-  `server/src/ragout_server/worker.py:79`). Matches TZ ADR-001/002.
+  `server/src/basilisk_server/worker.py:79`). Matches TZ ADR-001/002.
 - **Observed:** no microservices, no event bus, no Kubernetes.
 
 ## 2. Stack inventory
@@ -59,20 +60,20 @@ client (React SPA)          server (FastAPI, one image, two processes)          
 | Core runtime | Python 3.11, uv, unittest; PyMuPDF < 2, multilingual-e5-small, MarianMT, rank-bm25 | `pyproject.toml`, `uv.lock` |
 | Backend | FastAPI, Pydantic 2, SQLAlchemy 2 async + asyncpg, Alembic, arq + Redis, argon2, PyJWT, cryptography | `server/pyproject.toml` |
 | Frontend | React 19, Vite, TanStack Router/Query, openapi-fetch, Zod, FSD + steiger, Vitest, Playwright | `client/package.json` |
-| Database | PostgreSQL 16, 10 tables, 7 migrations (0001–0007) | `server/src/ragout_server/db/models.py`, `server/migrations/versions/` |
-| Vectors | **Not pgvector.** File-based index builds (numpy vectors + JSONL rows), exact cosine in RAM per process | `src/ragout/store.py:106`, `:207`; ADR-0004 |
-| Queue | Redis + arq, one ingest at a time per worker | `server/src/ragout_server/worker.py:87`, `adapters/arq_queue.py:13` |
-| Object storage | Local directory behind a `BlobStore` port (no S3) | `server/src/ragout_server/adapters/file_blobs.py:18` |
-| AI providers | Gemini, Groq; Typesafe "Jev" judge (optional) | `src/ragout/llm.py:217`, `:286`, `:348` |
-| Auth | e-mail + password, JWT access 15 min, rotating refresh cookie | `server/src/ragout_server/api/auth.py:156-293`, `server/src/ragout_server/auth.py` |
+| Database | PostgreSQL 16, 10 tables, 7 migrations (0001–0007) | `server/src/basilisk_server/db/models.py`, `server/migrations/versions/` |
+| Vectors | **Not pgvector.** File-based index builds (numpy vectors + JSONL rows), exact cosine in RAM per process | `src/basilisk/store.py:106`, `:207`; ADR-0004 |
+| Queue | Redis + arq, one ingest at a time per worker | `server/src/basilisk_server/worker.py:87`, `adapters/arq_queue.py:13` |
+| Object storage | Local directory behind a `BlobStore` port (no S3) | `server/src/basilisk_server/adapters/file_blobs.py:18` |
+| AI providers | Gemini, Groq; Typesafe "Jev" judge (optional) | `src/basilisk/llm.py:217`, `:286`, `:348` |
+| Auth | e-mail + password, JWT access 15 min, rotating refresh cookie | `server/src/basilisk_server/api/auth.py:156-293`, `server/src/basilisk_server/auth.py` |
 | Billing / payments | **None** | — |
-| Feature flags | **None** (settings only) | `server/src/ragout_server/config.py` |
+| Feature flags | **None** (settings only) | `server/src/basilisk_server/config.py` |
 | CI | core: ci, eval, promotion; server: ci (lint, mypy, pytest on Postgres+Redis, real-core tests, docker+Trivy, gitleaks, pip-audit), release-image | `.github/workflows/`, `server/.github/workflows/` |
 | Deploy | Images to GHCR on tag; **no deploy job, no staging** | `server/.github/workflows/release-image.yml` |
 
 ## 3. Modules and their paths
 
-**Core** (`src/ragout/`): `api.py` facade — `search` :819, `ask` :915,
+**Core** (`src/basilisk/`): `api.py` facade — `search` :819, `ask` :915,
 `ask_stream` :846, `brief` :690, `ingest` :755, `list_documents` :811,
 `delete_document` :798, `list_domains` :556, `warmup` :577 · `store.py`
 index builds, notebook-scoped masks :133 · `index.py` `add_document` :531,
@@ -83,7 +84,7 @@ fan-out · `pipeline.py` · `llm.py` grounded prompt rules :32 ·
 `followup.py` follow-up rewrite :78 · `studio.py` briefing passages :38 ·
 `domain/` + `adapters/dnd5e.py` (only adapter, `LOOSE` grounding :57).
 
-**Server** (`server/src/ragout_server/`): `api/v1.py` public library
+**Server** (`server/src/basilisk_server/`): `api/v1.py` public library
 search/ask/stream (no auth) · `api/auth.py` accounts · `api/notebooks.py`
 CRUD + notebook search/ask/stream · `api/sources.py` uploads + jobs ·
 `api/conversations.py` kept turns + history · `api/notes.py` ·
@@ -104,9 +105,9 @@ streaming** (Observed):
 1. `client/src/shared/api/ask-stream.ts:162` → `POST /api/v1/ask/stream`
    with BYOK headers (`:53`); keys kept in memory only
    (`client/src/features/settings/model/settings-store.ts:66`).
-2. `server/src/ragout_server/api/v1.py:232` → rate limit per client IP
+2. `server/src/basilisk_server/api/v1.py:232` → rate limit per client IP
    (in-memory) → `library_only` (`v1.py:172`, refuses a `notebook` id) →
-   domain settings JSON-schema check → `RagoutCore.ask_stream`.
+   domain settings JSON-schema check → `BasiliskCore.ask_stream`.
 3. **No authentication and no database** on this path — anonymous by design
    (BYOK pays the provider).
 4. Core `api.py:846` → `pipeline.retrieve` (intent, language, translation
@@ -129,7 +130,7 @@ design).
 | conversations / messages | notebook (+ owner) / conversation | `models.py:132`, `:149` |
 | notes, artifacts | notebook | `models.py:178`, `:213` |
 | api_credentials | user | `models.py:197` |
-| index rows (core) | `notebook` metadata; none = public library | `src/ragout/store.py:133` |
+| index rows (core) | `notebook` metadata; none = public library | `src/basilisk/store.py:133` |
 
 - **Observed:** every notebook route resolves the notebook through its
   owner and answers 404 for others (`api/notebooks.py:137`); tests cover

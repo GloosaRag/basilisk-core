@@ -13,7 +13,7 @@ Task:
 - [ ] `uv run ruff check .` and `uv run mypy` clean
 - [ ] Retrieval / language change: `uv run python evals/run.py` (scoped + all)
       — SAME/BETTER/REGRESSION: … (+ `scripts/eval_lang_gap.py`)
-- [ ] Public API (`ragout.api`) changed → server consumers checked / tagged
+- [ ] Public API (`basilisk.api`) changed → server consumers checked / tagged
 
 ## Checklist
 

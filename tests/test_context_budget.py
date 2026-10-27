@@ -11,9 +11,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import llm
-from ragout.api import AskRequest, Ports, RagEngine
-from ragout.credentials import Credentials
+from basilisk import llm
+from basilisk.api import AskRequest, Ports, RagEngine
+from basilisk.credentials import Credentials
 
 
 def passage(i, chars=800):

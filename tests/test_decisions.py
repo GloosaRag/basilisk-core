@@ -12,11 +12,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from ragout import decide, pipeline, settings
-from ragout.api import Ports, RagEngine, SearchRequest
-from ragout.credentials import Credentials
-from ragout.decisions import BoundSink, JsonlSink, NullSink, cli_sink, emit, redact_query
-from ragout.settings import Settings
+from basilisk import decide, pipeline, settings
+from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.credentials import Credentials
+from basilisk.decisions import BoundSink, JsonlSink, NullSink, cli_sink, emit, redact_query
+from basilisk.settings import Settings
 
 
 class Recorder:
@@ -63,7 +63,7 @@ class SinkTest(unittest.TestCase):
 
     def test_emit_swallows_sink_failures_and_ignores_no_sink(self):
         emit(None, {"k": 1})
-        with self.assertLogs("ragout.decisions", "WARNING") as logs:
+        with self.assertLogs("basilisk.decisions", "WARNING") as logs:
             emit(Broken(), {"k": 1})
         self.assertIn("OSError", logs.output[0])
 
