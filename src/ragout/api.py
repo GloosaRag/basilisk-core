@@ -12,8 +12,11 @@ per request (Credentials), never process state.
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import logging
+import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -23,6 +26,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from . import __version__, cancel, citations, diagnostics
 from .cancel import CancelToken, OperationCancelled
+from .cancel import check as check_cancel
+from .cancel import scope as cancel_scope
 from .credentials import Credentials
 from .domain import (
     ONLY_DOMAIN,
@@ -90,6 +95,33 @@ class DeadlineExceededError(RagoutError):
     """The request ran past its CancelToken deadline."""
 
     code = "DEADLINE_EXCEEDED"
+
+
+class UnsupportedDocumentError(RagoutError, ValueError):
+    """Not a format ingest reads (PDF only), damaged or encrypted."""
+
+    code = "UNSUPPORTED_FORMAT"
+
+
+class ScannedDocumentError(RagoutError, ValueError):
+    """Mostly scans / OCR layers; resend with allow_scanned to index it."""
+
+    code = "SCANNED_DOCUMENT"
+
+
+class EmptyDocumentError(RagoutError, ValueError):
+    code = "EMPTY_DOCUMENT"
+
+
+class DocumentNotFoundError(RagoutError):
+    code = "DOCUMENT_NOT_FOUND"
+
+
+class IngestError(RagoutError):
+    """An unexpected failure while parsing or indexing a document; the
+    index is unchanged (a build switches only when complete)."""
+
+    code = "INGEST_ERROR"
 
 
 def _stopped(e: OperationCancelled) -> RagoutError:
@@ -265,6 +297,40 @@ class DomainInfo(_Model):
     disclaimer: dict[str, str] = Field(default_factory=dict)
 
 
+class IngestRequest(_Model):
+    """One upload into a notebook. The bytes travel beside the request
+    (RagEngine.ingest), never inside a DTO."""
+
+    # Uploads always belong to a notebook: the shared library is built
+    # by `ragout index`, never by a request.
+    notebook: str = Field(pattern=NOTEBOOK_ID_PATTERN)
+    domain: str | None = None  # None -> RAGOUT_DOMAIN or the only domain
+    title: str | None = Field(default=None, max_length=255)  # e.g. file name
+    allow_scanned: bool = False
+
+
+class DocumentInfo(_Model):
+    """A source in a notebook. `doc_id` is what SearchRequest.sources and
+    citations (`source_id`) name."""
+
+    doc_id: str
+    notebook: str
+    domain: str | None
+    title: str
+    sha256: str
+    pages: int | None
+    chunks: int
+    lang: str
+    # PARTLY_SCANNED, FEW_TEXT_PAGES (ingest.IngestResult).
+    warnings: list[str] = Field(default_factory=list)
+    # False: the same bytes were already in the notebook (nothing done).
+    created: bool = True
+
+
+# Progress of RagEngine.ingest, in order.
+IngestStage = Literal["parsing", "embedding", "ready"]
+
+
 class Status(_Model):
     core_version: str
     data_dir: str
@@ -317,6 +383,16 @@ def _domain_ref(domain: str | None) -> DomainRef:
         raise UnknownDomainError(str(e)) from None
 
 
+def _domain_id(domain: str | None) -> str | None:
+    """Validated domain id (None = all); UnknownDomainError otherwise."""
+    try:
+        return domain_filter(_domain_ref(domain))
+    except UnknownDomainError:
+        raise
+    except ValueError as e:  # ambiguous default domain
+        raise UnknownDomainError(str(e)) from None
+
+
 def _citation(c: citations.Citation) -> Citation:
     return Citation(marker=c.marker, chunk_id=c.chunk_id, source_id=c.source_id,
                     title=c.title, page_label=c.page_label, section=c.section,
@@ -350,6 +426,51 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
                       output_tokens=u.output_tokens)
 
 
+def _doc_id(notebook: str, sha256: str) -> str:
+    """Upload doc id: the same bytes in the same notebook keep one id; in
+    another notebook they get another (ids are unique index-wide). Pure."""
+    digest = hashlib.sha256(f"{notebook}\x1f{sha256}".encode()).hexdigest()
+    return f"doc-{digest[:20]}"
+
+
+def _document_info(d: Any) -> DocumentInfo:
+    return DocumentInfo(doc_id=d.doc_id, notebook=d.notebook, domain=d.domain,
+                        title=d.title or d.doc_id, sha256=d.sha256,
+                        pages=d.pages, chunks=d.chunks, lang=d.lang,
+                        warnings=list(d.warnings), created=d.created)
+
+
+def _check_notebook(notebook: str) -> None:
+    if not isinstance(notebook, str) or not re.fullmatch(NOTEBOOK_ID_PATTERN,
+                                                         notebook):
+        raise ValueError(f"notebook must match {NOTEBOOK_ID_PATTERN}, "
+                         f"got {notebook!r}")
+
+
+@contextlib.contextmanager
+def _ingest_errors() -> Iterator[None]:
+    """Core failures of ingest/delete -> facade error codes."""
+    from .ingest import EmptyDocumentError as NoText
+    from .ingest import ScannedPdfError, UnsupportedFormatError
+
+    try:
+        yield
+    except RagoutError:
+        raise
+    except OperationCancelled as e:
+        raise _stopped(e) from None
+    except UnsupportedFormatError as e:
+        raise UnsupportedDocumentError(str(e)) from None
+    except ScannedPdfError as e:
+        raise ScannedDocumentError(str(e)) from None
+    except NoText as e:
+        raise EmptyDocumentError(str(e)) from None
+    except IndexFormatError as e:
+        raise IndexNotReadyError(str(e)) from None
+    except Exception as e:
+        raise IngestError(f"{type(e).__name__}: {e}") from e
+
+
 def _hit(h: dict[str, Any]) -> Hit:
     meta = h.get("metadata") or {}
     page = meta.get("page", h.get("page"))
@@ -361,7 +482,8 @@ def _hit(h: dict[str, Any]) -> Hit:
 
 
 class RagEngine:
-    """Entry point for CLIs and the server: search, ask, domains, status."""
+    """Entry point for CLIs and the server: search, ask, documents,
+    domains, status."""
 
     def __init__(self, settings: Settings | None = None,
                  ports: Ports | None = None) -> None:
@@ -445,12 +567,7 @@ class RagEngine:
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
         """Validated domain id (None = all); errors before any work."""
-        try:
-            return domain_filter(_domain_ref(req.domain))
-        except UnknownDomainError:
-            raise
-        except ValueError as e:  # ambiguous default domain
-            raise UnknownDomainError(str(e)) from None
+        return _domain_id(req.domain)
 
     def _retrieve(self, req: SearchRequest, credentials: Credentials,
                   trace: diagnostics.Trace, token: CancelToken | None = None
@@ -497,6 +614,71 @@ class RagEngine:
                            timings_ms=dict(trace.timings_ms),
                            retrieval_queries=dict(trace.retrieval_queries),
                            **extra)
+
+    # ------------------------------------------------ documents (A10.1)
+    def ingest(self, req: IngestRequest, content: bytes, *,
+               progress: Callable[[IngestStage], None] | None = None,
+               cancel: CancelToken | None = None) -> DocumentInfo:
+        """Parse and index one upload into its notebook. Blocking (CPU:
+        parsing, then encoding) — run it in a worker, not on a request.
+
+        Idempotent: the same bytes in the same notebook return the
+        existing document (created=False) without parsing. `progress`
+        gets each stage as it starts; `cancel` stops between pages and
+        before indexing. The index switches only when complete, so any
+        error leaves it unchanged. Raises UnknownDomainError,
+        UnsupportedDocumentError, ScannedDocumentError, EmptyDocumentError,
+        IndexNotReadyError, CancelledError/DeadlineExceededError,
+        IngestError.
+        """
+        from . import index
+        from .ingest import ingest_document
+
+        domain = _domain_id(req.domain)
+        if domain is None:
+            raise UnknownDomainError("an upload needs one domain, not 'all'")
+        sha = hashlib.sha256(content).hexdigest()
+        with _ingest_errors():
+            for known in index.list_documents(req.notebook):
+                if known.sha256 == sha:
+                    return _document_info(known)
+        report = progress or (lambda stage: None)
+        report("parsing")
+        with _ingest_errors(), cancel_scope(cancel):
+            parsed = ingest_document(content, domain=domain,
+                                     doc_id=_doc_id(req.notebook, sha),
+                                     title=req.title,
+                                     allow_scanned=req.allow_scanned)
+        report("embedding")
+        with _ingest_errors(), cancel_scope(cancel):
+            check_cancel("index")
+            doc = index.add_document(
+                parsed.chunks, notebook=req.notebook,
+                info={"title": parsed.title, "domain": domain,
+                      "pages": parsed.pages, "warnings": parsed.warnings})
+        report("ready")
+        return _document_info(doc)
+
+    def delete_document(self, notebook: str, doc_id: str) -> None:
+        """Remove one source of a notebook from the index (new build,
+        nothing re-encoded). DocumentNotFoundError when this notebook has
+        no such document — another notebook's is never touched."""
+        from . import index
+
+        _check_notebook(notebook)
+        with _ingest_errors():
+            removed = index.remove_document(doc_id, notebook=notebook)
+        if not removed:
+            raise DocumentNotFoundError(
+                f"no document {doc_id!r} in notebook {notebook!r}")
+
+    def list_documents(self, notebook: str) -> list[DocumentInfo]:
+        """Sources of one notebook, in the order they were added."""
+        from . import index
+
+        _check_notebook(notebook)
+        with _ingest_errors():
+            return [_document_info(d) for d in index.list_documents(notebook)]
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None, *,
@@ -656,15 +838,22 @@ __all__ = [
     "Credentials",
     "DeadlineExceededError",
     "Diagnostics",
+    "DocumentInfo",
+    "DocumentNotFoundError",
     "DomainInfo",
+    "EmptyDocumentError",
     "Hit",
     "IndexNotReadyError",
+    "IngestError",
+    "IngestRequest",
+    "IngestStage",
     "MissingCredentialsError",
     "Ports",
     "ProviderError",
     "RagEngine",
     "RagoutError",
     "RetrievalError",
+    "ScannedDocumentError",
     "SearchRequest",
     "SearchResult",
     "Status",
@@ -675,5 +864,6 @@ __all__ = [
     "StreamToken",
     "TokenUsage",
     "UnknownDomainError",
+    "UnsupportedDocumentError",
     "WarmupReport",
 ]

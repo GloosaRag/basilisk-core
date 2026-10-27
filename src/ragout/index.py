@@ -22,7 +22,7 @@ import fcntl
 import logging
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -286,8 +286,11 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
                     allow_empty: bool = False) -> str:
     """Write a new build, check it loads, then switch the manifest to it
     atomically; the previous build stays until the switch (TZ C5.4).
-    allow_empty: removing the last document leaves a valid empty index."""
-    vectors = _unit_rows(vectors)
+    allow_empty: removing the last document leaves a valid empty index.
+    `vectors` must already be unit rows: callers normalize only what they
+    encoded, so rows copied from the live build stay byte-identical
+    (normalizing again drifted them by 1 ulp on every add/remove)."""
+    vectors = np.asarray(vectors, dtype=np.float32)
     if vectors.shape[0] != len(rows) or (not rows and not allow_empty):
         raise ValueError(f"build_index: {vectors.shape[0]} vectors for "
                          f"{len(rows)} chunks")
@@ -350,7 +353,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
                 )
             seen_ids.add(doc_id)
             rows.append(Row(doc_id, c["text"], _row_metadata(c, book_lang)))
-    vectors = np.vstack(all_embs)
+    vectors = _unit_rows(np.vstack(all_embs))
     log.info("Encoded %d chunks from %d book(s) -> matrix %s",
              len(rows), len(jsonl_paths), vectors.shape)
     with _write_lock(settings.index_dir):
@@ -446,12 +449,24 @@ class IndexedDocument:
     lang: str
     # False: these bytes were already in the notebook; nothing was written.
     created: bool = True
+    # Caller's description, kept in the manifest (add_document `info`).
+    title: str | None = None
+    domain: str | None = None
+    pages: int | None = None
+    warnings: tuple[str, ...] = ()
+
+
+# Manifest fields a caller may attach to a document (add_document info).
+_DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings")
 
 
 def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
     return IndexedDocument(doc_id=doc_id, notebook=entry.get("notebook"),
                            sha256=entry["sha256"], chunks=int(entry["chunks"]),
-                           lang=entry["lang"], created=created)
+                           lang=entry["lang"], created=created,
+                           title=entry.get("title"), domain=entry.get("domain"),
+                           pages=entry.get("pages"),
+                           warnings=tuple(entry.get("warnings", ())))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
@@ -509,17 +524,19 @@ def _carry_documents(live, documents: dict[str, dict], manifest: dict,
     if manifest.get("model") == settings.embedding_model:
         vectors = live.vectors[idx]
     else:
-        vectors = np.asarray(encode_docs([r.text for r in rows]))
+        vectors = _unit_rows(np.asarray(encode_docs([r.text for r in rows])))
     return rows, np.asarray(vectors, dtype=np.float32).reshape(len(rows), -1)
 
 
-def add_document(chunks: list[dict], *, notebook: str | None) -> IndexedDocument:
+def add_document(chunks: list[dict], *, notebook: str | None,
+                 info: Mapping[str, Any] | None = None) -> IndexedDocument:
     """Index one document's chunks into the live index as a new build.
 
     Idempotent by content: the same bytes (doc_sha256) in the same
     notebook return the existing document with created=False and write
     nothing. A doc id must be unique in the whole index (its language
-    and citations are keyed by it). Only this document is encoded; a
+    and citations are keyed by it). `info` (title, domain, pages,
+    warnings) is stored with the document for list_documents(). Only this document is encoded; a
     failure before the switch leaves the previous build serving.
     """
     doc_id, sha = _doc_identity(chunks)
@@ -557,6 +574,9 @@ def add_document(chunks: list[dict], *, notebook: str | None) -> IndexedDocument
         entry = {"notebook": notebook, "sha256": sha, "chunks": len(rows),
                  "lang": lang,
                  "added_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        entry.update({k: (list(v) if isinstance(v, tuple) else v)
+                      for k, v in (info or {}).items()
+                      if k in _DOCUMENT_INFO_KEYS})
         documents[doc_id] = entry
         all_vectors = (np.vstack([live.vectors, vectors]) if live is not None
                        else vectors)
@@ -660,7 +680,7 @@ def migrate_from_chroma() -> str:
     if stored:
         raise ValueError(f"migrate: {len(stored)} Chroma rows have no JSONL "
                          "chunk (index and books disagree) — rebuild instead")
-    return _activate_build(settings, rows, np.asarray(vectors),
+    return _activate_build(settings, rows, _unit_rows(np.asarray(vectors)),
                            list(legacy.get("books", [])),
                            dict(legacy.get("languages", {})),
                            source="migrate-chroma")

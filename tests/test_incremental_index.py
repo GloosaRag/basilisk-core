@@ -109,6 +109,22 @@ class AddDocumentTest(DocumentsCase):
         self.assertEqual(self.books("nb-1"), {"doc-a"})
         self.assertEqual(self.books(None), {"srd51"})
 
+    def test_live_vectors_are_copied_bytewise_never_renormalized(self):
+        # Rows off unit length by float noise: normalizing them again on
+        # every add/remove drifted them (seen as a 1-ulp flaky diff).
+        self.library()
+        live = self.live()
+        noisy = (live.vectors * np.float32(1 + 3e-7)).astype(np.float32)
+        build = store.write_build(self.s.index_dir, live.rows, noisy)
+        m = self.manifest()
+        m["build"] = build
+        store.activate(self.s.meta_path, m)
+        store.clear_cache()
+        index.add_document(doc_chunks("doc-a", "a" * 64), notebook="nb-1")
+        self.assertEqual(self.live().vectors[:4].tobytes(), noisy.tobytes())
+        index.remove_document("doc-a", notebook="nb-1")
+        self.assertEqual(self.live().vectors.tobytes(), noisy.tobytes())
+
     def test_same_bytes_in_the_same_notebook_is_a_no_op(self):
         self.library()
         index.add_document(doc_chunks("doc-a", "a" * 64), notebook="nb-1")

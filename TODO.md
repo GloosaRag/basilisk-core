@@ -164,6 +164,16 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - Evals: pipeline scoped/all SAME 37 BETTER 2 REGRESSION 0 (PASS 24/39
   with retrieval-level negatives); 373 -> 539 unit tests
 
+## Doing: notebooks and own sources — core (MVP, 2026-10-27)
+
+- `DONE` | Notebook isolation in the store (A4.3) · documents without a
+  rebuild (A4.2) · `ingest_document` as a library (A2.1) ·
+  `RagEngine.ingest/list_documents/delete_document` (A10.1) — ADR-0007
+- `TODO` | SRD 5.1 eval run: 0 REGRESSION vs baseline (needs the open
+  SRD download + models)
+- `TODO` | ragout-server: Postgres, notebooks, upload API + worker on
+  these calls (frontend waits for the new design)
+
 ## Next
 
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb

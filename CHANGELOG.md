@@ -27,6 +27,18 @@ All notable changes to the ragout core. Versions are git tags on `main`
   machine); cancellable between pages. Chunks carry `title`, kept on the
   index row, so citations show the upload's name. `parse_pdf` shares the
   same parser (`_parse_doc`) and is unchanged.
+- Documents in the facade (TZ A10.1, ADR-0007): `RagEngine.ingest(
+  IngestRequest(notebook=, domain=, title=, allow_scanned=), bytes,
+  progress=, cancel=)` -> `DocumentInfo` (stages parsing -> embedding ->
+  ready; the same bytes in the same notebook return the existing document
+  without parsing), `list_documents(notebook)`, `delete_document(
+  notebook, doc_id)`. New error codes: `UNSUPPORTED_FORMAT`,
+  `SCANNED_DOCUMENT`, `EMPTY_DOCUMENT`, `DOCUMENT_NOT_FOUND`,
+  `INGEST_ERROR`. ragout-server can now build uploads on these.
+
+### Fixed
+- Index writes no longer renormalize vectors copied from the live build
+  (they drifted by 1 ulp on every add/remove).
 - Warm-up probes the language detector (`WarmupReport.language`,
   `language.probe()`): detection never raises, so a detector that could
   not load (a venv upgraded in place from 0.4 lost the `fasttext` module)
