@@ -3372,7 +3372,7 @@ requires-dist = [
     { name = "numpy", specifier = ">=1.26,<2" },
     { name = "openai", specifier = ">=1.0" },
     { name = "pydantic", specifier = ">=2.10,<3" },
-    { name = "pymupdf", specifier = ">=1.24" },
+    { name = "pymupdf", specifier = ">=1.24,<2" },
     { name = "python-dotenv", specifier = ">=1.0" },
     { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "sacremoses", specifier = ">=0.0.43" },
