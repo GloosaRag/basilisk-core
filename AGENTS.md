@@ -349,3 +349,25 @@ numbers (`evals/run.py` summary) + which docs were updated. Review with the
 closed or explicitly moved; the three repos are tagged together and
 deployed (stage; prod from Ф1); the phase gate metrics are measured and a
 go / no-go is recorded; a short retro adjusts the next phase's estimates.
+
+---
+
+## 13. Task tracker — close an issue only with evidence
+
+Work follows Master ТЗ v2.0 (`docs/tz/` in `GloosaRag/basilisk-server`).
+Every task is a GitHub issue titled `[P..M..S..T..] title` with the label
+`tz-v2`: server and cross-repo tasks live in `GloosaRag/basilisk-server`,
+core-only tasks in `GloosaRag/basilisk-core`, client-only tasks in
+`GloosaRag/basilisk-client`. Board: https://github.com/orgs/GloosaRag/projects/1
+(fields TZ Status, Phase, Priority, Task ID).
+
+- **Done, tested, evidenced → close.** When a task is implemented, the
+  repo's full gate is green and its evidence is written
+  (`docs/verification/<TASK_ID>.md`: commit, commands, results, negative
+  cases, limits), close its issue with a comment — commit, commands and
+  results, link to the evidence — and set TZ Status = `VERIFIED_DONE` on
+  the board.
+- **Not verified → stays open.** A stub, a mock-only test, a plan or a
+  skipped check never closes an issue; the comment says what is missing
+  and why.
+- Name the task ID in the commit (`Task: P01.M02.S01.T01`).
