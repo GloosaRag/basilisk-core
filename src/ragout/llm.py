@@ -18,6 +18,7 @@ from ._cache import KeyedCache
 from .citations import neutralize
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
+from .followup import ANSWER_TURN_CHARS, Turn, recent, render
 
 log = logging.getLogger("ragout.llm")
 
@@ -442,12 +443,15 @@ def build_answer_prompts(query: str, contexts: list[dict],
                          list_all: bool = False,
                          adapter: DomainAdapter | None = None,
                          answer_lang: object = DETECT,
-                         budget_tokens: int | None = None
+                         budget_tokens: int | None = None,
+                         history: Sequence[Turn] = ()
                          ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
     same prompt. adapter=None -> the only registered domain. The CONTEXT
-    holds whole passages only (pack_context)."""
+    holds whole passages only (pack_context). `history` (TZ A7.4) adds the
+    earlier turns above the CONTEXT as reference, never as a source; with
+    no history the prompt is unchanged byte for byte."""
     adapter = adapter or resolve_adapter(None)
     pack = pack_context(contexts, budget_tokens)
     if pack.dropped:
@@ -459,8 +463,14 @@ def build_answer_prompts(query: str, contexts: list[dict],
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query, answer_lang)}{extra}")
+    if recent(history):
+        user_prompt = (f"{_HISTORY_HEADER}\n"
+                       f"{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}")
     return build_system_prompt(adapter), user_prompt
 
+
+_HISTORY_HEADER = ("CONVERSATION SO FAR (earlier turns, only to understand what "
+                   "the QUERY refers to; facts come from the CONTEXT alone):")
 
 _EMPTY_ANSWER = ("LLM provider returned no content — "
                  "check API key, model status, and retry.")
@@ -470,14 +480,16 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
            list_all: bool = False,
            adapter: DomainAdapter | None = None,
            answer_lang: object = DETECT,
-           on_usage: Callable[[Usage], None] | None = None) -> str:
+           on_usage: Callable[[Usage], None] | None = None,
+           history: Sequence[Turn] = ()) -> str:
     """Grounded answer in one piece (see build_answer_prompts). The
     provider's token usage, when reported, goes to `on_usage`."""
     adapter = adapter or resolve_adapter(None)
     if abstains(contexts, adapter):
         return refusal(_answer_language(query, answer_lang))
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang, context_budget(provider))
+                                        answer_lang, context_budget(provider),
+                                        history)
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -490,7 +502,8 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
                   list_all: bool = False,
                   adapter: DomainAdapter | None = None,
                   answer_lang: object = DETECT,
-                  on_usage: Callable[[Usage], None] | None = None
+                  on_usage: Callable[[Usage], None] | None = None,
+                  history: Sequence[Turn] = ()
                   ) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
@@ -500,7 +513,8 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
         yield refusal(_answer_language(query, answer_lang))
         return
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang, context_budget(provider))
+                                        answer_lang, context_budget(provider),
+                                        history)
     stream = deltas(provider, _messages(system, user))
     produced = False
     try:

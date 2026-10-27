@@ -6,6 +6,16 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Conversation history (TZ A7.4): `AskRequest.history` (earlier turns,
+  `HistoryTurn` user/assistant, up to 20). A follow-up is rewritten by the
+  request's provider into a standalone question for retrieval only
+  (`followup.standalone_query`, shown as `Diagnostics.standalone_query`);
+  intent, the gate and the answer prompt keep the raw question, like
+  translation. A failed or implausible rewrite searches the raw question
+  (`degraded: rewrite`). The answer prompt gets the last 6 turns as
+  reference above the CONTEXT; without history every prompt is unchanged
+  byte for byte (same `prompt_version`). Evals: SAME 37 BETTER 2
+  REGRESSION 0. The rewrite is one extra provider call per follow-up.
 - Notebook isolation (TZ A4.3): index rows carry `notebook` (absent =
   the shared library, so existing builds serve unchanged, no re-index).
   `ExactStore` read methods take `notebook` as a keyword with no default;

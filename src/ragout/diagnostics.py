@@ -24,6 +24,8 @@ class Trace:
     timings_ms: dict[str, int] = field(default_factory=dict)
     degraded: list[str] = field(default_factory=list)  # ordered, unique
     retrieval_queries: dict[str, str] = field(default_factory=dict)
+    # A follow-up rewritten for retrieval (TZ A7.4); None = raw query.
+    standalone_query: str | None = None
 
     def degrade(self, stage: str) -> None:
         if stage not in self.degraded:
@@ -73,6 +75,13 @@ def stage(name: str) -> Iterator[None]:
         return
     with trace.stage(name):
         yield
+
+
+def note_standalone(text: str) -> None:
+    """The standalone question retrieval used; no-op without a trace."""
+    trace = _CURRENT.get()
+    if trace is not None:
+        trace.standalone_query = text
 
 
 def note_query(lang: str, text: str) -> None:

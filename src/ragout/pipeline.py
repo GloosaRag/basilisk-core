@@ -30,6 +30,7 @@ from .domain import (
     domain_filter,
     resolve_adapter,
 )
+from .followup import Turn, recent, standalone_query
 from .llm import LLMProvider, Usage, answer, answer_stream
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 
@@ -73,6 +74,12 @@ class QueryOptions:
     # Answer language chosen by the caller; None -> the query language
     # detected once by retrieve() (TZ C9.5).
     answer_lang: str | None = None
+    # Conversation so far (TZ A7.4): reaches the answer prompt as reference.
+    history: tuple[Turn, ...] = ()
+    # What retrieval searches for instead of the raw query (a follow-up
+    # rewritten into a standalone question). Retrieval-only, like
+    # translation: intent, the gate and the answer keep the raw query.
+    search_query: str | None = None
     # Where intent/gate decisions are recorded (decisions.py); None = nowhere.
     decision_sink: Any | None = None
 
@@ -258,6 +265,27 @@ def apply_gate(query: str, hits: list[dict], *, use_gate: bool = False,
     return out.hits, out.gated
 
 
+def search_text(query: str, history: tuple[Turn, ...], provider: LLMProvider,
+                rewrite_fn: Callable | None = None) -> str:
+    """What retrieval searches for in a conversation (TZ A7.4): the
+    follow-up rewritten into a standalone question. Fail-safe: a provider
+    error or an implausible rewrite searches with the raw query and notes
+    the fallback ("rewrite"); cancellation still propagates."""
+    if not recent(history):
+        return query
+    try:
+        with diagnostics.stage("rewrite"):
+            text = (rewrite_fn or standalone_query)(query, history, provider)
+    except OperationCancelled:
+        raise
+    except Exception as e:
+        log.warning("follow-up rewrite failed (%s); raw query", type(e).__name__)
+        diagnostics.degrade("rewrite")
+        return query
+    diagnostics.note_standalone(text)
+    return text
+
+
 def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     """Intent -> width -> fanout_search(mode_fn) -> gate. No generation.
 
@@ -288,7 +316,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
     cancel.check("search")
     # "search" includes the fan-out translations, also timed as "translate".
     with diagnostics.stage("search"):
-        hits = fanout(query, k=width, system=system,
+        hits = fanout(opts.search_query or query, k=width, system=system,
                       sourcebooks=opts.sourcebooks,
                       content_only=opts.content_only, search_fn=mode_fn,
                       translator=opts.translator, lang_map=opts.lang_map,
@@ -318,7 +346,7 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     return answer(query, res.hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
                   answer_lang=opts.answer_lang or res.query_lang,
-                  on_usage=on_usage)
+                  on_usage=on_usage, history=opts.history)
 
 
 def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
@@ -329,7 +357,7 @@ def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
     return answer_stream(query, res.hits, provider, list_all=res.list_all,
                          adapter=resolve_adapter(domain_filter(opts.system)),
                          answer_lang=opts.answer_lang or res.query_lang,
-                         on_usage=on_usage)
+                         on_usage=on_usage, history=opts.history)
 
 
 def run_query(query: str, provider: LLMProvider,

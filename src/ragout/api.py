@@ -37,6 +37,7 @@ from .domain import (
     list_adapters,
     resolve_adapter,
 )
+from .followup import Turn
 from .llm import (
     LLMProvider,
     Usage,
@@ -46,7 +47,14 @@ from .llm import (
     pack_context,
     prompt_version,
 )
-from .pipeline import QueryOptions, Retrieval, generate, generate_stream, retrieve
+from .pipeline import (
+    QueryOptions,
+    Retrieval,
+    generate,
+    generate_stream,
+    retrieve,
+    search_text,
+)
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
 
@@ -54,6 +62,8 @@ log = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 2000
 MAX_K = 50
+MAX_HISTORY_TURNS = 20
+MAX_HISTORY_CHARS = 20_000
 # Opaque caller id (the server uses UUIDs); no path or filter syntax.
 NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
@@ -162,6 +172,13 @@ class SearchRequest(_Model):
         return v
 
 
+class HistoryTurn(_Model):
+    """One earlier turn of the conversation (TZ A7.4)."""
+
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=MAX_HISTORY_CHARS)
+
+
 class AskRequest(SearchRequest):
     """Retrieval + generation with the named provider."""
 
@@ -169,6 +186,11 @@ class AskRequest(SearchRequest):
     # ISO 639-1 code of the answer language; None -> the query's language
     # (detected once per request, TZ C9.5), English when it is unknown.
     answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    # Earlier turns, oldest first. A follow-up is rewritten into a
+    # standalone question for retrieval only; the answer prompt sees the
+    # last turns as reference. [] = a single question (unchanged prompt).
+    history: list[HistoryTurn] = Field(default_factory=list,
+                                       max_length=MAX_HISTORY_TURNS)
 
 
 class Hit(_Model):
@@ -200,6 +222,8 @@ class Diagnostics(_Model):
     timings_ms: dict[str, int] = Field(default_factory=dict)
     # Target language -> the text searched for it (fan-out variants).
     retrieval_queries: dict[str, str] = Field(default_factory=dict)
+    # ask with history: the standalone question retrieval searched for.
+    standalone_query: str | None = None
     # ask only: the system prompt used, and the CONTEXT packing (C9.4).
     prompt_version: str | None = None
     used_hits: int | None = None
@@ -367,6 +391,8 @@ class Ports:
     translator: Any | None = None
     lang_map: dict[str, str] | None = None
     query_lang_detect_fn: Callable[[str], str | None] | None = None
+    # Follow-up rewrite (query, history, provider) -> search text.
+    rewrite_fn: Callable[..., str] | None = None
     # Jev decision trail (ragout.decisions); None = record nothing.
     decision_sink: Any | None = None
 
@@ -391,6 +417,11 @@ def _domain_id(domain: str | None) -> str | None:
         raise
     except ValueError as e:  # ambiguous default domain
         raise UnknownDomainError(str(e)) from None
+
+
+def _turns(req: SearchRequest) -> tuple[Turn, ...]:
+    """The request's history as pipeline turns (search has none). Pure."""
+    return tuple(Turn(t.role, t.text) for t in getattr(req, "history", ()))
 
 
 def _citation(c: citations.Citation) -> Citation:
@@ -549,7 +580,8 @@ class RagEngine:
             seconds=round(time.perf_counter() - started, 3), language=language)
 
     def _options(self, req: SearchRequest, system: DomainRef,
-                 credentials: Credentials) -> QueryOptions:
+                 credentials: Credentials,
+                 search_query: str | None = None) -> QueryOptions:
         p = self._ports
         return QueryOptions(
             k=req.k, gate_k=req.gate_k, system=system,
@@ -562,7 +594,8 @@ class RagEngine:
             translator=p.translator, lang_map=p.lang_map,
             query_lang_detect_fn=p.query_lang_detect_fn,
             decision_sink=p.decision_sink,
-            answer_lang=getattr(req, "answer_lang", None))
+            answer_lang=getattr(req, "answer_lang", None),
+            history=_turns(req), search_query=search_query)
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
@@ -570,12 +603,18 @@ class RagEngine:
         return _domain_id(req.domain)
 
     def _retrieve(self, req: SearchRequest, credentials: Credentials,
-                  trace: diagnostics.Trace, token: CancelToken | None = None
+                  trace: diagnostics.Trace, token: CancelToken | None = None,
+                  provider: LLMProvider | None = None
                   ) -> tuple[QueryOptions, Retrieval, str | None]:
+        """`provider` (ask only) rewrites a follow-up for retrieval."""
         resolved = self._resolve_domain(req)
-        opts = self._options(req, resolved, credentials)
         try:
             with diagnostics.tracing(trace), cancel.scope(token):
+                search_query = None
+                if provider is not None and _turns(req):
+                    search_query = search_text(req.query, _turns(req), provider,
+                                               self._ports.rewrite_fn)
+                opts = self._options(req, resolved, credentials, search_query)
                 res = retrieve(req.query, opts)
         except RagoutError:
             raise
@@ -613,6 +652,7 @@ class RagEngine:
                            degraded=list(trace.degraded),
                            timings_ms=dict(trace.timings_ms),
                            retrieval_queries=dict(trace.retrieval_queries),
+                           standalone_query=trace.standalone_query,
                            **extra)
 
     # ------------------------------------------------ documents (A10.1)
@@ -727,7 +767,8 @@ class RagEngine:
         t0 = time.monotonic()
         trace = diagnostics.Trace()
         token = cancel
-        opts, res, domain = self._retrieve(req, credentials, trace, token)
+        opts, res, domain = self._retrieve(req, credentials, trace, token,
+                                           provider)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
@@ -786,7 +827,8 @@ class RagEngine:
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
-        opts, res, domain = self._retrieve(req, credentials, trace, cancel)
+        opts, res, domain = self._retrieve(req, credentials, trace, cancel,
+                                           provider)
         if cancel is not None:
             try:
                 cancel.check("generate")
@@ -842,6 +884,7 @@ __all__ = [
     "DocumentNotFoundError",
     "DomainInfo",
     "EmptyDocumentError",
+    "HistoryTurn",
     "Hit",
     "IndexNotReadyError",
     "IngestError",

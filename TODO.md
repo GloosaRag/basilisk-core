@@ -173,8 +173,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
   BETTER 2 REGRESSION 0 (PASS 24/39, same as before). Live smoke with the
   real models: 3-page PDF ingested in 7.5 s (29 chunks), a UA query finds
   it in its notebook only; delete restores the 2643-chunk library
-- `TODO` | ragout-server: Postgres, notebooks, upload API + worker on
-  these calls (frontend waits for the new design)
+- `DONE` | ragout-server: Postgres, accounts, notebooks, uploads + arq
+  worker, conversations on these calls (frontend waits for the new design)
+- `DONE` | Conversation history (A7.4): follow-up rewrite for retrieval,
+  last turns in the answer prompt; empty history = unchanged prompt
 
 ## Next
 
