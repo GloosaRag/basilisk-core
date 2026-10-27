@@ -5,6 +5,8 @@ All notable changes to the basilisk core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-10-27
+
 ### Changed
 - **Renamed to Basilisk**: Python package `ragout` -> `basilisk`, CLI
   `ragout` -> `basilisk` (`python -m basilisk`), env prefix `RAGOUT_*` ->

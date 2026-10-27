@@ -1,6 +1,6 @@
 [project]
 name = "basilisk"
-version = "0.5.1"
+version = "0.6.0"
 description = "Multilingual RAG core with pluggable domain adapters (D&D first)"
 readme = "README.md"
 authors = [
