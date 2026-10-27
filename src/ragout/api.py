@@ -49,6 +49,8 @@ log = logging.getLogger(__name__)
 
 MAX_QUERY_CHARS = 2000
 MAX_K = 50
+# Opaque caller id (the server uses UUIDs); no path or filter syntax.
+NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
 
 # ---------------------------------------------------------------- errors
@@ -109,6 +111,9 @@ class SearchRequest(_Model):
     domain: str | None = None
     # None -> every source of the domain; [] -> nothing (honest empty).
     sources: list[str] | None = None
+    # None -> the shared library only; an id -> that notebook's sources
+    # only, never the library or another notebook (TZ A4.3).
+    notebook: str | None = Field(default=None, pattern=NOTEBOOK_ID_PATTERN)
     k: int | None = Field(default=None, ge=1, le=MAX_K)
     content_only: bool = False
     use_intent: bool = True
@@ -426,7 +431,8 @@ class RagEngine:
         p = self._ports
         return QueryOptions(
             k=req.k, gate_k=req.gate_k, system=system,
-            sourcebooks=req.sources, use_vec=req.vector_only,
+            sourcebooks=req.sources, notebook=req.notebook,
+            use_vec=req.vector_only,
             use_per_book=req.per_source, use_gate=req.use_gate,
             use_intent=req.use_intent, content_only=req.content_only,
             credentials=credentials, detect_fn=p.detect_fn,

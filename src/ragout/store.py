@@ -14,6 +14,11 @@ A build is written beside the live one and checked, then meta.json is
 swapped atomically (temp file + os.replace): a crash mid-build leaves the
 previous index serving. Filters are boolean masks; texts are only copied
 for the top-k.
+
+Notebook isolation (TZ A4.3): every row belongs to one notebook (metadata
+`notebook`) or, without it, to the shared library. Every read method takes
+`notebook` as a keyword with no default, so a store query cannot forget
+the scope; None selects the library, never "every notebook".
 """
 
 from __future__ import annotations
@@ -86,15 +91,16 @@ class VectorStore(Protocol):
     @property
     def version(self) -> str: ...
 
-    def search(self, vector: npt.NDArray[np.float32], *, system: str | None,
-               sourcebooks: Sequence[str] | None, content_only: bool,
-               k: int) -> list[Hit]: ...
+    def search(self, vector: npt.NDArray[np.float32], *, notebook: str | None,
+               system: str | None, sourcebooks: Sequence[str] | None,
+               content_only: bool, k: int) -> list[Hit]: ...
 
-    def lexical_pool(self, *, system: str | None,
+    def lexical_pool(self, *, notebook: str | None, system: str | None,
                      sourcebooks: Sequence[str] | None,
                      content_only: bool) -> tuple[list[dict[str, Any]], list[str]]: ...
 
-    def sourcebooks(self, system: str | None) -> list[str]: ...
+    def sourcebooks(self, system: str | None, *,
+                    notebook: str | None) -> list[str]: ...
 
 
 class ExactStore:
@@ -110,6 +116,7 @@ class ExactStore:
         self.vectors = np.ascontiguousarray(vectors, dtype=np.float32)
         self.rows = list(rows)
         meta = [r.metadata for r in self.rows]
+        self._notebook = np.array([m.get("notebook") for m in meta], dtype=object)
         self._system = np.array([m.get("system") for m in meta], dtype=object)
         self._book = np.array([m.get("sourcebook") for m in meta], dtype=object)
         self._content = np.array(
@@ -123,10 +130,13 @@ class ExactStore:
     def dim(self) -> int:
         return int(self.vectors.shape[1])
 
-    def mask(self, *, system: str | None, sourcebooks: Sequence[str] | None,
+    def mask(self, *, notebook: str | None, system: str | None,
+             sourcebooks: Sequence[str] | None,
              content_only: bool) -> npt.NDArray[np.bool_]:
-        """Rows passing the filter. None = no constraint; [] books = none."""
-        keep = np.ones(len(self.rows), dtype=bool)
+        """Rows passing the filter. notebook None = the library (rows
+        without a notebook), never every notebook; system/sourcebooks None
+        = no constraint; [] books = none."""
+        keep = np.array([n == notebook for n in self._notebook], dtype=bool)
         if system is not None:
             keep &= self._system == system
         if sourcebooks is not None:
@@ -135,11 +145,12 @@ class ExactStore:
             keep &= self._content
         return keep
 
-    def search(self, vector: npt.NDArray[np.float32], *, system: str | None,
-               sourcebooks: Sequence[str] | None, content_only: bool,
-               k: int) -> list[Hit]:
+    def search(self, vector: npt.NDArray[np.float32], *, notebook: str | None,
+               system: str | None, sourcebooks: Sequence[str] | None,
+               content_only: bool, k: int) -> list[Hit]:
         """Exact cosine top-k (rows are unit vectors), stable tie order."""
-        idx = np.flatnonzero(self.mask(system=system, sourcebooks=sourcebooks,
+        idx = np.flatnonzero(self.mask(notebook=notebook, system=system,
+                                       sourcebooks=sourcebooks,
                                        content_only=content_only))
         if idx.size == 0:
             return []
@@ -153,12 +164,13 @@ class ExactStore:
                          {"vector": rank})
                 for rank, j in enumerate(top, start=1)]
 
-    def lexical_pool(self, *, system: str | None,
+    def lexical_pool(self, *, notebook: str | None, system: str | None,
                      sourcebooks: Sequence[str] | None,
                      content_only: bool) -> tuple[list[dict[str, Any]], list[str]]:
         """(chunk dicts, ids) for the BM25 side — same rows, same ids as
         the vectors, so fusion can never join different corpora."""
-        idx = np.flatnonzero(self.mask(system=system, sourcebooks=sourcebooks,
+        idx = np.flatnonzero(self.mask(notebook=notebook, system=system,
+                                       sourcebooks=sourcebooks,
                                        content_only=content_only))
         pool, ids = [], []
         for i in idx:
@@ -167,10 +179,12 @@ class ExactStore:
             ids.append(row.id)
         return pool, ids
 
-    def sourcebooks(self, system: str | None) -> list[str]:
-        """Distinct books in build order (system-filtered)."""
-        books = self._book[self.mask(system=system, sourcebooks=None,
-                                     content_only=False)]
+    def sourcebooks(self, system: str | None, *,
+                    notebook: str | None) -> list[str]:
+        """Distinct books of one notebook (None = library) in build order
+        (system-filtered)."""
+        books = self._book[self.mask(notebook=notebook, system=system,
+                                     sourcebooks=None, content_only=False)]
         return list(dict.fromkeys(str(b) for b in books if b is not None))
 
 

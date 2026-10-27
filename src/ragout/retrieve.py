@@ -64,20 +64,31 @@ class Filter:
     single-book per_book_search path lost content_only). Inner calls
     forward `**flt.kwargs()` instead, so every mode applies the same
     filter. `sourcebooks` None = every book, [] = none (honest empty).
+    `notebook` None = the shared library (TZ A4.3), never every notebook.
     """
 
     system: str | None
     sourcebooks: list[str] | None = None
     content_only: bool = False
+    notebook: str | None = None
 
     def narrow(self, books: list[str]) -> Filter:
         """The same filter limited to `books`. Pure."""
         return replace(self, sourcebooks=list(books))
 
     def kwargs(self) -> dict:
-        """Keyword arguments of search() / hybrid_search(). Pure."""
-        return {"system": self.system, "sourcebooks": self.sourcebooks,
-                "content_only": self.content_only}
+        """Keyword arguments of search() / hybrid_search(). Pure.
+
+        `notebook` is passed only when set: an injected search_fn written
+        before notebooks keeps working on the library, and one that cannot
+        take a notebook fails loudly (TypeError) instead of searching the
+        library for a notebook query.
+        """
+        kw = {"system": self.system, "sourcebooks": self.sourcebooks,
+              "content_only": self.content_only}
+        if self.notebook is not None:
+            kw["notebook"] = self.notebook
+        return kw
 
 
 def _validate_k(k: int) -> None:
@@ -145,8 +156,9 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
 
 def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
-           content_only: bool = False) -> list[Hit]:
-    """Find top-k chunks.
+           content_only: bool = False,
+           notebook: str | None = None) -> list[Hit]:
+    """Find top-k chunks of one notebook (None = the shared library).
 
     Returns:
         Hits (store.Hit), score_kind "cosine".
@@ -164,8 +176,9 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     # entry-sensitive). An empty book list matches nothing (honest empty),
     # never "no filter"; content_only is opt-in (measured mixed).
     return store.search(np.asarray(q_emb, dtype=np.float32).reshape(-1),
-                        system=system, sourcebooks=sourcebooks,
-                        content_only=content_only, k=k)
+                        notebook=notebook, system=system,
+                        sourcebooks=sourcebooks, content_only=content_only,
+                        k=k)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -224,12 +237,15 @@ def _manifest_mtime() -> int | None:
 
 
 def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
-                     content_only: bool = False):
+                     content_only: bool = False,
+                     notebook: str | None = None):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
     store = open_index()
-    key = (system, _books_key(sourcebooks), content_only, store.version)
+    key = (notebook, system, _books_key(sourcebooks), content_only,
+           store.version)
     return _BM25_CACHE.get_or_create(
-        key, lambda: _build_bm25(store, system, sourcebooks, content_only))
+        key, lambda: _build_bm25(store, system, sourcebooks, content_only,
+                                 notebook))
 
 
 def _books_key(sourcebooks: list[str] | None) -> frozenset[str] | None:
@@ -243,13 +259,15 @@ def _books_key(sourcebooks: list[str] | None) -> frozenset[str] | None:
 
 
 def _build_bm25(store: ExactStore, system: str | None,
-                sourcebooks: list[str] | None, content_only: bool) -> tuple:
+                sourcebooks: list[str] | None, content_only: bool,
+                notebook: str | None = None) -> tuple:
     """BM25 side-index over the filtered rows of the live build (slow:
     tokenizes the pool). Same rows and ids as the vector side, so fusion
     can never join different corpora; no JSONL is read at query time."""
     from rank_bm25 import BM25Okapi
 
-    pool, pool_ids = store.lexical_pool(system=system, sourcebooks=sourcebooks,
+    pool, pool_ids = store.lexical_pool(notebook=notebook, system=system,
+                                        sourcebooks=sourcebooks,
                                         content_only=content_only)
     # Empty pool (filter matched nothing): BM25Okapi([]) would
     # ZeroDivisionError — store None, hybrid_search degrades to vec.
@@ -257,15 +275,27 @@ def _build_bm25(store: ExactStore, system: str | None,
     return (bm25, pool, pool_ids)
 
 
-def _sourcebooks(system: DomainRef = ONLY_DOMAIN) -> list[str]:
-    """Distinct sourcebooks in the live build (system-filtered), build
-    order. A mask over the loaded rows — no file reads per call."""
-    return open_index().sourcebooks(domain_filter(system))
+def _sourcebooks(system: DomainRef = ONLY_DOMAIN,
+                 notebook: str | None = None) -> list[str]:
+    """Distinct sourcebooks of one notebook (None = library) in the live
+    build (system-filtered), build order. A mask over the loaded rows —
+    no file reads per call."""
+    return open_index().sourcebooks(domain_filter(system), notebook=notebook)
+
+
+def _scope_books(system: str | None, notebook: str | None) -> list[str]:
+    """Books of the request's scope. The notebook is passed only when set,
+    like Filter.kwargs(), so a stand-in _sourcebooks(system) keeps serving
+    library requests and fails loudly on a notebook one."""
+    if notebook is None:
+        return _sourcebooks(system)
+    return _sourcebooks(system, notebook=notebook)
 
 
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
-                  content_only: bool = False) -> list[Hit]:
+                  content_only: bool = False,
+                  notebook: str | None = None) -> list[Hit]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same Hit shape as search(),
     score_kind "rrf" (cosine when BM25 has no signal and it degrades).
 
@@ -279,8 +309,9 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     _validate_depth(depth)
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
     vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks,
-                      content_only=content_only)
-    bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only)
+                      content_only=content_only, notebook=notebook)
+    bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only,
+                                            notebook)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
     q_tok = _tokenize(_retrieval_text(query, system, "lexical"))
@@ -502,7 +533,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   search_fn: Callable | None = None,
                   translator: Translator | None = None,
                   lang_map: dict[str, str] | None = None,
-                  detect_fn=None) -> list[Hit]:
+                  detect_fn=None,
+                  notebook: str | None = None) -> list[Hit]:
     """Translate-then-fan-out retrieval, width-invariant. Same hit format as
     search() (api-design: consistent response shape across retrieval modes).
 
@@ -521,8 +553,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     search_fn = search_fn or hybrid_search
-    flt = Filter(system, sourcebooks, content_only)
-    books = [b for b in _sourcebooks(system)
+    flt = Filter(system, sourcebooks, content_only, notebook)
+    books = [b for b in _scope_books(system, notebook)
              if sourcebooks is None or b in sourcebooks]
     if not books:
         return []  # unknown book names: honest empty, answer() says Not found
@@ -567,7 +599,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
 def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
-                    content_only: bool = False) -> list[Hit]:
+                    content_only: bool = False,
+                    notebook: str | None = None) -> list[Hit]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant
@@ -583,8 +616,8 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     per_book = per_book or k
-    flt = Filter(system, sourcebooks, content_only)
-    books = [b for b in _sourcebooks(system)
+    flt = Filter(system, sourcebooks, content_only, notebook)
+    books = [b for b in _scope_books(system, notebook)
              if sourcebooks is None or b in sourcebooks]
     if not books:
         return []  # unknown book names: honest empty, answer() says Not found

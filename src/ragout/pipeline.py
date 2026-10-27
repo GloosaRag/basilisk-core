@@ -50,6 +50,9 @@ class QueryOptions:
     # adapter (ADR-0002); None = every domain in the index.
     system: DomainRef = ONLY_DOMAIN
     sourcebooks: list[str] | None = None
+    # Notebook scope (TZ A4.3): None = the shared library only; an id
+    # searches that notebook's sources and nothing else.
+    notebook: str | None = None
     use_vec: bool = False
     use_per_book: bool = False
     use_gate: bool = False
@@ -289,7 +292,8 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                       sourcebooks=opts.sourcebooks,
                       content_only=opts.content_only, search_fn=mode_fn,
                       translator=opts.translator, lang_map=opts.lang_map,
-                      detect_fn=lambda _q: query_lang)
+                      detect_fn=lambda _q: query_lang,
+                      notebook=opts.notebook)
     cancel.check("gate")
     with diagnostics.stage("gate"):
         gated = run_gate(query, hits, use_gate=opts.use_gate,
