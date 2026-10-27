@@ -5,6 +5,8 @@ All notable changes to the basilisk core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-10-27
+
 ### Changed (breaking)
 - **Every `RagEngine` data call takes a required `context:
   ExecutionContext`** (P01.M01.S01.T01, ADR-0008): `search`, `ask`,
