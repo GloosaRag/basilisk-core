@@ -6,6 +6,14 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Notebook briefing (TZ A8.1): `RagEngine.brief(BriefRequest(notebook,
+  sources, provider, answer_lang, max_passages))` -> `BriefResult`
+  (Markdown with `[book, p.N]`, citations / invalid citations, sources,
+  passages). Passages are spread evenly across every document of the
+  notebook (equal share each, `studio.briefing_passages`), not ranked by
+  a query, then answered on the grounded path (same rules, context budget
+  and citation checks as ask). Nothing to brief -> fixed refusal without
+  a provider call. Default language: the sources' main language.
 - Conversation history (TZ A7.4): `AskRequest.history` (earlier turns,
   `HistoryTurn` user/assistant, up to 20). A follow-up is rewritten by the
   request's provider into a standalone question for retrieval only

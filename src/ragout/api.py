@@ -42,10 +42,12 @@ from .llm import (
     LLMProvider,
     Usage,
     abstains,
+    answer,
     context_budget,
     make_provider,
     pack_context,
     prompt_version,
+    refusal,
 )
 from .pipeline import (
     QueryOptions,
@@ -55,6 +57,7 @@ from .pipeline import (
     retrieve,
     search_text,
 )
+from .retrieve import open_index
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
 
@@ -193,6 +196,19 @@ class AskRequest(SearchRequest):
                                        max_length=MAX_HISTORY_TURNS)
 
 
+class BriefRequest(_Model):
+    """A briefing of a notebook's sources (TZ A8.1)."""
+
+    notebook: str = Field(pattern=NOTEBOOK_ID_PATTERN)
+    domain: str | None = None
+    # None -> every source of the notebook; [] -> nothing.
+    sources: list[str] | None = None
+    provider: Literal["gemini", "groq"] = "gemini"
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    # Passages across all sources (split equally between them).
+    max_passages: int = Field(default=24, ge=1, le=MAX_K)
+
+
 class Hit(_Model):
     id: str | None
     text: str
@@ -278,6 +294,21 @@ class AskResult(SearchResult):
     # that match none of them (a page the model made up).
     citations: list[Citation] = Field(default_factory=list)
     invalid_citations: list[str] = Field(default_factory=list)
+
+
+class BriefResult(_Model):
+    notebook: str
+    domain: str
+    text: str  # Markdown with [book, p.N] markers
+    sources: list[str]  # documents the briefing drew from
+    passages: int  # passages the prompt carried
+    provider: str
+    model: str
+    latency_ms: int
+    abstained: bool = False  # no passage: fixed refusal, no provider call
+    citations: list[Citation] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
+    diagnostics: Diagnostics | None = None
 
 
 class StreamMeta(_Model):
@@ -655,6 +686,71 @@ class RagEngine:
                            standalone_query=trace.standalone_query,
                            **extra)
 
+    # ------------------------------------------------- studio (A8.1)
+    def brief(self, req: BriefRequest, credentials: Credentials,
+              provider: LLMProvider | None = None, *,
+              request_id: str | None = None,
+              cancel: CancelToken | None = None) -> BriefResult:
+        """A briefing of the notebook's sources: passages spread across
+        every document, answered on the grounded path (same rules, budget
+        and citation checks as ask). No passage -> a fixed refusal, no
+        provider call. answer_lang None -> the sources' main language."""
+        from .studio import BRIEFING_TASK, briefing_passages
+
+        domain = _domain_id(req.domain)
+        if domain is None:
+            raise UnknownDomainError("a briefing needs one domain, not 'all'")
+        if provider is None:
+            if getattr(credentials, req.provider) is None:
+                raise MissingCredentialsError(
+                    f"no API key for provider {req.provider!r}")
+            provider = make_provider(req.provider, credentials)
+        t0 = time.monotonic()
+        trace = diagnostics.Trace()
+        try:
+            with diagnostics.tracing(trace), cancel_scope(cancel), \
+                    trace.stage("search"):
+                store = open_index()
+                pool, ids = store.lexical_pool(
+                    notebook=req.notebook, system=domain,
+                    sourcebooks=req.sources, content_only=True)
+                hits = briefing_passages(pool, ids, req.max_passages)
+        except OperationCancelled as e:
+            raise _stopped(e) from None
+        except IndexFormatError as e:
+            raise IndexNotReadyError(str(e)) from None
+        except Exception as e:
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        langs = [h["metadata"].get("lang") for h in hits]
+        lang = req.answer_lang or max(set(langs) - {None, "unknown"},
+                                      key=langs.count, default="en")
+        model = str(getattr(provider, "model", type(provider).__name__))
+        common = {"notebook": req.notebook, "domain": domain,
+                  "sources": list(dict.fromkeys(
+                      str(h["metadata"].get("sourcebook")) for h in hits)),
+                  "provider": req.provider, "model": model}
+        if not hits:
+            return BriefResult(**common, text=refusal(lang), passages=0,
+                               latency_ms=int((time.monotonic() - t0) * 1000),
+                               abstained=True,
+                               diagnostics=self._diagnostics(trace, request_id))
+        usage: list[Usage] = []
+        try:
+            with trace.stage("generate"):
+                text = answer(BRIEFING_TASK, hits, provider,
+                              adapter=resolve_adapter(domain), answer_lang=lang,
+                              on_usage=usage.append)
+        except Exception as e:
+            raise ProviderError(f"{type(e).__name__}: {e}") from e
+        used = pack_context(hits, context_budget(provider)).used
+        checks = _answer_checks(text, used)
+        checks.pop("not_found")
+        return BriefResult(
+            **common, text=text, passages=len(used),
+            latency_ms=int((time.monotonic() - t0) * 1000), **checks,
+            diagnostics=self._diagnostics(trace, request_id,
+                                          usage=_token_usage(usage)))
+
     # ------------------------------------------------ documents (A10.1)
     def ingest(self, req: IngestRequest, content: bytes, *,
                progress: Callable[[IngestStage], None] | None = None,
@@ -874,6 +970,8 @@ class RagEngine:
 __all__ = [
     "AskRequest",
     "AskResult",
+    "BriefRequest",
+    "BriefResult",
     "CancelToken",
     "CancelledError",
     "Citation",
