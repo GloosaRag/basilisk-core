@@ -374,12 +374,20 @@ core-only tasks in `GloosaRag/basilisk-core`, client-only tasks in
   `gh issue list -R GloosaRag/basilisk-server --label tz-v2 --state open --search "sort:created-asc"`
   (plus the same in basilisk-core / basilisk-client). Moving a task out
   of order needs the owner's recorded decision in the issue.
+- **Keep the board card current.** Take a task → `IN_PROGRESS`; done but
+  waiting for the owner's confirmation → `REVIEW`; issue closed with
+  evidence → `VERIFIED_DONE`; stuck on a missing design or an outside
+  decision → `BLOCKED_DESIGN` / `BLOCKED_EXTERNAL` with the reason in an
+  issue comment; dropped by an owner decision → `DEFERRED_BY_DECISION`.
+  One command (from a basilisk-server checkout; needs `gh` with the
+  `project` scope):
+  `scripts/tz_status.sh P01.M02.S01.T01 IN_PROGRESS`.
 - **Done, tested, evidenced → close.** When a task is implemented, the
   repo's full gate is green and its evidence is written
   (`docs/verification/<TASK_ID>.md`: commit, commands, results, negative
   cases, limits), close its issue with a comment — commit, commands and
   results, link to the evidence — and set TZ Status = `VERIFIED_DONE` on
-  the board.
+  the board (`scripts/tz_status.sh <TASK_ID> VERIFIED_DONE`).
 - **Not verified → stays open.** A stub, a mock-only test, a plan or a
   skipped check never closes an issue; the comment says what is missing
   and why.
