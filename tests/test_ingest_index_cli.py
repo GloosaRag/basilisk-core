@@ -18,8 +18,8 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import ingest, retrieve, settings
-from ragout.settings import Settings
+from basilisk import ingest, retrieve, settings
+from basilisk.settings import Settings
 
 
 def run_cli(argv, data_dir):
@@ -79,7 +79,7 @@ class ManifestRequiredTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 settings.override(Settings(data_dir=Path(tmp))):
             with self.assertRaisesRegex(RuntimeError,
-                                        "manifest missing.*ragout.index"):
+                                        "manifest missing.*basilisk.index"):
                 retrieve._index_books()
 
 

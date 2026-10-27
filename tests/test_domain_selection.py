@@ -1,6 +1,6 @@
 """Which domain a call uses (ADR-0002 §5) — never a silent guess.
 
-ONLY_DOMAIN (no domain named) -> RAGOUT_DOMAIN, else the only registered
+ONLY_DOMAIN (no domain named) -> BASILISK_DOMAIN, else the only registered
 adapter, else an error; None -> every domain. All LLM/Jev calls are fakes.
 """
 
@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from ragout import llm, pipeline, settings
-from ragout.domain import ONLY_DOMAIN, domain_filter, register, resolve_adapter, unregister
-from ragout.retrieve import cli_domain
-from ragout.settings import Settings
+from basilisk import llm, pipeline, settings
+from basilisk.domain import ONLY_DOMAIN, domain_filter, register, resolve_adapter, unregister
+from basilisk.retrieve import cli_domain
+from basilisk.settings import Settings
 from toy_domain import TOY
 
 
@@ -47,7 +47,7 @@ class DomainFilterTest(unittest.TestCase):
         self.assertIsNone(domain_filter(None))
         self.assertEqual(domain_filter("toy-docs"), "toy-docs")
 
-    def test_ragout_domain_setting_wins_over_sole_adapter(self):
+    def test_basilisk_domain_setting_wins_over_sole_adapter(self):
         register(TOY)
         self.addCleanup(unregister, TOY.id)
         cfg = Settings(data_dir=Path("/tmp/x"), default_domain="toy-docs")
@@ -60,8 +60,8 @@ class DomainFilterTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dnd-5e.*toy-docs"):
             domain_filter(ONLY_DOMAIN)
 
-    def test_from_env_reads_ragout_domain(self):
-        s = Settings.from_env(env={"RAGOUT_DOMAIN": " toy-docs "},
+    def test_from_env_reads_basilisk_domain(self):
+        s = Settings.from_env(env={"BASILISK_DOMAIN": " toy-docs "},
                               cwd=Path("/tmp"))
         self.assertEqual(s.default_domain, "toy-docs")
 

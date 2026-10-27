@@ -1,11 +1,11 @@
-"""Public facade of the ragout core — the only module consumers import.
+"""Public facade of the basilisk core — the only module consumers import.
 
 Why (TZ C10.1, audit CORE-11): the server would otherwise import internal
 modules and QueryOptions, which mixes request parameters with test hooks.
 This module exposes a stable surface — frozen Pydantic DTOs, RagEngine and
 typed errors with codes — while retrieve/pipeline/llm stay free to change.
 
-One engine per process: Settings are process-wide (ragout.settings), so
+One engine per process: Settings are process-wide (basilisk.settings), so
 RagEngine(settings) installs them for everything it calls. API keys are
 per request (Credentials), never process state.
 """
@@ -72,25 +72,25 @@ NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
 
 
 # ---------------------------------------------------------------- errors
-class RagoutError(Exception):
+class BasiliskError(Exception):
     """Base of facade errors; `code` is stable for API envelopes."""
 
     code = "INTERNAL_ERROR"
 
 
-class UnknownDomainError(RagoutError, ValueError):
+class UnknownDomainError(BasiliskError, ValueError):
     code = "UNKNOWN_DOMAIN"
 
 
-class IndexNotReadyError(RagoutError):
+class IndexNotReadyError(BasiliskError):
     code = "INDEX_NOT_READY"
 
 
-class RetrievalError(RagoutError):
+class RetrievalError(BasiliskError):
     code = "RETRIEVAL_ERROR"
 
 
-class ProviderError(RagoutError):
+class ProviderError(BasiliskError):
     code = "PROVIDER_ERROR"
 
 
@@ -98,46 +98,46 @@ class MissingCredentialsError(ProviderError):
     code = "MISSING_API_KEY"
 
 
-class CancelledError(RagoutError):
+class CancelledError(BasiliskError):
     """The caller cancelled the request (CancelToken.cancel())."""
 
     code = "CANCELLED"
 
 
-class DeadlineExceededError(RagoutError):
+class DeadlineExceededError(BasiliskError):
     """The request ran past its CancelToken deadline."""
 
     code = "DEADLINE_EXCEEDED"
 
 
-class UnsupportedDocumentError(RagoutError, ValueError):
+class UnsupportedDocumentError(BasiliskError, ValueError):
     """Not a format ingest reads (PDF only), damaged or encrypted."""
 
     code = "UNSUPPORTED_FORMAT"
 
 
-class ScannedDocumentError(RagoutError, ValueError):
+class ScannedDocumentError(BasiliskError, ValueError):
     """Mostly scans / OCR layers; resend with allow_scanned to index it."""
 
     code = "SCANNED_DOCUMENT"
 
 
-class EmptyDocumentError(RagoutError, ValueError):
+class EmptyDocumentError(BasiliskError, ValueError):
     code = "EMPTY_DOCUMENT"
 
 
-class DocumentNotFoundError(RagoutError):
+class DocumentNotFoundError(BasiliskError):
     code = "DOCUMENT_NOT_FOUND"
 
 
-class IngestError(RagoutError):
+class IngestError(BasiliskError):
     """An unexpected failure while parsing or indexing a document; the
     index is unchanged (a build switches only when complete)."""
 
     code = "INGEST_ERROR"
 
 
-def _stopped(e: OperationCancelled) -> RagoutError:
+def _stopped(e: OperationCancelled) -> BasiliskError:
     cls = CancelledError if e.reason == "cancelled" else DeadlineExceededError
     return cls(str(e))
 
@@ -151,7 +151,7 @@ class SearchRequest(_Model):
     """Retrieval parameters (mirror the CLI flags)."""
 
     query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
-    # None -> RAGOUT_DOMAIN or the only registered domain; "all" -> every
+    # None -> BASILISK_DOMAIN or the only registered domain; "all" -> every
     # domain in the index; otherwise an adapter id.
     domain: str | None = None
     # None -> every source of the domain; [] -> nothing (honest empty).
@@ -357,9 +357,9 @@ class IngestRequest(_Model):
     (RagEngine.ingest), never inside a DTO."""
 
     # Uploads always belong to a notebook: the shared library is built
-    # by `ragout index`, never by a request.
+    # by `basilisk index`, never by a request.
     notebook: str = Field(pattern=NOTEBOOK_ID_PATTERN)
-    domain: str | None = None  # None -> RAGOUT_DOMAIN or the only domain
+    domain: str | None = None  # None -> BASILISK_DOMAIN or the only domain
     title: str | None = Field(default=None, max_length=255)  # e.g. file name
     allow_scanned: bool = False
 
@@ -424,7 +424,7 @@ class Ports:
     query_lang_detect_fn: Callable[[str], str | None] | None = None
     # Follow-up rewrite (query, history, provider) -> search text.
     rewrite_fn: Callable[..., str] | None = None
-    # Jev decision trail (ragout.decisions); None = record nothing.
+    # Jev decision trail (basilisk.decisions); None = record nothing.
     decision_sink: Any | None = None
 
 
@@ -517,7 +517,7 @@ def _ingest_errors() -> Iterator[None]:
 
     try:
         yield
-    except RagoutError:
+    except BasiliskError:
         raise
     except OperationCancelled as e:
         raise _stopped(e) from None
@@ -647,7 +647,7 @@ class RagEngine:
                                                self._ports.rewrite_fn)
                 opts = self._options(req, resolved, credentials, search_query)
                 res = retrieve(req.query, opts)
-        except RagoutError:
+        except BasiliskError:
             raise
         except OperationCancelled as e:
             raise _stopped(e) from None
@@ -970,6 +970,7 @@ class RagEngine:
 __all__ = [
     "AskRequest",
     "AskResult",
+    "BasiliskError",
     "BriefRequest",
     "BriefResult",
     "CancelToken",
@@ -992,7 +993,6 @@ __all__ = [
     "Ports",
     "ProviderError",
     "RagEngine",
-    "RagoutError",
     "RetrievalError",
     "ScannedDocumentError",
     "SearchRequest",

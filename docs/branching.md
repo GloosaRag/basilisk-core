@@ -2,7 +2,7 @@
 
 `development` is where we build and test; `main` is production. Work flows
 one way: development -> release branch -> main -> tag. Same model is
-intended for `ragout` (core), `ragout-server` and `ragout-client`
+intended for `basilisk` (core), `basilisk-server` and `basilisk-client`
 (decision 2026-10-25; replaces the earlier "development is a dead end"
 model, which assumed topic branches cut from `main`).
 
@@ -33,7 +33,7 @@ main                          ──merge──▶ development   back-merge afte
   2. on it: bump the version, update `CHANGELOG.md`, only fixes after that;
   3. PR `release/prod-vX.Y.Z → main`; a human reviews and merges — this is
      the production gate;
-  4. tag `vX.Y.Z` on the merge commit in `main` (ragout-server pins core
+  4. tag `vX.Y.Z` on the merge commit in `main` (basilisk-server pins core
      tags);
   5. back-merge `main → development`.
 - **Hotfix:** `hotfix/<slug>` from `main` → PR to `main` → tag a patch

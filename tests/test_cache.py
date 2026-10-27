@@ -16,11 +16,11 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, retrieve, settings, translate
-from ragout._cache import KeyedCache
-from ragout.api import RagEngine, WarmupReport
-from ragout.settings import Settings
-from ragout.store import ExactStore, Row
+from basilisk import index, retrieve, settings, translate
+from basilisk._cache import KeyedCache
+from basilisk.api import RagEngine, WarmupReport
+from basilisk.settings import Settings
+from basilisk.store import ExactStore, Row
 
 
 def hammer(n, fn):
@@ -205,7 +205,7 @@ class Bm25CacheKeyTest(unittest.TestCase):
 
 class WarmupTest(unittest.TestCase):
     def test_reports_failures_instead_of_raising(self):
-        missing = Settings(data_dir=Path("/nonexistent/ragout-data"))
+        missing = Settings(data_dir=Path("/nonexistent/basilisk-data"))
         with settings.override(missing), \
                 mock.patch.object(index, "load_encoder",
                                   side_effect=OSError("no weights")):

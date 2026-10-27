@@ -8,8 +8,8 @@ models: the loader and backend are faked.
 import unittest
 from unittest.mock import patch
 
-from ragout import index, translate
-from ragout.translate import translate_result
+from basilisk import index, translate
+from basilisk.translate import translate_result
 
 
 class StatusTest(unittest.TestCase):

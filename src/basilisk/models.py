@@ -3,7 +3,7 @@
 Why (TZ C7.1, audit CORE-32): queries load models offline-first
 (Settings.hf_offline), so a fresh machine or image must fetch them once,
 explicitly — never as a surprise download in the middle of a request.
-`ragout models pull` does that; `ragout models status` reports what is
+`basilisk models pull` does that; `basilisk models status` reports what is
 cached without loading any weights.
 """
 

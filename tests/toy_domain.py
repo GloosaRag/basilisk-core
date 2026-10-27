@@ -11,7 +11,7 @@ SRC = Path(__file__).resolve().parents[1] / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout.domain import DomainAdapter, GroundingPolicy
+from basilisk.domain import DomainAdapter, GroundingPolicy
 
 TOY = DomainAdapter(
     id="toy-docs",

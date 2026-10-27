@@ -13,8 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout.api import MAX_K, RagEngine, SearchRequest
-from ragout.domain import get_adapter
+from basilisk.api import MAX_K, RagEngine, SearchRequest
+from basilisk.domain import get_adapter
 from toy_domain import TOY
 
 

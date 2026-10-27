@@ -1,9 +1,9 @@
 ---
 name: code-review
-description: Request an independent code review of a finished change in ragout by dispatching a read-only reviewer subagent with a crafted brief (not the session history). Use after completing a task or feature, before opening or merging a PR, or when stuck and a fresh look would help.
+description: Request an independent code review of a finished change in basilisk by dispatching a read-only reviewer subagent with a crafted brief (not the session history). Use after completing a task or feature, before opening or merging a PR, or when stuck and a fresh look would help.
 ---
 
-# Code Review (ragout)
+# Code Review (basilisk)
 
 Dispatch a reviewer subagent so the diff and its evaluation live in the
 reviewer's context; only the findings come back.

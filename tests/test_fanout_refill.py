@@ -9,7 +9,7 @@ theirs; the output still never exceeds the width. All stubs, no models.
 import unittest
 from unittest.mock import patch
 
-from ragout import retrieve
+from basilisk import retrieve
 
 UA_QUERY = "Які підкласи є у жерця"
 MAPPING = {("uk", "en"): "EN QUERY", ("uk", "ru"): "RU QUERY",

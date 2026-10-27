@@ -12,9 +12,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import retrieve, settings
-from ragout.settings import Settings
-from ragout.store import ExactStore, Row
+from basilisk import retrieve, settings
+from basilisk.settings import Settings
+from basilisk.store import ExactStore, Row
 
 DOCS = [
     ("d0", [1.0, 0.0], "alpha text"),
@@ -35,7 +35,7 @@ def make_store(docs, build="b1"):
 
 def run_search(store, **kwargs):
     with patch.object(retrieve, "open_index", return_value=store), \
-         patch("ragout.index.load_encoder") as LE:
+         patch("basilisk.index.load_encoder") as LE:
         LE.return_value = (None, lambda texts: np.array(
             [[1.0, 0.0]], dtype=np.float32))
         return retrieve.search("q", **kwargs)
@@ -56,7 +56,7 @@ class ExactSearchTest(unittest.TestCase):
 
 class ManifestMtimeTest(unittest.TestCase):
     def test_none_when_manifest_missing(self):
-        missing = Settings(data_dir=Path("/nonexistent/ragout-data"))
+        missing = Settings(data_dir=Path("/nonexistent/basilisk-data"))
         with settings.override(missing):
             self.assertIsNone(retrieve._manifest_mtime())
 

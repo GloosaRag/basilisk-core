@@ -14,8 +14,8 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, pipeline, retrieve, settings, store
-from ragout.settings import Settings
+from basilisk import index, pipeline, retrieve, settings, store
+from basilisk.settings import Settings
 
 WORDS = ("grapple", "shove", "stealth", "fly")
 

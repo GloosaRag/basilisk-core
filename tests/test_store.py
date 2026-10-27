@@ -14,9 +14,9 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, retrieve, settings, store
-from ragout.settings import Settings
-from ragout.store import ExactStore, IndexFormatError, Row
+from basilisk import index, retrieve, settings, store
+from basilisk.settings import Settings
+from basilisk.store import ExactStore, IndexFormatError, Row
 
 DIM = 8
 

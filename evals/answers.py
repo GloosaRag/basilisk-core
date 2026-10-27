@@ -58,8 +58,8 @@ def load_cache(path: Path) -> dict:
 def judge(entry: dict, answer: str, used: list[dict]) -> dict:
     """Checks of one answer. Pure given the language detector. None = not
     applicable to this entry."""
-    from ragout.citations import resolve, says_not_found
-    from ragout.language import detect_language
+    from basilisk.citations import resolve, says_not_found
+    from basilisk.language import detect_language
 
     refusal_expected = entry.get("expected_behavior") in REFUSAL_BEHAVIORS
     found, invalid = resolve(answer, used)
@@ -132,8 +132,8 @@ def main() -> None:
     parser.add_argument("--report", default=None)
     args = parser.parse_args()
 
-    from ragout import llm, settings
-    from ragout.domain import resolve_adapter
+    from basilisk import llm, settings
+    from basilisk.domain import resolve_adapter
 
     settings.configure(settings.Settings.from_env(cwd=PROJECT_ROOT))
     retrieval = _retrieval_module()
@@ -142,7 +142,7 @@ def main() -> None:
     if args.record:
         from dotenv import load_dotenv
 
-        from ragout.credentials import Credentials
+        from basilisk.credentials import Credentials
 
         load_dotenv(PROJECT_ROOT / ".env")
         provider = llm.make_provider(args.provider, Credentials.from_env(os.environ))

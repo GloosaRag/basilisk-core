@@ -5,7 +5,7 @@ Jev integration, and any future structural decisions.
 Concrete build steps live in `TODO.md`; user-facing limits in `KNOWN_ISSUES.md`.
 Formal decision records live in `docs/adr/` — ADR-0002 domain adapters
 (how a domain plugs into the core; ADR-0001, the three-repo split, is in
-ragout-server / ragout-client).
+basilisk-server / basilisk-client).
 
 ---
 
@@ -57,7 +57,7 @@ transliteration invisibility, cross-book vocabulary).
 Principles (priority order):
 
 1. **Prebuild, never encode the corpus at runtime.** The index is built
-   offline (`ragout index`; books are not in the repo — copyright), never
+   offline (`basilisk index`; books are not in the repo — copyright), never
    during a query. Uploads (`123.pdf`) are indexed as background jobs with a
    progress bar (FastAPI BackgroundTasks / RQ), never blocking a request.
 2. **Cheapen the query encode — the only heavy piece of the live path.**
@@ -133,7 +133,7 @@ The pipeline stops being linear (`search → answer`). Every Jev node gets
 two exits: high confidence → fast path, low confidence → fallback to the
 pre-Jev path. Jev never sits on the critical path without a safety net
 (System1 intuition with System2 veto). New components (minimal):
-`src/ragout/decide.py` (`gate()`, `detect_intent()`,
+`src/basilisk/decide.py` (`gate()`, `detect_intent()`,
 `scan_matter_boundaries()`, shared `_call()` with pinned-version fallback),
 `DecisionLog` (every decision + confidence + outcome as
 JSONL — same visible-artifact philosophy, feeds
@@ -198,7 +198,7 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
   constants: re-routing costs zero API calls.
 - DecisionLog JSONL (their JsonCache idea = our DecisionLog): every
   decision + confidence + tokens + latency; replay/debug free. Since TZ
-  C3.4 it is a port (`ragout.decisions.DecisionSink`): the library records
+  C3.4 it is a port (`basilisk.decisions.DecisionSink`): the library records
   nothing by default, CLIs install `cli_sink()` (query hashed unless
   `--log-queries`), a server binds a per-request sink; a sink failure
   never changes a decision (a read-only data volume used to make every
@@ -245,19 +245,19 @@ contains_prompt_injection`, state = {query + passage(id/title/text/meta)}.
 
 ## 3. Web architecture — moved out of the core
 
-Decision (2026-10-21): split into three repos (ADR-0001 in `ragout-server`
+Decision (2026-10-21): split into three repos (ADR-0001 in `basilisk-server`
 `docs/adr/`). Context: the FastAPI + htmx app (`server.py`, `chatlog.py`,
 `templates/chat.html`) lived inside the core package, pulling web deps into
 every CLI/eval install and coupling UI releases to retrieval releases.
 Decision: this repo keeps only the RAG core (ingest → index → retrieve →
-gate → answer, behind the `ragout.api.RagEngine` facade). `ragout-server`
+gate → answer, behind the `basilisk.api.RagEngine` facade). `basilisk-server`
 owns HTTP/SSE, BYOK key handling and the query log, calling the core only
-through its `RagCore` adapter → `RagEngine`. `ragout-client` (React) owns
+through its `RagCore` adapter → `RagEngine`. `basilisk-client` (React) owns
 the UI. Alternatives: keep a monorepo (rejected — web deps + mixed
 release cadence). Impact: dropped `fastapi`, `uvicorn`, `jinja2`,
-`streamlit` and the `ragout-server` script from the core; the old
+`streamlit` and the `basilisk-server` script from the core; the old
 htmx implementation stays in git history (pre-`chore/extract-backend`)
-as reference for porting the query/SSE endpoints into `ragout-server`.
+as reference for porting the query/SSE endpoints into `basilisk-server`.
 
 Problem: noisy queries dilute the embedding average and pull wrong
 neighborhoods (measured: `правилах/rules` anchor front-matter; lone `3`
@@ -317,7 +317,7 @@ goes to the LLM for humans to read).
   boolean masks; BM25 uses the same rows. Measured: p50 1.7 ms / p95
   4-5 ms at 10k x 384 (synthetic). Builds are written beside the live
   one and activated by an atomic `meta.json` switch; old indexes convert
-  without re-encoding (`ragout index --migrate`, the only `chromadb` use,
+  without re-encoding (`basilisk index --migrate`, the only `chromadb` use,
   optional extra). Alternatives: keep Chroma as store (slower, a large
   dependency for a key-value file); Qdrant/LanceDB (not needed at this
   scale). Impact: same exact ranking; index format 2.
@@ -380,10 +380,10 @@ round-robin merge (reuse `per_book_search()` pattern). Translation ONLY for
 retrieval — Jev gate + answer prompt keep the raw query. Fail-safe: model
 missing/unusable -> raw query path. Original query kept as one variant (short
 queries translate poorly). Models load from the local HF cache only while
-`Settings.hf_offline` (default, `RAGOUT_HF_OFFLINE=1`); an uncached pair falls
+`Settings.hf_offline` (default, `BASILISK_HF_OFFLINE=1`); an uncached pair falls
 back to the raw query. Correction (2026-10-25): the earlier "auto-download at
 index time" never worked — the import-time `HF_HUB_OFFLINE=1` blocked it
-(audit CORE-32). Models are fetched explicitly with `ragout models pull`
+(audit CORE-32). Models are fetched explicitly with `basilisk models pull`
 (TZ C7.1); `translate_result()` reports `model_unavailable` instead of a
 silent raw-text fallback.
 Doctrine (2026-10-14): translation is precision, multilingual-e5 is the
@@ -410,7 +410,7 @@ book side, map entries stay convention-based
 Mental model (librarian): per query look at (prompt_lang, book_langs) —
 know both -> translate; model missing but existing -> download once to the
 HF shelf, reuse forever; language unknown entirely -> search raw, never
-break. Server startup pre-warms the shelf from LangMap (`ragout-server`)
+break. Server startup pre-warms the shelf from LangMap (`basilisk-server`)
 so the first query never stalls mid-request on a fresh machine.
 
 Term carry-through (2026-10-21, `carry_terms`). MarianMT paraphrases
@@ -437,15 +437,15 @@ out). Five uk queries (5-27 words) x uk->ru/en, result cache cleared:
 | 1 + 6 threads | int8 | 118 | 300 | same translations |
 
 Decision: greedy decoding by default; dynamic int8 (`torch.ao`
-quantize_dynamic on Linear) is opt-in (`RAGOUT_TRANSLATE_INT8=1`). int8
+quantize_dynamic on Linear) is opt-in (`BASILISK_TRANSLATE_INT8=1`). int8
 first shipped as default too, but its translations depend on the CPU's
 quantized engine: identical golden verdicts on Apple M (qnnpack), while
 the Linux x86 CI eval (fbgemm) moved "Чому long rest відновлює всі хіти…"
 down a rank (REGRESSION 1, still PASS) — production runs on x86, so the
-default stays fp32. `RAGOUT_TRANSLATE_BEAMS=0` restores the model's own
+default stays fp32. `BASILISK_TRANSLATE_BEAMS=0` restores the model's own
 6 beams. Threads: 1 -> p95 527, 2 -> 370, 4 -> 325,
 6 -> 290-300, 8 (torch default) -> 341: the efficiency cores slow it, so
-`RAGOUT_TORCH_THREADS` = performance cores is a deployment setting, not a
+`BASILISK_TORCH_THREADS` = performance cores is a deployment setting, not a
 code default. The criterion (p95 <= 300 ms, <= 30 words, warm) holds with
 int8 + 6 threads on this machine; the fp32 default measures p95 478 ms
 (411 ms at 4 threads) — int8 needs its own x86 golden run before it can

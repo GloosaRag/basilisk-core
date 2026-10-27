@@ -12,8 +12,8 @@ from unittest import mock
 import numpy as np
 import pymupdf
 
-from ragout import ingest, settings, store
-from ragout.settings import Settings
+from basilisk import ingest, settings, store
+from basilisk.settings import Settings
 
 BODY = ("Grappling. When you want to grab a creature or wrestle with it, you "
         "can use the Attack action to make a special melee attack. ") * 5
@@ -109,7 +109,7 @@ class SchemaTwoTest(unittest.TestCase):
 
 class IndexKeepsSchemaTwoTest(unittest.TestCase):
     def test_rows_use_chunk_ids_and_keep_label_offsets_bbox(self):
-        from ragout import index
+        from basilisk import index
 
         with tempfile.TemporaryDirectory() as tmp:
             s = Settings(data_dir=Path(tmp) / "data")

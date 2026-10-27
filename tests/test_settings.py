@@ -16,9 +16,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import retrieve, settings
-from ragout.decisions import cli_sink
-from ragout.settings import DEFAULT_EMBEDDING_MODEL, Settings
+from basilisk import retrieve, settings
+from basilisk.decisions import cli_sink
+from basilisk.settings import DEFAULT_EMBEDDING_MODEL, Settings
 
 
 class FromEnvTest(unittest.TestCase):
@@ -32,24 +32,24 @@ class FromEnvTest(unittest.TestCase):
         self.assertTrue(s.hf_offline)
 
     def test_env_overrides(self):
-        s = Settings.from_env(env={"RAGOUT_DATA_DIR": "/var/ragout",
-                                   "RAGOUT_EMBEDDING_MODEL": "m/x",
-                                   "RAGOUT_DECISION_LOG": "off",
-                                   "RAGOUT_HF_OFFLINE": "0"},
+        s = Settings.from_env(env={"BASILISK_DATA_DIR": "/var/basilisk",
+                                   "BASILISK_EMBEDDING_MODEL": "m/x",
+                                   "BASILISK_DECISION_LOG": "off",
+                                   "BASILISK_HF_OFFLINE": "0"},
                               cwd=Path("/srv/app"))
-        self.assertEqual(s.data_dir, Path("/var/ragout").resolve())
+        self.assertEqual(s.data_dir, Path("/var/basilisk").resolve())
         self.assertEqual(s.embedding_model, "m/x")
         self.assertFalse(s.decision_log)
         self.assertFalse(s.hf_offline)
 
     def test_relative_data_dir_resolves_against_cwd(self):
-        s = Settings.from_env(env={"RAGOUT_DATA_DIR": "store"},
+        s = Settings.from_env(env={"BASILISK_DATA_DIR": "store"},
                               cwd=Path("/srv/app"))
         self.assertEqual(s.data_dir, Path("/srv/app/store").resolve())
 
     def test_bad_bool_fails_loudly_with_value(self):
         with self.assertRaisesRegex(ValueError, "maybe"):
-            Settings.from_env(env={"RAGOUT_DECISION_LOG": "maybe"})
+            Settings.from_env(env={"BASILISK_DECISION_LOG": "maybe"})
 
     def test_blank_model_rejected(self):
         with self.assertRaises(ValueError):
@@ -59,7 +59,7 @@ class FromEnvTest(unittest.TestCase):
 class OverrideTest(unittest.TestCase):
     def test_override_restores_previous(self):
         before = settings.get_settings()
-        other = Settings(data_dir=Path("/tmp/ragout-other"))
+        other = Settings(data_dir=Path("/tmp/basilisk-other"))
         with settings.override(other):
             self.assertIs(settings.get_settings(), other)
         self.assertIs(settings.get_settings(), before)
@@ -114,7 +114,7 @@ class ManifestPathTest(unittest.TestCase):
     """Book paths survive moving the data dir (e.g. a /data volume)."""
 
     def test_written_relative_inside_data_dir_absolute_outside(self):
-        from ragout.index import manifest_book_path
+        from basilisk.index import manifest_book_path
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp) / "data"
             inside = data / "processed" / "b.jsonl"
@@ -125,7 +125,7 @@ class ManifestPathTest(unittest.TestCase):
                              str(outside.resolve()))
 
     def test_resolve_new_legacy_and_absolute_entries(self):
-        from ragout.retrieve import resolve_book_path
+        from basilisk.retrieve import resolve_book_path
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             data = root / "data"
@@ -139,8 +139,8 @@ class ManifestPathTest(unittest.TestCase):
             self.assertEqual(resolve_book_path(str(new), data), new)
 
     def test_moved_data_dir_still_resolves(self):
-        from ragout.index import manifest_book_path
-        from ragout.retrieve import resolve_book_path
+        from basilisk.index import manifest_book_path
+        from basilisk.retrieve import resolve_book_path
         with tempfile.TemporaryDirectory() as a, \
                 tempfile.TemporaryDirectory() as b:
             built = Path(a) / "data"

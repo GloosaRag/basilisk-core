@@ -7,17 +7,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ragout import index, retrieve, settings, store
-from ragout.api import (
+from basilisk import index, retrieve, settings, store
+from basilisk.api import (
     BriefRequest,
     IngestRequest,
     MissingCredentialsError,
     RagEngine,
     UnknownDomainError,
 )
-from ragout.credentials import Credentials
-from ragout.settings import Settings
-from ragout.studio import BRIEFING_TASK, briefing_passages, spread
+from basilisk.credentials import Credentials
+from basilisk.settings import Settings
+from basilisk.studio import BRIEFING_TASK, briefing_passages, spread
 from tests.test_documents_api import RULE, fake_encode, pdf_bytes
 
 

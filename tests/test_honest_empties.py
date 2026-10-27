@@ -14,10 +14,10 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, pipeline, retrieve, settings, store
-from ragout.api import IndexNotReadyError, RagEngine, SearchRequest
-from ragout.settings import Settings
-from ragout.store import IndexFormatError
+from basilisk import index, pipeline, retrieve, settings, store
+from basilisk.api import IndexNotReadyError, RagEngine, SearchRequest
+from basilisk.settings import Settings
+from basilisk.store import IndexFormatError
 
 
 def enc(texts):

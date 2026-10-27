@@ -9,11 +9,11 @@ import unittest
 
 from pydantic import ValidationError
 
-from ragout import followup
-from ragout.api import AskRequest, HistoryTurn, Ports, RagEngine
-from ragout.credentials import Credentials
-from ragout.followup import Turn
-from ragout.llm import build_answer_prompts
+from basilisk import followup
+from basilisk.api import AskRequest, HistoryTurn, Ports, RagEngine
+from basilisk.credentials import Credentials
+from basilisk.followup import Turn
+from basilisk.llm import build_answer_prompts
 
 HIT = {"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
        "metadata": {"sourcebook": "srd51", "page": 74, "page_type": "Content",

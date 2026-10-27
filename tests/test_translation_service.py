@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ragout import retrieve, settings, translate
-from ragout.settings import Settings
+from basilisk import retrieve, settings, translate
+from basilisk.settings import Settings
 
 QUERY = "Які підкласи є у жерця"
 
@@ -43,7 +43,7 @@ class ServiceTest(unittest.TestCase):
         self.tok = FakeTokenizer()
 
     def use(self, **kw):
-        s = Settings(data_dir=Path("/tmp/ragout-test-data"), **kw)
+        s = Settings(data_dir=Path("/tmp/basilisk-test-data"), **kw)
         ctx = settings.override(s)
         ctx.__enter__()
         self.addCleanup(ctx.__exit__, None, None, None)
@@ -208,18 +208,18 @@ class SettingsTest(unittest.TestCase):
                          (1, False, 2000, None))
 
     def test_env_values(self):
-        s = Settings.from_env({"RAGOUT_TRANSLATE_BEAMS": "0",
-                               "RAGOUT_TRANSLATE_INT8": "1",
-                               "RAGOUT_TRANSLATE_BUDGET_MS": "0",
-                               "RAGOUT_TORCH_THREADS": "6"}, cwd=Path("/tmp"))
+        s = Settings.from_env({"BASILISK_TRANSLATE_BEAMS": "0",
+                               "BASILISK_TRANSLATE_INT8": "1",
+                               "BASILISK_TRANSLATE_BUDGET_MS": "0",
+                               "BASILISK_TORCH_THREADS": "6"}, cwd=Path("/tmp"))
         self.assertEqual((s.translate_beams, s.translate_int8,
                           s.translate_budget_ms, s.torch_threads),
                          (None, True, 0, 6))
 
     def test_junk_fails_loudly(self):
-        for name, value in (("RAGOUT_TRANSLATE_BEAMS", "many"),
-                            ("RAGOUT_TRANSLATE_BUDGET_MS", "-1"),
-                            ("RAGOUT_TORCH_THREADS", "2.5")):
+        for name, value in (("BASILISK_TRANSLATE_BEAMS", "many"),
+                            ("BASILISK_TRANSLATE_BUDGET_MS", "-1"),
+                            ("BASILISK_TORCH_THREADS", "2.5")):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 Settings.from_env({name: value}, cwd=Path("/tmp"))
 

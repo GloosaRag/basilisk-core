@@ -1,4 +1,4 @@
-"""Adapter registry: built-ins and plugins via the `ragout.adapters` group.
+"""Adapter registry: built-ins and plugins via the `basilisk.adapters` group.
 
 An entry point may name a DomainAdapter instance or a zero-arg factory
 returning one. A plugin that fails to load is logged and skipped (one broken
@@ -17,7 +17,7 @@ from .model import DomainAdapter
 
 log = logging.getLogger(__name__)
 
-ENTRY_POINT_GROUP = "ragout.adapters"
+ENTRY_POINT_GROUP = "basilisk.adapters"
 
 _lock = threading.RLock()
 _adapters: dict[str, DomainAdapter] = {}
@@ -90,7 +90,7 @@ DomainRef = str | None | _OnlyDomain
 
 def resolve_adapter(adapter_id: str | None) -> DomainAdapter:
     """Explicit id -> that adapter; None -> Settings.default_domain
-    (RAGOUT_DOMAIN), else the only registered adapter.
+    (BASILISK_DOMAIN), else the only registered adapter.
 
     Zero or several adapters with nothing configured fails loudly listing
     the choices: the core never guesses a domain (ADR-0002 §5).

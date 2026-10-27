@@ -64,7 +64,7 @@ class CancelToken:
             raise OperationCancelled(reason, stage)
 
 
-_CURRENT: ContextVar[CancelToken | None] = ContextVar("ragout_cancel",
+_CURRENT: ContextVar[CancelToken | None] = ContextVar("basilisk_cancel",
                                                       default=None)
 
 

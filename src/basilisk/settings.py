@@ -3,28 +3,28 @@
 Why: paths used to be module constants relative to the process cwd
 ("data/index/chroma"), so a server started from another directory silently
 opened an empty index (audit CORE-45). Settings resolve to absolute paths
-once, from explicit arguments or RAGOUT_* env vars, and every reader asks
+once, from explicit arguments or BASILISK_* env vars, and every reader asks
 get_settings() at call time. Importing this module has no side effects:
 nothing here writes os.environ.
 
 Env vars (all optional):
-  RAGOUT_DATA_DIR         data root; default <cwd>/data, resolved absolute
-  RAGOUT_EMBEDDING_MODEL  encoder used for both indexing and queries
-  RAGOUT_DECISION_LOG     1/0 — CLIs append Jev decisions to decisions.jsonl
+  BASILISK_DATA_DIR         data root; default <cwd>/data, resolved absolute
+  BASILISK_EMBEDDING_MODEL  encoder used for both indexing and queries
+  BASILISK_DECISION_LOG     1/0 — CLIs append Jev decisions to decisions.jsonl
                           (the library itself records nothing: decisions.py)
-  RAGOUT_DOMAIN           domain used when a caller names none (ADR-0002);
+  BASILISK_DOMAIN           domain used when a caller names none (ADR-0002);
                           unset -> the only registered domain
-  RAGOUT_HF_OFFLINE       1/0 — models load from the local HF cache only
+  BASILISK_HF_OFFLINE       1/0 — models load from the local HF cache only
                           (a missing model fails loudly / falls back, no
                           surprise download mid-request); 0 allows downloads
-  RAGOUT_TRANSLATE_BEAMS  MarianMT beam count; default 1 (greedy), 0 -> the
+  BASILISK_TRANSLATE_BEAMS  MarianMT beam count; default 1 (greedy), 0 -> the
                           model's own (6); measured in ARCHITECTURE §5
-  RAGOUT_TRANSLATE_INT8   1/0 — dynamic int8 quantization of MarianMT
+  BASILISK_TRANSLATE_INT8   1/0 — dynamic int8 quantization of MarianMT
                           (default 0: translations differ by CPU engine)
-  RAGOUT_TRANSLATE_BUDGET_MS  time for all fan-out translations of one
+  BASILISK_TRANSLATE_BUDGET_MS  time for all fan-out translations of one
                           request (default 2000); later targets get the raw query;
                           0 = no limit
-  RAGOUT_TORCH_THREADS    torch intra-op threads; unset or 0 -> torch default
+  BASILISK_TORCH_THREADS    torch intra-op threads; unset or 0 -> torch default
 """
 
 from __future__ import annotations
@@ -121,31 +121,31 @@ class Settings:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None,
                  cwd: Path | None = None) -> Settings:
-        """Build from RAGOUT_* vars; relative data dirs anchor at `cwd`."""
+        """Build from BASILISK_* vars; relative data dirs anchor at `cwd`."""
         env = os.environ if env is None else env
         base = Path.cwd() if cwd is None else Path(cwd)
-        raw_dir = env.get("RAGOUT_DATA_DIR", "").strip()
+        raw_dir = env.get("BASILISK_DATA_DIR", "").strip()
         data_dir = Path(raw_dir).expanduser() if raw_dir else base / "data"
         if not data_dir.is_absolute():
             data_dir = base / data_dir
-        model = env.get("RAGOUT_EMBEDDING_MODEL", "").strip()
+        model = env.get("BASILISK_EMBEDDING_MODEL", "").strip()
         return cls(
             data_dir=data_dir,
             embedding_model=model or DEFAULT_EMBEDDING_MODEL,
-            decision_log=_env_bool("RAGOUT_DECISION_LOG",
-                                   env.get("RAGOUT_DECISION_LOG"), True),
-            hf_offline=_env_bool("RAGOUT_HF_OFFLINE",
-                                 env.get("RAGOUT_HF_OFFLINE"), True),
-            default_domain=env.get("RAGOUT_DOMAIN", "").strip() or None,
-            translate_beams=_env_int("RAGOUT_TRANSLATE_BEAMS",
-                                     env.get("RAGOUT_TRANSLATE_BEAMS"), 1) or None,
-            translate_int8=_env_bool("RAGOUT_TRANSLATE_INT8",
-                                     env.get("RAGOUT_TRANSLATE_INT8"), False),
+            decision_log=_env_bool("BASILISK_DECISION_LOG",
+                                   env.get("BASILISK_DECISION_LOG"), True),
+            hf_offline=_env_bool("BASILISK_HF_OFFLINE",
+                                 env.get("BASILISK_HF_OFFLINE"), True),
+            default_domain=env.get("BASILISK_DOMAIN", "").strip() or None,
+            translate_beams=_env_int("BASILISK_TRANSLATE_BEAMS",
+                                     env.get("BASILISK_TRANSLATE_BEAMS"), 1) or None,
+            translate_int8=_env_bool("BASILISK_TRANSLATE_INT8",
+                                     env.get("BASILISK_TRANSLATE_INT8"), False),
             translate_budget_ms=_env_int(
-                "RAGOUT_TRANSLATE_BUDGET_MS",
-                env.get("RAGOUT_TRANSLATE_BUDGET_MS"), 2000) or 0,
-            torch_threads=_env_int("RAGOUT_TORCH_THREADS",
-                                   env.get("RAGOUT_TORCH_THREADS"), None) or None,
+                "BASILISK_TRANSLATE_BUDGET_MS",
+                env.get("BASILISK_TRANSLATE_BUDGET_MS"), 2000) or 0,
+            torch_threads=_env_int("BASILISK_TORCH_THREADS",
+                                   env.get("BASILISK_TORCH_THREADS"), None) or None,
         )
 
 

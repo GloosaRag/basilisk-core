@@ -1,4 +1,4 @@
-"""Unit tests for ragout.ingest pure helpers + parse_pdf resource safety."""
+"""Unit tests for basilisk.ingest pure helpers + parse_pdf resource safety."""
 
 import sys
 import unittest
@@ -10,8 +10,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from ragout import ingest
-from ragout.ingest import (
+from basilisk import ingest
+from basilisk.ingest import (
     _glue_headings,
     clean_block,
     clean_page_blocks,
@@ -235,7 +235,7 @@ class ParsePdfClosesDocTest(unittest.TestCase):
     def test_doc_closed_on_success(self):
         doc = self._fake_doc()
         with patch.object(ingest.pymupdf, "open", return_value=doc), \
-             patch("ragout.decide.scan_matter_boundaries", return_value={}), \
+             patch("basilisk.decide.scan_matter_boundaries", return_value={}), \
              patch.object(ingest, "chunk_text", return_value=["chunk"]):
             ingest.parse_pdf("dummy.pdf", system="dnd-5e", sourcebook="t")
         doc.close.assert_called_once_with()
@@ -244,7 +244,7 @@ class ParsePdfClosesDocTest(unittest.TestCase):
         # MagicMock page.rect.height breaks the margin math -> fail-safe path.
         doc = self._fake_doc()
         with patch.object(ingest.pymupdf, "open", return_value=doc), \
-             patch("ragout.decide.scan_matter_boundaries", return_value={}):
+             patch("basilisk.decide.scan_matter_boundaries", return_value={}):
             chunks = ingest.parse_pdf("dummy.pdf", system="dnd-5e", sourcebook="t")
         self.assertTrue(chunks)
         self.assertTrue(chunks[0]["text"].startswith("Rule text"))
@@ -252,7 +252,7 @@ class ParsePdfClosesDocTest(unittest.TestCase):
     def test_doc_closed_on_exception(self):
         doc = self._fake_doc()
         with patch.object(ingest.pymupdf, "open", return_value=doc), \
-             patch("ragout.decide.scan_matter_boundaries", return_value={}), \
+             patch("basilisk.decide.scan_matter_boundaries", return_value={}), \
              patch.object(ingest, "chunk_text", side_effect=RuntimeError("boom")):
             with self.assertRaises(RuntimeError):
                 ingest.parse_pdf("dummy.pdf", system="dnd-5e", sourcebook="t")

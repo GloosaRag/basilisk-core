@@ -1,4 +1,4 @@
-# Gap analysis — Glossa vs the TTRPG specs (D&D only)
+# Gap analysis — Basilisk vs the TTRPG specs (D&D only)
 
 Against `docs/TZ_TTRPG_Core_Architecture_RU.md` (CA) and
 TZ_AI_TTRPG_Expansion v1.1 (EX). Evidence: `current-state.md` (same date,
@@ -14,7 +14,7 @@ Statuses below were written against the commits and runs in
 `current-state.md` §0 (core `8b6099c7e6f1`, server `300a52b48dfb`, client
 `1bb2c8b95b8f`). Core and server rows are **verified** by local runs and
 CI; client rows are **reported** (CI only). Master ТЗ v2.0
-(`~/Desktop/ТЗ/Ragout_Master_TZ_v2_0_RU.md`) is now the work plan: its
+(`~/Desktop/ТЗ/Basilisk_Master_TZ_v2_0_RU.md`) is now the work plan: its
 task IDs replace the priorities and ADR candidates below, and DEC-09
 overrides ADR candidate 0008 — Notebook is **not** renamed to Campaign;
 Workspace becomes the tenant boundary (P01.M02) and Campaign a separate
@@ -65,7 +65,7 @@ not to the core as §5 below proposed.
 - Prep pack / session summary should reuse the briefing path
   (`RagEngine.brief`) instead of a new generation pipeline.
 - Notebook search/ask and conversation ask already share `core_request`
-  (`server/src/ragout_server/api/notebooks.py`); campaign scope must plug
+  (`server/src/basilisk_server/api/notebooks.py`); campaign scope must plug
   into that one function, not fork it.
 
 ## 3. Top 10 risks (impact × evidence)
@@ -83,7 +83,7 @@ not to the core as §5 below proposed.
 5. **No backups, staging or deploy pipeline** (Observed absence): user
    data and uploads have no recovery path.
 6. **Untrusted PDFs parsed without page cap or sandbox** (Observed
-   `src/ragout/ingest.py` loops over all pages): resource exhaustion or
+   `src/basilisk/ingest.py` loops over all pages): resource exhaustion or
    parser exploit in the worker.
 7. **Index in RAM per process, full rewrite per upload** (Observed
    `store.py:207`): fine now, degrades with uploads; no trigger defined.
@@ -118,7 +118,7 @@ not to the core as §5 below proposed.
 **Rules Engine foundation in the core** — independent of the campaign
 decision, P0 in both specs, no data model or API change required:
 
-- `ragout/rules/` (or a sibling package): ruleset ids `5e-2014` /
+- `basilisk/rules/` (or a sibling package): ruleset ids `5e-2014` /
   `5e-2024`; ability modifier, proficiency bonus by level, dice notation
   parser (`NdM±K`, bounded), advantage/disadvantage, roll records with
   formula and components; RNG injected (CSPRNG by default).

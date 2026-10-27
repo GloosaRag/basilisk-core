@@ -9,8 +9,8 @@ translation fan-out off (seen: a venv upgraded in place lost the
 import unittest
 from unittest import mock
 
-from ragout import index, language, retrieve
-from ragout.api import RagEngine
+from basilisk import index, language, retrieve
+from basilisk.api import RagEngine
 
 
 def broken(text):
@@ -30,7 +30,7 @@ class ProbeTest(unittest.TestCase):
         with mock.patch.object(RagEngine, "status", return_value=status), \
                 mock.patch.object(index, "load_encoder"), \
                 mock.patch.object(language, "_fast_langdetect", broken), \
-                self.assertLogs("ragout.api", "WARNING") as logs:
+                self.assertLogs("basilisk.api", "WARNING") as logs:
             report = RagEngine().warmup()
         self.assertFalse(report.language)
         self.assertIn("language failed (ModuleNotFoundError)", "".join(logs.output))

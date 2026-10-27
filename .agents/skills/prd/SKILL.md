@@ -1,9 +1,9 @@
 ---
 name: prd
-description: "Write a Product Requirements Document for a ragout feature (core engine or a domain adapter) using an 8-section template: summary, contacts, background, objective with measurable key results, segments, value propositions, solution, release. Use when the user asks for a PRD, a feature spec, or to review an existing PRD. Output feeds the `create-plan` skill."
+description: "Write a Product Requirements Document for a basilisk feature (core engine or a domain adapter) using an 8-section template: summary, contacts, background, objective with measurable key results, segments, value propositions, solution, release. Use when the user asks for a PRD, a feature spec, or to review an existing PRD. Output feeds the `create-plan` skill."
 ---
 
-# Create a Product Requirements Document (ragout)
+# Create a Product Requirements Document (basilisk)
 
 ## Purpose
 
@@ -40,7 +40,7 @@ will not be built, and anything vague here becomes a clarifying question later.
    - 7.2 Key features — each with acceptance criteria
    - 7.3 Technology (only if relevant; name the module: `ingest`, `index`,
      `retrieve`, `translate`, `decide`, `llm`, `pipeline`; web/API → the
-     `ragout-server` repo)
+     `basilisk-server` repo)
    - 7.4 Assumptions — what we believe but have not measured
    - 7.5 Fail-safe behavior — what happens when a model, detector, gate or
      provider fails (the raw-query path must keep working)

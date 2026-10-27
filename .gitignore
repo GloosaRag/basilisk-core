@@ -14,7 +14,7 @@ wheels/
 .env.*
 !.env.example
 
-# Ragout data (books, uploads, processed chunks, local index are NOT
+# Basilisk data (books, uploads, processed chunks, local index are NOT
 # committed). Everything under data/ is ignored except .gitkeep markers.
 data/**
 !data/**/
@@ -26,7 +26,7 @@ data/**
 # Scratch playground (one-off probes, never committed)
 scratch/
 
-# Ragout roadmap + design notes (shared, committed)
+# Basilisk roadmap + design notes (shared, committed)
 # (Personal scratch stays out: use scratch/ or local notes)
 
 # OpenCode environment

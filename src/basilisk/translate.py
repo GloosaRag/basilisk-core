@@ -81,7 +81,7 @@ MAX_INPUT_TOKENS = 128
 # Negative cache (C7.3): a load that failed SLOWLY (network timeout,
 # broken weights) is not retried for LOAD_RETRY_S, so every query does not
 # pay it again. A fast failure (offline cache miss, ~1 ms) is retried at
-# once, so `ragout models pull` is picked up without waiting.
+# once, so `basilisk models pull` is picked up without waiting.
 LOAD_RETRY_S = 60.0
 SLOW_FAILURE_S = 0.25
 _failed_at: dict[tuple[str, str], float] = {}
@@ -123,7 +123,7 @@ def _load_marianmt(src: str, tgt: str):
 
     Cache-only while Settings.hf_offline (default): an uncached pair
     lands in the except branch below and the query falls back to the raw
-    text (fail-safe). Downloads need RAGOUT_HF_OFFLINE=0 (explicit
+    text (fail-safe). Downloads need BASILISK_HF_OFFLINE=0 (explicit
     `models pull` step: task C7.1).
     """
     model_id = model_for(src, tgt)
@@ -180,7 +180,7 @@ _threads_set: int | None = None
 
 
 def _apply_threads(n: int | None) -> None:
-    """torch intra-op threads (RAGOUT_TORCH_THREADS), once per process.
+    """torch intra-op threads (BASILISK_TORCH_THREADS), once per process.
 
     torch defaults to every core; a server with several workers then
     oversubscribes the CPU. None leaves torch's default.
@@ -195,7 +195,7 @@ def _apply_threads(n: int | None) -> None:
 
 
 def _quantize(model, label: str):
-    """Dynamic int8 quantization of the Linear layers (RAGOUT_TRANSLATE_INT8).
+    """Dynamic int8 quantization of the Linear layers (BASILISK_TRANSLATE_INT8).
 
     Fail-safe: no quantized engine on this CPU -> the fp32 model, warned.
     Only a real torch module is touched; torch is already loaded by

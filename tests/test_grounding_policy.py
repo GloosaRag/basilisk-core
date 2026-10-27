@@ -13,10 +13,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import llm
-from ragout.api import AskRequest, Ports, RagEngine
-from ragout.credentials import Credentials
-from ragout.domain import GroundingPolicy, get_adapter, register, unregister
+from basilisk import llm
+from basilisk.api import AskRequest, Ports, RagEngine
+from basilisk.credentials import Credentials
+from basilisk.domain import GroundingPolicy, get_adapter, register, unregister
 from toy_domain import TOY
 
 CTX = [{"id": "t-1", "text": "The limit is 5 users.",

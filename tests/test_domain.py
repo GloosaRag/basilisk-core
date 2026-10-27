@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout.domain import (
+from basilisk.domain import (
     DomainAdapter,
     GroundingPolicy,
     get_adapter,
@@ -142,9 +142,9 @@ class DiscoveryTest(unittest.TestCase):
         self.addCleanup(unregister, "toy-factory")
         with patch.object(registry, "_discovered", False), \
                 patch.object(registry, "entry_points",
-                             lambda group: eps if group == "ragout.adapters"
+                             lambda group: eps if group == "basilisk.adapters"
                              else []), \
-                self.assertLogs("ragout.domain.registry", "WARNING") as logs:
+                self.assertLogs("basilisk.domain.registry", "WARNING") as logs:
             ids = [a.id for a in list_adapters()]
         self.assertIn("toy-docs", ids)
         self.assertIn("toy-factory", ids)

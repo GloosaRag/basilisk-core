@@ -1,7 +1,7 @@
 """Translation eval: every golden_qa query + its translations + recall.
 
 For each eval entry: translate the query into every other index language
-(via ragout.translate, live MarianMT), run hybrid_search (baseline) and
+(via basilisk.translate, live MarianMT), run hybrid_search (baseline) and
 fanout_search, and report needle recall side by side. Read-only: no code
 or index mutation.
 
@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 # Anchored at the repo, not the cwd (C11.6: it only worked from the root
-# and read data/index/meta.json past RAGOUT_DATA_DIR).
+# and read data/index/meta.json past BASILISK_DATA_DIR).
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
@@ -33,8 +33,8 @@ def needle_recall(hits: list[dict], needles: list[str]) -> tuple[int, int]:
 
 def run_entry(entry: dict, index_langs: list[str]) -> dict:
     """One eval entry: translations + baseline/fanout recall. Never raises."""
-    from ragout.retrieve import fanout_search, hybrid_search
-    from ragout.translate import translate
+    from basilisk.retrieve import fanout_search, hybrid_search
+    from basilisk.translate import translate
 
     q = entry.get("query", "")
     qlang = (entry.get("lang") or "uk").lower()
@@ -96,7 +96,7 @@ def main() -> None:
 
     import json as _json
 
-    from ragout import settings
+    from basilisk import settings
 
     settings.configure(settings.Settings.from_env(cwd=PROJECT_ROOT))
     entries = _json.loads(EVALS.read_text(encoding="utf-8"))

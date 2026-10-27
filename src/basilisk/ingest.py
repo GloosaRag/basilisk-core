@@ -757,14 +757,14 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
 def main(argv: list[str] | None = None) -> None:
     """CLI: PDF -> <processed_dir>/<source-id>.jsonl for one domain.
 
-    Example: python -m ragout.ingest data/raw/Book.pdf --source-id book
+    Example: python -m basilisk.ingest data/raw/Book.pdf --source-id book
     The source id lands in every chunk id, so it is explicit (no default):
     the old CLI wrote every book as "srd51" over the SRD file (CORE-56).
     """
     import argparse
     import logging as _logging
 
-    # CLI only: .env -> process env (keys, RAGOUT_*). The library itself
+    # CLI only: .env -> process env (keys, BASILISK_*). The library itself
     # never loads .env, so an importing server never inherits these keys.
     from dotenv import load_dotenv
 
@@ -779,7 +779,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--source-id", required=True,
                         help="short book id, e.g. mybook (lowercase, -, _)")
     parser.add_argument("--domain", default=None,
-                        help="domain id; default: RAGOUT_DOMAIN, else the "
+                        help="domain id; default: BASILISK_DOMAIN, else the "
                              "only registered domain")
     parser.add_argument("--out", default=None,
                         help="output JSONL (default: "

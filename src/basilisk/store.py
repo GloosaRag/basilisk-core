@@ -196,7 +196,7 @@ def read_manifest(meta_path: Path) -> dict[str, Any]:
         raise IndexFormatError(
             f"index manifest missing or invalid at {meta_path} "
             f"({type(e).__name__}); build the index first: "
-            "ragout index CHUNKS.jsonl") from None
+            "basilisk index CHUNKS.jsonl") from None
     return manifest
 
 
@@ -236,7 +236,7 @@ def load_build(index_dir: Path, build_id: str) -> ExactStore:
     except (OSError, ValueError, KeyError) as e:
         raise IndexFormatError(
             f"index build {build_id} unreadable at {path} "
-            f"({type(e).__name__}); rebuild: ragout index CHUNKS.jsonl") from None
+            f"({type(e).__name__}); rebuild: basilisk index CHUNKS.jsonl") from None
     return ExactStore(build_id, vectors, rows)
 
 
@@ -277,13 +277,13 @@ def open_store(index_dir: Path, meta_path: Path,
     if manifest.get("format") != MANIFEST_FORMAT:
         raise IndexFormatError(
             f"index at {meta_path} is format {manifest.get('format', 1)}, "
-            f"this core reads format {MANIFEST_FORMAT}: run `ragout index "
-            "--migrate` (keeps the vectors) or rebuild with `ragout index`")
+            f"this core reads format {MANIFEST_FORMAT}: run `basilisk index "
+            "--migrate` (keeps the vectors) or rebuild with `basilisk index`")
     if expected_model and manifest.get("model") != expected_model:
         raise IndexFormatError(
             f"index built with {manifest.get('model')!r}, settings use "
             f"{expected_model!r}: rebuild the index or set "
-            "RAGOUT_EMBEDDING_MODEL to the index model")
+            "BASILISK_EMBEDDING_MODEL to the index model")
     build_id = str(manifest["build"])
     key = f"{index_dir}::{build_id}"
     with _lock:

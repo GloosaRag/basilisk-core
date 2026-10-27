@@ -1,7 +1,7 @@
 """Importing the core must not change the host process.
 
 Guards audit CORE-02: library modules used to call load_dotenv() and set
-HF_HUB_OFFLINE at import, so a server importing ragout silently inherited
+HF_HUB_OFFLINE at import, so a server importing basilisk silently inherited
 the core repo's .env keys (and paid API access) and a process-wide HF flag.
 Runs in a subprocess so module import is real, not cached by other tests.
 """
@@ -20,8 +20,8 @@ import dotenv
 calls = []
 dotenv.load_dotenv = lambda *a, **k: calls.append(1) or False
 sys.path.insert(0, sys.argv[1])
-import ragout.decide, ragout.index, ragout.llm, ragout.pipeline
-import ragout.retrieve, ragout.translate
+import basilisk.decide, basilisk.index, basilisk.llm, basilisk.pipeline
+import basilisk.retrieve, basilisk.translate
 print(len(calls), os.environ.get("HF_HUB_OFFLINE", "<unset>"))
 """
 
