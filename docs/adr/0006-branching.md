@@ -39,3 +39,18 @@ could not trigger CI. The team is small and works on `development` daily.
   pin (core v0.1.0 … v0.4.0 so far).
 - Branch protection needs a paid plan for private repos; until then the
   policy check is visible but not enforced by GitHub.
+
+## Amendment 2026-10-27: core pre-releases
+
+- **Context:** under Master ТЗ v2.0 almost every P01 task changes core and
+  server together. A production release per task meant a PR into `main`
+  per task, while nothing is deployed before P12 (DEC-17).
+- **Decision (owner):** the core publishes pre-release tags
+  `vX.Y.Z-rc.N` on `development` for the server to pin; production
+  releases `vX.Y.Z` go through `main` once per phase gate, for all three
+  repos. Rules: `docs/branching.md`.
+- **Impact:** the P00 rule "the server pins a published, immutable core
+  artifact" still holds — a tag plus the commit hash in uv.lock;
+  basilisk-server `tests/test_core_pin.py` accepts `-rc.N`. Core PR #45
+  (v0.7.0) was closed unmerged; v0.7.0 ships at the P01 gate.
+

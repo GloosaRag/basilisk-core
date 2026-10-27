@@ -36,6 +36,16 @@ main                          ──merge──▶ development   back-merge afte
   4. tag `vX.Y.Z` on the merge commit in `main` (basilisk-server pins core
      tags);
   5. back-merge `main → development`.
+- **Core pre-releases (decision 2026-10-27).** Until a phase gate the
+  server needs core changes faster than production releases make sense
+  (nothing is deployed before P12). After a core task the server depends
+  on: on `development`, bump the core version to `X.Y.Z-rc.N` (PEP 440
+  `X.Y.ZrcN`), add the CHANGELOG entry and tag `vX.Y.Z-rc.N` on that
+  commit — no release branch, no PR into `main`. basilisk-server pins the
+  rc tag (uv.lock records its commit hash). The production release
+  `vX.Y.Z` goes through `main` once per phase gate, for all three repos
+  together. Only the core gets rc tags: a server or client tag `v*.*.*`
+  would publish an image.
 - **Hotfix:** `hotfix/<slug>` from `main` → PR to `main` → tag a patch
   version → back-merge `main → development`.
 - **Where is my task?** Labels set by `promotion-labels`:

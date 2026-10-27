@@ -1,9 +1,12 @@
 # Changelog
 
 All notable changes to the basilisk core. Versions are git tags on `main`
-(`vX.Y.Z`); basilisk-server pins them. Release flow: `docs/branching.md`.
+(`vX.Y.Z`), pre-releases `vX.Y.Z-rc.N` on `development`; basilisk-server
+pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
+
+## [0.7.0-rc.1] — 2026-10-27 (pre-release: tag on `development`)
 
 ### Changed (breaking)
 - **Every `RagEngine` data call takes a required `context:
