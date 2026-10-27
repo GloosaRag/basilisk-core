@@ -1,4 +1,4 @@
-"""Unit tests for ragout.decide.route() — pure policy, no API calls."""
+"""Unit tests for basilisk.decide.route() — pure policy, no API calls."""
 
 import sys
 import unittest
@@ -12,7 +12,7 @@ if str(SRC) not in sys.path:
 
 from typesafe_sdk import TypeSafeNotFoundError, TypeSafeRateLimitError
 
-from ragout.decide import THRESHOLDS, _call, route
+from basilisk.decide import THRESHOLDS, _call, route
 
 
 def answers(**overrides):

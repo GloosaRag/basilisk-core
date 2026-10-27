@@ -13,8 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import ingest
-from ragout.domain import TextProfile, get_adapter
+from basilisk import ingest
+from basilisk.domain import TextProfile, get_adapter
 from toy_domain import TOY
 
 LEGAL = TextProfile(entry_end=".", bullets=("▪", "(a)"), heading_max_chars=120)

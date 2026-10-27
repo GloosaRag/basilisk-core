@@ -92,7 +92,7 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 - `DONE` | Direct MarianMT (Helsinki-NLP opus-mt, all 6 ordered uk/ru/en
   pairs, local CPU, no pivot) behind `Translator` protocol
-  (`src/ragout/translate.py`); unknown pair/model failure -> raw query,
+  (`src/basilisk/translate.py`); unknown pair/model failure -> raw query,
   never raises; `torch.no_grad` + truncation cap
 - `DONE` | `fanout_search()` in retrieve.py: books -> distinct LangMap langs,
   equal width split (`sum(k)==width`, Jev cost never grows), round-robin
@@ -102,7 +102,7 @@ Architecture ideas live in `ARCHITECTURE.md`.
   on numpy 2); fasttext+sentencepiece+transformers declared, Argos removed
 - `DONE` | Translation models cached on the HF Hub shelf. Correction
   (2026-10-25): auto-download never worked (import-time HF_HUB_OFFLINE=1,
-  audit CORE-32); downloads now need `RAGOUT_HF_OFFLINE=0`; explicit
+  audit CORE-32); downloads now need `BASILISK_HF_OFFLINE=0`; explicit
   `models pull` = TZ task C7.1
 - `DONE` | Measured: UA cleric recall 0/4 -> 4/4 (p.105 #2 + p.107 #4);
   golden_qa parity (no regression); prompt softened (skip silently +
@@ -164,6 +164,20 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - Evals: pipeline scoped/all SAME 37 BETTER 2 REGRESSION 0 (PASS 24/39
   with retrieval-level negatives); 373 -> 539 unit tests
 
+## Doing: notebooks and own sources — core (MVP, 2026-10-27)
+
+- `DONE` | Notebook isolation in the store (A4.3) · documents without a
+  rebuild (A4.2) · `ingest_document` as a library (A2.1) ·
+  `RagEngine.ingest/list_documents/delete_document` (A10.1) — ADR-0007
+- `DONE` | SRD 5.1 eval (2026-10-27): pipeline scoped and all SAME 37
+  BETTER 2 REGRESSION 0 (PASS 24/39, same as before). Live smoke with the
+  real models: 3-page PDF ingested in 7.5 s (29 chunks), a UA query finds
+  it in its notebook only; delete restores the 2643-chunk library
+- `DONE` | basilisk-server: Postgres, accounts, notebooks, uploads + arq
+  worker, conversations on these calls (frontend waits for the new design)
+- `DONE` | Conversation history (A7.4): follow-up rewrite for retrieval,
+  last turns in the answer prompt; empty history = unchanged prompt
+
 ## Next
 
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
@@ -180,8 +194,8 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `TODO` | Stopwords follow-up: shipped stopwordsiso+keep-list, harness
   verdict neutral — keep on ~zero cost/risk, kill criterion stays armed
 - `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
-  backend in `ragout-server`, UI in `ragout-client` (ADR-0001). The core
-  only guarantees `ragout.api.RagEngine` as their entry point.
+  backend in `basilisk-server`, UI in `basilisk-client` (ADR-0001). The core
+  only guarantees `basilisk.api.RagEngine` as their entry point.
 - `DOING` | **Step 7 — Answer harness L1** — `evals/answers.py` shipped
   (C11.7); next: record answers once (`--record`, maintainer's key, paid)
   and add `answer_needles` / `correction_needles` to the golden set

@@ -1,9 +1,9 @@
 ---
 name: create-plan
-description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list in Markdown. Phases are independent and each delivers a working, demonstrable result; Phase 1 is a tracer bullet (thinnest end-to-end path). Work inside a phase is test-first with unittest, and every phase ends with a real verification run (CLI, server request, or eval harness). Use when the user asks to plan a PRD or break a feature into tasks.
+description: Turn an existing basilisk PRD (docs/prd/*.md) into a phased task list in Markdown. Phases are independent and each delivers a working, demonstrable result; Phase 1 is a tracer bullet (thinnest end-to-end path). Work inside a phase is test-first with unittest, and every phase ends with a real verification run (CLI, server request, or eval harness). Use when the user asks to plan a PRD or break a feature into tasks.
 ---
 
-# Generate a Phased Task List from a PRD (ragout)
+# Generate a Phased Task List from a PRD (basilisk)
 
 ## Output
 
@@ -27,11 +27,11 @@ description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list
    unittest. Every phase ends with a verification task that actually runs
    the delivered slice:
    - core/retrieval → `uv run python ask.py "<query>"` or
-     `uv run python -m ragout.retrieve "<query>"`, plus
+     `uv run python -m basilisk.retrieve "<query>"`, plus
      `uv run python evals/run.py --quiet` with zero REGRESSION;
    - language handling → also `scripts/eval_lang_gap.py`;
-   - web/API work does not belong here — plan it in `ragout-server` /
-     `ragout-client`; the core's contract to them is `run_query`.
+   - web/API work does not belong here — plan it in `basilisk-server` /
+     `basilisk-client`; the core's contract to them is `run_query`.
    If nothing is runnable, stop and ask. A phase is not done until verification ran and passed.
 5. **Respect the record.** Before planning, read `TODO.md` (don't redo DONE
    work), `ARCHITECTURE.md` §4/§5 (killed experiments — don't plan them
@@ -49,7 +49,7 @@ description: Turn an existing ragout PRD (docs/prd/*.md) into a phased task list
   no polish — but real, not mocked.
 - **≤5 tasks per phase**, the last being verification.
 - **Core before consumers:** a change to `run_query`/`QueryResult` lands
-  here first, then `ragout-server`, then `ragout-client`.
+  here first, then `basilisk-server`, then `basilisk-client`.
 - **Fail-safe is part of done:** any new model/detector/provider/gate call has
   a task proving the raw-query fallback still works when it fails.
 
@@ -102,7 +102,7 @@ Source PRD: `docs/prd/prd-<feature>.md`
 
 ## Relevant Files
 - `tests/test_<area>.py` — unit tests (create first)
-- `src/ragout/<module>.py` — implementation
+- `src/basilisk/<module>.py` — implementation
 - `evals/golden_qa.json` — new eval entries (if the PRD asks)
 
 ### Notes

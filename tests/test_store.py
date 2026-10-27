@@ -14,9 +14,9 @@ from unittest import mock
 
 import numpy as np
 
-from ragout import index, retrieve, settings, store
-from ragout.settings import Settings
-from ragout.store import ExactStore, IndexFormatError, Row
+from basilisk import index, retrieve, settings, store
+from basilisk.settings import Settings
+from basilisk.store import ExactStore, IndexFormatError, Row
 
 DIM = 8
 
@@ -80,7 +80,7 @@ class ExactStoreTest(unittest.TestCase):
     def test_filters_are_masks_and_empty_books_match_nothing(self):
         st = self.make()
         q = np.array([1, 1, 1], dtype=np.float32) / 3 ** 0.5
-        ids = lambda **kw: [h["id"] for h in st.search(q, k=5, **kw)]
+        ids = lambda **kw: [h["id"] for h in st.search(q, k=5, notebook=None, **kw)]
         self.assertEqual(ids(system="a", sourcebooks=None, content_only=False), ["r0", "r1"])
         self.assertEqual(ids(system=None, sourcebooks=["x"], content_only=False), ["r0", "r2"])
         self.assertEqual(ids(system="a", sourcebooks=None, content_only=True), ["r0"])
@@ -88,16 +88,16 @@ class ExactStoreTest(unittest.TestCase):
 
     def test_exact_cosine_order_and_lexical_pool_share_rows(self):
         st = self.make()
-        hits = st.search(np.array([0, 0.6, 0.8], dtype=np.float32), system=None,
+        hits = st.search(np.array([0, 0.6, 0.8], dtype=np.float32), notebook=None, system=None,
                          sourcebooks=None, content_only=False, k=2)
         self.assertEqual([h["id"] for h in hits], ["r2", "r1"])
-        pool, ids = st.lexical_pool(system="a", sourcebooks=None, content_only=False)
+        pool, ids = st.lexical_pool(notebook=None, system="a", sourcebooks=None, content_only=False)
         self.assertEqual(ids, ["r0", "r1"])
         self.assertEqual(pool[0]["sourcebook"], "x")
 
     def test_wrong_query_dim_is_an_error(self):
         with self.assertRaises(IndexFormatError):
-            self.make().search(np.ones(4, dtype=np.float32), system=None,
+            self.make().search(np.ones(4, dtype=np.float32), notebook=None, system=None,
                                sourcebooks=None, content_only=False, k=1)
 
 

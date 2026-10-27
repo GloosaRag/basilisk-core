@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from typesafe_sdk import TypeSafeNotFoundError
 
-from ragout import decide, pipeline
-from ragout.api import Ports, RagEngine, SearchRequest
-from ragout.domain import GroundingPolicy, register, unregister
+from basilisk import decide, pipeline
+from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.domain import GroundingPolicy, register, unregister
 from toy_domain import TOY
 
 QUESTIONS = ("is_relevant", "contains_answer_evidence",

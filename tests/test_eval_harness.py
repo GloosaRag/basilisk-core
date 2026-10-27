@@ -110,8 +110,8 @@ class GateExitCodeTest(unittest.TestCase):
             with patch.object(eval_run, "DATASET", ds), \
                     patch.object(eval_run, "BASELINE", bl), \
                     patch.object(eval_run, "index_fingerprint", fp), \
-                    patch("ragout.settings.configure", lambda s: None), \
-                    patch("ragout.retrieve.hybrid_search", fake_search), \
+                    patch("basilisk.settings.configure", lambda s: None), \
+                    patch("basilisk.retrieve.hybrid_search", fake_search), \
                     patch.object(sys, "argv", ["run.py", "--quiet",
                                                "--mode", "hyb", *extra]):
                 try:
@@ -200,7 +200,7 @@ class PipelineHitsTest(unittest.TestCase):
             seen[query] = kw["k"]
             return []
 
-        with patch("ragout.pipeline.fanout_search", fake_fanout):
+        with patch("basilisk.pipeline.fanout_search", fake_fanout):
             eval_run.pipeline_hits({"query": "list q", "type": "list",
                                     "system": "dnd-5e"}, None)
             eval_run.pipeline_hits({"query": "fact q", "type": "factual",

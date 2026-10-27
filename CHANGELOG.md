@@ -1,9 +1,76 @@
 # Changelog
 
-All notable changes to the ragout core. Versions are git tags on `main`
-(`vX.Y.Z`); ragout-server pins them. Release flow: `docs/branching.md`.
+All notable changes to the basilisk core. Versions are git tags on `main`
+(`vX.Y.Z`); basilisk-server pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
+
+## [0.6.0] — 2026-10-27
+
+### Changed
+- **Renamed to Basilisk**: Python package `ragout` -> `basilisk`, CLI
+  `ragout` -> `basilisk` (`python -m basilisk`), env prefix `RAGOUT_*` ->
+  `BASILISK_*`, public error base `RagoutError` -> `BasiliskError`.
+  Historical entries below keep the old names as written; the pre-rename
+  record is in git history and `docs/adr/`.
+
+### Added
+- Notebook briefing (TZ A8.1): `RagEngine.brief(BriefRequest(notebook,
+  sources, provider, answer_lang, max_passages))` -> `BriefResult`
+  (Markdown with `[book, p.N]`, citations / invalid citations, sources,
+  passages). Passages are spread evenly across every document of the
+  notebook (equal share each, `studio.briefing_passages`), not ranked by
+  a query, then answered on the grounded path (same rules, context budget
+  and citation checks as ask). Nothing to brief -> fixed refusal without
+  a provider call. Default language: the sources' main language.
+- Conversation history (TZ A7.4): `AskRequest.history` (earlier turns,
+  `HistoryTurn` user/assistant, up to 20). A follow-up is rewritten by the
+  request's provider into a standalone question for retrieval only
+  (`followup.standalone_query`, shown as `Diagnostics.standalone_query`);
+  intent, the gate and the answer prompt keep the raw question, like
+  translation. A failed or implausible rewrite searches the raw question
+  (`degraded: rewrite`). The answer prompt gets the last 6 turns as
+  reference above the CONTEXT; without history every prompt is unchanged
+  byte for byte (same `prompt_version`). Evals: SAME 37 BETTER 2
+  REGRESSION 0. The rewrite is one extra provider call per follow-up.
+- Notebook isolation (TZ A4.3): index rows carry `notebook` (absent =
+  the shared library, so existing builds serve unchanged, no re-index).
+  `ExactStore` read methods take `notebook` as a keyword with no default;
+  retrieval modes, `QueryOptions.notebook` and `SearchRequest.notebook`
+  (validated id) scope a query to one notebook's sources only.
+- Documents without a rebuild (TZ A4.2): `index.add_document()` /
+  `remove_document()` / `list_documents()` write a new build from the
+  live one plus or minus one document (nothing else re-encoded), are
+  idempotent by `doc_sha256` per notebook, serialize writers (thread lock
+  + flock on `<index>/.write.lock`) and list documents in the manifest
+  (`documents`). `ragout index` (full rebuild) carries added documents
+  over, re-encoding them only after a model change.
+- Ingest as a library (TZ A2.1): `ingest.ingest_document(bytes | path,
+  domain=, doc_id=, title=)` -> `IngestResult` (doc id, sha256 of the
+  bytes, title, pages, chunks, warnings `PARTLY_SCANNED` /
+  `FEW_TEXT_PAGES`). Format judged by the bytes; damaged, encrypted or
+  non-PDF input -> `UnsupportedFormatError`, no text ->
+  `EmptyDocumentError`; local matter rules only (no page text leaves the
+  machine); cancellable between pages. Chunks carry `title`, kept on the
+  index row, so citations show the upload's name. `parse_pdf` shares the
+  same parser (`_parse_doc`) and is unchanged.
+- Documents in the facade (TZ A10.1, ADR-0007): `RagEngine.ingest(
+  IngestRequest(notebook=, domain=, title=, allow_scanned=), bytes,
+  progress=, cancel=)` -> `DocumentInfo` (stages parsing -> embedding ->
+  ready; the same bytes in the same notebook return the existing document
+  without parsing), `list_documents(notebook)`, `delete_document(
+  notebook, doc_id)`. New error codes: `UNSUPPORTED_FORMAT`,
+  `SCANNED_DOCUMENT`, `EMPTY_DOCUMENT`, `DOCUMENT_NOT_FOUND`,
+  `INGEST_ERROR`. ragout-server can now build uploads on these.
+
+### Fixed
+- Index writes no longer renormalize vectors copied from the live build
+  (they drifted by 1 ulp on every add/remove).
+- Warm-up probes the language detector (`WarmupReport.language`,
+  `language.probe()`): detection never raises, so a detector that could
+  not load (a venv upgraded in place from 0.4 lost the `fasttext` module)
+  looked like "unknown language" on every query and silently turned the
+  translation fan-out off. Found in a live ragout-server smoke test.
 
 ## [0.5.1] — 2026-10-25
 

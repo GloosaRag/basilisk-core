@@ -1,4 +1,4 @@
-"""The `ragout` command (TZ C1.7, C7.1): routing, exit codes, models.
+"""The `basilisk` command (TZ C1.7, C7.1): routing, exit codes, models.
 
 The facade is replaced by a fake engine and model loaders by fakes —
 no index, no models, no network, no paid calls.
@@ -13,8 +13,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ragout import cli, models
-from ragout.api import (
+from basilisk import cli, models
+from basilisk.api import (
     AskResult,
     IndexNotReadyError,
     MissingCredentialsError,
@@ -23,7 +23,7 @@ from ragout.api import (
     Status,
     UnknownDomainError,
 )
-from ragout.settings import get_settings
+from basilisk.settings import get_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -163,7 +163,7 @@ class ModelsTest(unittest.TestCase):
 class EntryPointsTest(unittest.TestCase):
     def test_ask_py_and_module_entry_delegate_to_the_cli(self):
         for argv in ([sys.executable, str(ROOT / "ask.py"), "--help"],
-                     [sys.executable, "-m", "ragout", "--help"]):
+                     [sys.executable, "-m", "basilisk", "--help"]):
             proc = subprocess.run(argv, capture_output=True, text=True,
                                   cwd=ROOT, timeout=120)
             self.assertEqual(proc.returncode, 0, proc.stderr)

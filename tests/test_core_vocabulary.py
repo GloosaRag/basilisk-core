@@ -1,6 +1,6 @@
 """Guard: no domain vocabulary in core code outside adapters (ADR-0002).
 
-Checks identifiers and string literals of every module under src/ragout/
+Checks identifiers and string literals of every module under src/basilisk/
 except adapters/. Comments and docstrings may cite measurements on a
 corpus ("measured on SRD 5.1"); code may not depend on one. If this fails,
 the value belongs in a DomainAdapter, not in the pipeline.
@@ -11,7 +11,7 @@ import re
 import unittest
 from pathlib import Path
 
-CORE = Path(__file__).resolve().parents[1] / "src" / "ragout"
+CORE = Path(__file__).resolve().parents[1] / "src" / "basilisk"
 FORBIDDEN = re.compile(r"dnd|srd|dungeon|fireball|spell|rulebook", re.I)
 
 

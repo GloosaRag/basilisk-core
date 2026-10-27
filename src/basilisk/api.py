@@ -1,0 +1,1010 @@
+"""Public facade of the basilisk core — the only module consumers import.
+
+Why (TZ C10.1, audit CORE-11): the server would otherwise import internal
+modules and QueryOptions, which mixes request parameters with test hooks.
+This module exposes a stable surface — frozen Pydantic DTOs, RagEngine and
+typed errors with codes — while retrieve/pipeline/llm stay free to change.
+
+One engine per process: Settings are process-wide (basilisk.settings), so
+RagEngine(settings) installs them for everything it calls. API keys are
+per request (Credentials), never process state.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import logging
+import re
+import time
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from . import __version__, cancel, citations, diagnostics
+from .cancel import CancelToken, OperationCancelled
+from .cancel import check as check_cancel
+from .cancel import scope as cancel_scope
+from .credentials import Credentials
+from .domain import (
+    ONLY_DOMAIN,
+    DomainRef,
+    domain_filter,
+    get_adapter,
+    list_adapters,
+    resolve_adapter,
+)
+from .followup import Turn
+from .llm import (
+    LLMProvider,
+    Usage,
+    abstains,
+    answer,
+    context_budget,
+    make_provider,
+    pack_context,
+    prompt_version,
+    refusal,
+)
+from .pipeline import (
+    QueryOptions,
+    Retrieval,
+    generate,
+    generate_stream,
+    retrieve,
+    search_text,
+)
+from .retrieve import open_index
+from .settings import Settings, configure, get_settings
+from .store import IndexFormatError
+
+log = logging.getLogger(__name__)
+
+MAX_QUERY_CHARS = 2000
+MAX_K = 50
+MAX_HISTORY_TURNS = 20
+MAX_HISTORY_CHARS = 20_000
+# Opaque caller id (the server uses UUIDs); no path or filter syntax.
+NOTEBOOK_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"
+
+
+# ---------------------------------------------------------------- errors
+class BasiliskError(Exception):
+    """Base of facade errors; `code` is stable for API envelopes."""
+
+    code = "INTERNAL_ERROR"
+
+
+class UnknownDomainError(BasiliskError, ValueError):
+    code = "UNKNOWN_DOMAIN"
+
+
+class IndexNotReadyError(BasiliskError):
+    code = "INDEX_NOT_READY"
+
+
+class RetrievalError(BasiliskError):
+    code = "RETRIEVAL_ERROR"
+
+
+class ProviderError(BasiliskError):
+    code = "PROVIDER_ERROR"
+
+
+class MissingCredentialsError(ProviderError):
+    code = "MISSING_API_KEY"
+
+
+class CancelledError(BasiliskError):
+    """The caller cancelled the request (CancelToken.cancel())."""
+
+    code = "CANCELLED"
+
+
+class DeadlineExceededError(BasiliskError):
+    """The request ran past its CancelToken deadline."""
+
+    code = "DEADLINE_EXCEEDED"
+
+
+class UnsupportedDocumentError(BasiliskError, ValueError):
+    """Not a format ingest reads (PDF only), damaged or encrypted."""
+
+    code = "UNSUPPORTED_FORMAT"
+
+
+class ScannedDocumentError(BasiliskError, ValueError):
+    """Mostly scans / OCR layers; resend with allow_scanned to index it."""
+
+    code = "SCANNED_DOCUMENT"
+
+
+class EmptyDocumentError(BasiliskError, ValueError):
+    code = "EMPTY_DOCUMENT"
+
+
+class DocumentNotFoundError(BasiliskError):
+    code = "DOCUMENT_NOT_FOUND"
+
+
+class IngestError(BasiliskError):
+    """An unexpected failure while parsing or indexing a document; the
+    index is unchanged (a build switches only when complete)."""
+
+    code = "INGEST_ERROR"
+
+
+def _stopped(e: OperationCancelled) -> BasiliskError:
+    cls = CancelledError if e.reason == "cancelled" else DeadlineExceededError
+    return cls(str(e))
+
+
+# ------------------------------------------------------------------ DTOs
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class SearchRequest(_Model):
+    """Retrieval parameters (mirror the CLI flags)."""
+
+    query: str = Field(min_length=1, max_length=MAX_QUERY_CHARS)
+    # None -> BASILISK_DOMAIN or the only registered domain; "all" -> every
+    # domain in the index; otherwise an adapter id.
+    domain: str | None = None
+    # None -> every source of the domain; [] -> nothing (honest empty).
+    sources: list[str] | None = None
+    # None -> the shared library only; an id -> that notebook's sources
+    # only, never the library or another notebook (TZ A4.3).
+    notebook: str | None = Field(default=None, pattern=NOTEBOOK_ID_PATTERN)
+    k: int | None = Field(default=None, ge=1, le=MAX_K)
+    content_only: bool = False
+    use_intent: bool = True
+    vector_only: bool = False
+    per_source: bool = False
+    use_gate: bool = False
+    gate_k: int | None = Field(default=None, ge=1, le=MAX_K)
+
+    @field_validator("query")
+    @classmethod
+    def _query_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("query is blank")
+        return v
+
+
+class HistoryTurn(_Model):
+    """One earlier turn of the conversation (TZ A7.4)."""
+
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=MAX_HISTORY_CHARS)
+
+
+class AskRequest(SearchRequest):
+    """Retrieval + generation with the named provider."""
+
+    provider: Literal["gemini", "groq"] = "gemini"
+    # ISO 639-1 code of the answer language; None -> the query's language
+    # (detected once per request, TZ C9.5), English when it is unknown.
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    # Earlier turns, oldest first. A follow-up is rewritten into a
+    # standalone question for retrieval only; the answer prompt sees the
+    # last turns as reference. [] = a single question (unchanged prompt).
+    history: list[HistoryTurn] = Field(default_factory=list,
+                                       max_length=MAX_HISTORY_TURNS)
+
+
+class BriefRequest(_Model):
+    """A briefing of a notebook's sources (TZ A8.1)."""
+
+    notebook: str = Field(pattern=NOTEBOOK_ID_PATTERN)
+    domain: str | None = None
+    # None -> every source of the notebook; [] -> nothing.
+    sources: list[str] | None = None
+    provider: Literal["gemini", "groq"] = "gemini"
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    # Passages across all sources (split equally between them).
+    max_passages: int = Field(default=24, ge=1, le=MAX_K)
+
+
+class Hit(_Model):
+    id: str | None
+    text: str
+    source: str | None
+    page: int | None
+    page_type: str | None
+    lang: str | None
+    score: float
+
+
+class TokenUsage(_Model):
+    model: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+
+class Diagnostics(_Model):
+    """Why the result looks the way it does (C10.2): the client's debug
+    panel is built from these fields only."""
+
+    request_id: str | None = None
+    # Fail-safe stages that fell back: "translate" (raw query where a
+    # translation was due), "intent" (judge failed), "gate".
+    degraded: list[str] = Field(default_factory=list)
+    # Stage wall time: intent, language, search (incl. translate),
+    # translate, gate, generate (ask only).
+    timings_ms: dict[str, int] = Field(default_factory=dict)
+    # Target language -> the text searched for it (fan-out variants).
+    retrieval_queries: dict[str, str] = Field(default_factory=dict)
+    # ask with history: the standalone question retrieval searched for.
+    standalone_query: str | None = None
+    # ask only: the system prompt used, and the CONTEXT packing (C9.4).
+    prompt_version: str | None = None
+    used_hits: int | None = None
+    dropped_hits: int | None = None
+    usage: TokenUsage | None = None  # as the provider reported it (C9.2)
+
+
+class SearchResult(_Model):
+    query: str
+    domain: str | None  # resolved domain id; None = every domain
+    hits: list[Hit]
+    intent: str
+    intent_confidence: float | None
+    list_all: bool
+    k: int
+    width: int
+    query_lang: str | None
+    gate_total: int | None  # None = gate off or failed (fail-safe)
+    gate_kept: int | None
+    # off / ok / degraded (some passages unjudged or a fallback model) /
+    # failed (nothing judged: fail open, or closed under STRICT) — C8.1.
+    gate_status: Literal["off", "ok", "degraded", "failed"] = "off"
+    diagnostics: Diagnostics | None = None
+
+
+class Citation(_Model):
+    """One `[book, p.N]` of the answer resolved to a passage the prompt
+    carried (C9.3)."""
+
+    marker: str
+    chunk_id: str | None
+    source_id: str
+    title: str
+    page_label: str
+    section: str | None = None
+    quote: str
+    bbox: list[list[float]] | None = None
+
+
+class AskResult(SearchResult):
+    answer: str
+    provider: str
+    model: str
+    latency_ms: int
+    # Machine refusal signal (C9.6): a STANDARD/STRICT domain had no
+    # passage, so `answer` is the fixed "not found" text and no provider
+    # was called.
+    abstained: bool = False
+    # The model said the passages do not answer (C9.3).
+    not_found: bool = False
+    # Markers resolved against the passages in the prompt, and markers
+    # that match none of them (a page the model made up).
+    citations: list[Citation] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
+
+
+class BriefResult(_Model):
+    notebook: str
+    domain: str
+    text: str  # Markdown with [book, p.N] markers
+    sources: list[str]  # documents the briefing drew from
+    passages: int  # passages the prompt carried
+    provider: str
+    model: str
+    latency_ms: int
+    abstained: bool = False  # no passage: fixed refusal, no provider call
+    citations: list[Citation] = Field(default_factory=list)
+    invalid_citations: list[str] = Field(default_factory=list)
+    diagnostics: Diagnostics | None = None
+
+
+class StreamMeta(_Model):
+    """First stream event: what was retrieved (before any answer text)."""
+
+    type: Literal["meta"] = "meta"
+    result: SearchResult
+
+
+class StreamToken(_Model):
+    type: Literal["token"] = "token"
+    text: str
+
+
+class StreamCitation(_Model):
+    """A citation whose marker just completed in the token stream."""
+
+    type: Literal["citation"] = "citation"
+    citation: Citation
+
+
+class StreamDone(_Model):
+    """Last stream event: the full answer, same shape as ask()."""
+
+    type: Literal["done"] = "done"
+    result: AskResult
+
+
+StreamEvent = StreamMeta | StreamToken | StreamCitation | StreamDone
+
+
+class DomainInfo(_Model):
+    id: str
+    title: dict[str, str]
+    version: str
+    query_languages: list[str]
+    grounding: str
+    # JSON Schema of the domain's per-request settings and its licence
+    # notice per UI language (D1.6); {} when the domain declares none.
+    settings_schema: dict[str, Any] = Field(default_factory=dict)
+    disclaimer: dict[str, str] = Field(default_factory=dict)
+
+
+class IngestRequest(_Model):
+    """One upload into a notebook. The bytes travel beside the request
+    (RagEngine.ingest), never inside a DTO."""
+
+    # Uploads always belong to a notebook: the shared library is built
+    # by `basilisk index`, never by a request.
+    notebook: str = Field(pattern=NOTEBOOK_ID_PATTERN)
+    domain: str | None = None  # None -> BASILISK_DOMAIN or the only domain
+    title: str | None = Field(default=None, max_length=255)  # e.g. file name
+    allow_scanned: bool = False
+
+
+class DocumentInfo(_Model):
+    """A source in a notebook. `doc_id` is what SearchRequest.sources and
+    citations (`source_id`) name."""
+
+    doc_id: str
+    notebook: str
+    domain: str | None
+    title: str
+    sha256: str
+    pages: int | None
+    chunks: int
+    lang: str
+    # PARTLY_SCANNED, FEW_TEXT_PAGES (ingest.IngestResult).
+    warnings: list[str] = Field(default_factory=list)
+    # False: the same bytes were already in the notebook (nothing done).
+    created: bool = True
+
+
+# Progress of RagEngine.ingest, in order.
+IngestStage = Literal["parsing", "embedding", "ready"]
+
+
+class Status(_Model):
+    core_version: str
+    data_dir: str
+    index_ready: bool
+    index_chunks: int | None
+    embedding_model: str
+    domains: list[str]
+
+
+class WarmupReport(_Model):
+    """What `RagEngine.warmup()` loaded. A False field is not an error:
+    that stage falls back at query time (raw query, vector-only)."""
+
+    index_ready: bool
+    encoder: bool
+    bm25: bool
+    translation: dict[str, bool]  # "src->tgt" -> model usable
+    seconds: float
+    # Query language detection works; False means every query searches
+    # with the raw text only (no translation fan-out).
+    language: bool = True
+
+
+# ----------------------------------------------------------------- ports
+@dataclass(frozen=True)
+class Ports:
+    """Swappable dependencies (tests, alternative backends) — kept apart
+    from request DTOs. None = production behavior."""
+
+    fanout_fn: Callable[..., list[dict[str, Any]]] | None = None
+    detect_fn: Callable[[str], dict[str, Any]] | None = None
+    gate_fn: Callable[[str, list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    kept_fn: Callable[[list[dict[str, Any]]], list[dict[str, Any]]] | None = None
+    translator: Any | None = None
+    lang_map: dict[str, str] | None = None
+    query_lang_detect_fn: Callable[[str], str | None] | None = None
+    # Follow-up rewrite (query, history, provider) -> search text.
+    rewrite_fn: Callable[..., str] | None = None
+    # Jev decision trail (basilisk.decisions); None = record nothing.
+    decision_sink: Any | None = None
+
+
+def _domain_ref(domain: str | None) -> DomainRef:
+    """API domain -> pipeline filter; unknown id -> UnknownDomainError."""
+    if domain is None:
+        return ONLY_DOMAIN
+    if domain.strip().lower() == "all":
+        return None
+    try:
+        return get_adapter(domain.strip()).id
+    except ValueError as e:
+        raise UnknownDomainError(str(e)) from None
+
+
+def _domain_id(domain: str | None) -> str | None:
+    """Validated domain id (None = all); UnknownDomainError otherwise."""
+    try:
+        return domain_filter(_domain_ref(domain))
+    except UnknownDomainError:
+        raise
+    except ValueError as e:  # ambiguous default domain
+        raise UnknownDomainError(str(e)) from None
+
+
+def _turns(req: SearchRequest) -> tuple[Turn, ...]:
+    """The request's history as pipeline turns (search has none). Pure."""
+    return tuple(Turn(t.role, t.text) for t in getattr(req, "history", ()))
+
+
+def _citation(c: citations.Citation) -> Citation:
+    return Citation(marker=c.marker, chunk_id=c.chunk_id, source_id=c.source_id,
+                    title=c.title, page_label=c.page_label, section=c.section,
+                    quote=c.quote, bbox=c.bbox)
+
+
+def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
+    found, invalid = citations.resolve(answer, used)
+    return {"citations": [_citation(c) for c in found],
+            "invalid_citations": invalid,
+            "not_found": citations.says_not_found(answer)}
+
+
+def _plain(value: Any) -> Any:
+    """Read-only mappings (adapter values) as plain JSON-ready data. Pure."""
+    from collections.abc import Mapping
+
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    return value
+
+
+def _token_usage(reported: list[Usage]) -> TokenUsage | None:
+    """The provider's last usage report (streams report a running total)."""
+    if not reported:
+        return None
+    u = reported[-1]
+    return TokenUsage(model=u.model, input_tokens=u.input_tokens,
+                      output_tokens=u.output_tokens)
+
+
+def _doc_id(notebook: str, sha256: str) -> str:
+    """Upload doc id: the same bytes in the same notebook keep one id; in
+    another notebook they get another (ids are unique index-wide). Pure."""
+    digest = hashlib.sha256(f"{notebook}\x1f{sha256}".encode()).hexdigest()
+    return f"doc-{digest[:20]}"
+
+
+def _document_info(d: Any) -> DocumentInfo:
+    return DocumentInfo(doc_id=d.doc_id, notebook=d.notebook, domain=d.domain,
+                        title=d.title or d.doc_id, sha256=d.sha256,
+                        pages=d.pages, chunks=d.chunks, lang=d.lang,
+                        warnings=list(d.warnings), created=d.created)
+
+
+def _check_notebook(notebook: str) -> None:
+    if not isinstance(notebook, str) or not re.fullmatch(NOTEBOOK_ID_PATTERN,
+                                                         notebook):
+        raise ValueError(f"notebook must match {NOTEBOOK_ID_PATTERN}, "
+                         f"got {notebook!r}")
+
+
+@contextlib.contextmanager
+def _ingest_errors() -> Iterator[None]:
+    """Core failures of ingest/delete -> facade error codes."""
+    from .ingest import EmptyDocumentError as NoText
+    from .ingest import ScannedPdfError, UnsupportedFormatError
+
+    try:
+        yield
+    except BasiliskError:
+        raise
+    except OperationCancelled as e:
+        raise _stopped(e) from None
+    except UnsupportedFormatError as e:
+        raise UnsupportedDocumentError(str(e)) from None
+    except ScannedPdfError as e:
+        raise ScannedDocumentError(str(e)) from None
+    except NoText as e:
+        raise EmptyDocumentError(str(e)) from None
+    except IndexFormatError as e:
+        raise IndexNotReadyError(str(e)) from None
+    except Exception as e:
+        raise IngestError(f"{type(e).__name__}: {e}") from e
+
+
+def _hit(h: dict[str, Any]) -> Hit:
+    meta = h.get("metadata") or {}
+    page = meta.get("page", h.get("page"))
+    return Hit(id=h.get("id"), text=h.get("text") or "",
+               source=meta.get("sourcebook"),
+               page=int(page) if page is not None else None,
+               page_type=meta.get("page_type"), lang=meta.get("lang"),
+               score=float(h.get("score") or 0.0))
+
+
+class RagEngine:
+    """Entry point for CLIs and the server: search, ask, documents,
+    domains, status."""
+
+    def __init__(self, settings: Settings | None = None,
+                 ports: Ports | None = None) -> None:
+        if settings is not None:
+            configure(settings)
+        self._ports = ports or Ports()
+
+    def list_domains(self) -> list[DomainInfo]:
+        return [DomainInfo(id=a.id, title=dict(a.title), version=a.version,
+                           query_languages=list(a.query_languages),
+                           grounding=a.grounding.value,
+                           settings_schema=_plain(a.settings_schema),
+                           disclaimer=dict(a.disclaimer))
+                for a in list_adapters()]
+
+    def status(self) -> Status:
+        s = get_settings()
+        chunks = None
+        try:
+            meta = json.loads(s.meta_path.read_text(encoding="utf-8"))
+            chunks = int(meta["count"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        return Status(core_version=__version__, data_dir=str(s.data_dir),
+                      index_ready=chunks is not None, index_chunks=chunks,
+                      embedding_model=s.embedding_model,
+                      domains=[a.id for a in list_adapters()])
+
+    def warmup(self) -> WarmupReport:
+        """Load the slow per-process state before the first query: the
+        encoder, the default BM25 pool and the MarianMT pairs the index
+        languages need. Never raises — a failed stage is reported False
+        and degrades at query time, as the pipeline already guarantees.
+        Safe to call from several threads (loaders are single-flight)."""
+        from .index import ensure_translation_packs, load_encoder
+        from .language import probe as detector_probe
+        from .retrieve import _bm25_for_system, load_lang_map
+
+        started = time.perf_counter()
+        index_ready = self.status().index_ready
+
+        def stage(name: str, fn: Callable[[], object]) -> bool:
+            try:
+                fn()
+                return True
+            except Exception as e:
+                log.warning("warmup: %s failed (%s)", name, type(e).__name__)
+                return False
+
+        encoder = stage("encoder", load_encoder)
+        language = stage("language", detector_probe)
+        bm25 = index_ready and stage(
+            "bm25", lambda: _bm25_for_system(domain_filter(ONLY_DOMAIN)))
+        pairs: dict[tuple[str, str], bool] = {}
+        if index_ready:
+            try:
+                pairs = ensure_translation_packs(load_lang_map())
+            except Exception as e:
+                log.warning("warmup: translation failed (%s)", type(e).__name__)
+        return WarmupReport(
+            index_ready=index_ready, encoder=encoder, bm25=bm25,
+            translation={f"{a}->{b}": ok for (a, b), ok in pairs.items()},
+            seconds=round(time.perf_counter() - started, 3), language=language)
+
+    def _options(self, req: SearchRequest, system: DomainRef,
+                 credentials: Credentials,
+                 search_query: str | None = None) -> QueryOptions:
+        p = self._ports
+        return QueryOptions(
+            k=req.k, gate_k=req.gate_k, system=system,
+            sourcebooks=req.sources, notebook=req.notebook,
+            use_vec=req.vector_only,
+            use_per_book=req.per_source, use_gate=req.use_gate,
+            use_intent=req.use_intent, content_only=req.content_only,
+            credentials=credentials, detect_fn=p.detect_fn,
+            gate_fn=p.gate_fn, kept_fn=p.kept_fn, fanout_fn=p.fanout_fn,
+            translator=p.translator, lang_map=p.lang_map,
+            query_lang_detect_fn=p.query_lang_detect_fn,
+            decision_sink=p.decision_sink,
+            answer_lang=getattr(req, "answer_lang", None),
+            history=_turns(req), search_query=search_query)
+
+    @staticmethod
+    def _resolve_domain(req: SearchRequest) -> str | None:
+        """Validated domain id (None = all); errors before any work."""
+        return _domain_id(req.domain)
+
+    def _retrieve(self, req: SearchRequest, credentials: Credentials,
+                  trace: diagnostics.Trace, token: CancelToken | None = None,
+                  provider: LLMProvider | None = None
+                  ) -> tuple[QueryOptions, Retrieval, str | None]:
+        """`provider` (ask only) rewrites a follow-up for retrieval."""
+        resolved = self._resolve_domain(req)
+        try:
+            with diagnostics.tracing(trace), cancel.scope(token):
+                search_query = None
+                if provider is not None and _turns(req):
+                    search_query = search_text(req.query, _turns(req), provider,
+                                               self._ports.rewrite_fn)
+                opts = self._options(req, resolved, credentials, search_query)
+                res = retrieve(req.query, opts)
+        except BasiliskError:
+            raise
+        except OperationCancelled as e:
+            raise _stopped(e) from None
+        except IndexFormatError as e:
+            # No index, an older format or another encoder (store.py).
+            raise IndexNotReadyError(str(e)) from None
+        except RuntimeError as e:
+            if "manifest" in str(e):
+                raise IndexNotReadyError(str(e)) from None
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        except Exception as e:
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        return opts, res, resolved
+
+    @staticmethod
+    def _result_fields(req: SearchRequest, res: Retrieval,
+                       domain: str | None) -> dict[str, Any]:
+        gated = res.gated
+        return dict(
+            query=req.query, domain=domain,
+            hits=[_hit(h) for h in res.hits], intent=res.intent,
+            intent_confidence=res.intent_confidence, list_all=res.list_all,
+            k=res.k, width=res.width, query_lang=res.query_lang,
+            gate_total=None if gated is None else len(gated),
+            gate_kept=None if gated is None else sum(
+                1 for r in gated if r.get("route") == "include"),
+            gate_status=res.gate_status)
+
+    @staticmethod
+    def _diagnostics(trace: diagnostics.Trace, request_id: str | None,
+                     **extra: Any) -> Diagnostics:
+        return Diagnostics(request_id=request_id,
+                           degraded=list(trace.degraded),
+                           timings_ms=dict(trace.timings_ms),
+                           retrieval_queries=dict(trace.retrieval_queries),
+                           standalone_query=trace.standalone_query,
+                           **extra)
+
+    # ------------------------------------------------- studio (A8.1)
+    def brief(self, req: BriefRequest, credentials: Credentials,
+              provider: LLMProvider | None = None, *,
+              request_id: str | None = None,
+              cancel: CancelToken | None = None) -> BriefResult:
+        """A briefing of the notebook's sources: passages spread across
+        every document, answered on the grounded path (same rules, budget
+        and citation checks as ask). No passage -> a fixed refusal, no
+        provider call. answer_lang None -> the sources' main language."""
+        from .studio import BRIEFING_TASK, briefing_passages
+
+        domain = _domain_id(req.domain)
+        if domain is None:
+            raise UnknownDomainError("a briefing needs one domain, not 'all'")
+        if provider is None:
+            if getattr(credentials, req.provider) is None:
+                raise MissingCredentialsError(
+                    f"no API key for provider {req.provider!r}")
+            provider = make_provider(req.provider, credentials)
+        t0 = time.monotonic()
+        trace = diagnostics.Trace()
+        try:
+            with diagnostics.tracing(trace), cancel_scope(cancel), \
+                    trace.stage("search"):
+                store = open_index()
+                pool, ids = store.lexical_pool(
+                    notebook=req.notebook, system=domain,
+                    sourcebooks=req.sources, content_only=True)
+                hits = briefing_passages(pool, ids, req.max_passages)
+        except OperationCancelled as e:
+            raise _stopped(e) from None
+        except IndexFormatError as e:
+            raise IndexNotReadyError(str(e)) from None
+        except Exception as e:
+            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+        langs = [h["metadata"].get("lang") for h in hits]
+        lang = req.answer_lang or max(set(langs) - {None, "unknown"},
+                                      key=langs.count, default="en")
+        model = str(getattr(provider, "model", type(provider).__name__))
+        common = {"notebook": req.notebook, "domain": domain,
+                  "sources": list(dict.fromkeys(
+                      str(h["metadata"].get("sourcebook")) for h in hits)),
+                  "provider": req.provider, "model": model}
+        if not hits:
+            return BriefResult(**common, text=refusal(lang), passages=0,
+                               latency_ms=int((time.monotonic() - t0) * 1000),
+                               abstained=True,
+                               diagnostics=self._diagnostics(trace, request_id))
+        usage: list[Usage] = []
+        try:
+            with trace.stage("generate"):
+                text = answer(BRIEFING_TASK, hits, provider,
+                              adapter=resolve_adapter(domain), answer_lang=lang,
+                              on_usage=usage.append)
+        except Exception as e:
+            raise ProviderError(f"{type(e).__name__}: {e}") from e
+        used = pack_context(hits, context_budget(provider)).used
+        checks = _answer_checks(text, used)
+        checks.pop("not_found")
+        return BriefResult(
+            **common, text=text, passages=len(used),
+            latency_ms=int((time.monotonic() - t0) * 1000), **checks,
+            diagnostics=self._diagnostics(trace, request_id,
+                                          usage=_token_usage(usage)))
+
+    # ------------------------------------------------ documents (A10.1)
+    def ingest(self, req: IngestRequest, content: bytes, *,
+               progress: Callable[[IngestStage], None] | None = None,
+               cancel: CancelToken | None = None) -> DocumentInfo:
+        """Parse and index one upload into its notebook. Blocking (CPU:
+        parsing, then encoding) — run it in a worker, not on a request.
+
+        Idempotent: the same bytes in the same notebook return the
+        existing document (created=False) without parsing. `progress`
+        gets each stage as it starts; `cancel` stops between pages and
+        before indexing. The index switches only when complete, so any
+        error leaves it unchanged. Raises UnknownDomainError,
+        UnsupportedDocumentError, ScannedDocumentError, EmptyDocumentError,
+        IndexNotReadyError, CancelledError/DeadlineExceededError,
+        IngestError.
+        """
+        from . import index
+        from .ingest import ingest_document
+
+        domain = _domain_id(req.domain)
+        if domain is None:
+            raise UnknownDomainError("an upload needs one domain, not 'all'")
+        sha = hashlib.sha256(content).hexdigest()
+        with _ingest_errors():
+            for known in index.list_documents(req.notebook):
+                if known.sha256 == sha:
+                    return _document_info(known)
+        report = progress or (lambda stage: None)
+        report("parsing")
+        with _ingest_errors(), cancel_scope(cancel):
+            parsed = ingest_document(content, domain=domain,
+                                     doc_id=_doc_id(req.notebook, sha),
+                                     title=req.title,
+                                     allow_scanned=req.allow_scanned)
+        report("embedding")
+        with _ingest_errors(), cancel_scope(cancel):
+            check_cancel("index")
+            doc = index.add_document(
+                parsed.chunks, notebook=req.notebook,
+                info={"title": parsed.title, "domain": domain,
+                      "pages": parsed.pages, "warnings": parsed.warnings})
+        report("ready")
+        return _document_info(doc)
+
+    def delete_document(self, notebook: str, doc_id: str) -> None:
+        """Remove one source of a notebook from the index (new build,
+        nothing re-encoded). DocumentNotFoundError when this notebook has
+        no such document — another notebook's is never touched."""
+        from . import index
+
+        _check_notebook(notebook)
+        with _ingest_errors():
+            removed = index.remove_document(doc_id, notebook=notebook)
+        if not removed:
+            raise DocumentNotFoundError(
+                f"no document {doc_id!r} in notebook {notebook!r}")
+
+    def list_documents(self, notebook: str) -> list[DocumentInfo]:
+        """Sources of one notebook, in the order they were added."""
+        from . import index
+
+        _check_notebook(notebook)
+        with _ingest_errors():
+            return [_document_info(d) for d in index.list_documents(notebook)]
+
+    def search(self, req: SearchRequest,
+               credentials: Credentials | None = None, *,
+               request_id: str | None = None,
+               cancel: CancelToken | None = None) -> SearchResult:
+        """Retrieval only (no LLM). Credentials feed the optional Jev
+        intent/gate; without a key those stages fall back (fail-safe).
+        `request_id` (e.g. the server's X-Request-ID) is echoed in
+        diagnostics; `cancel` stops the request between stages
+        (CancelledError / DeadlineExceededError)."""
+        trace = diagnostics.Trace()
+        _, res, domain = self._retrieve(req, credentials or Credentials(),
+                                        trace, cancel)
+        return SearchResult(**self._result_fields(req, res, domain),
+                            diagnostics=self._diagnostics(trace, request_id))
+
+    def _provider(self, req: AskRequest, credentials: Credentials,
+                  provider: LLMProvider | None) -> LLMProvider:
+        """Injected provider, else req.provider with its key; a bad
+        domain is reported before a missing key."""
+        self._resolve_domain(req)
+        if provider is not None:
+            return provider
+        if getattr(credentials, req.provider) is None:
+            raise MissingCredentialsError(
+                f"no API key for provider {req.provider!r}")
+        return make_provider(req.provider, credentials)
+
+    def ask_stream(self, req: AskRequest, credentials: Credentials,
+                   provider: LLMProvider | None = None, *,
+                   request_id: str | None = None,
+                   cancel: CancelToken | None = None
+                   ) -> Iterator[StreamEvent]:
+        """Streaming ask: StreamMeta, StreamToken..., StreamDone.
+
+        Domain/key/retrieval errors raise HERE, before the iterator is
+        returned, so a server can still answer with a plain HTTP error.
+        Provider failures surface while iterating, as ProviderError.
+        Stopping iteration early closes the provider stream. `cancel`
+        (C10.3) is checked between stages and after every chunk: a
+        cancelled or late request closes the provider stream and raises
+        CancelledError / DeadlineExceededError — from any thread, the
+        worker is free within one chunk.
+        """
+        provider = self._provider(req, credentials, provider)
+        t0 = time.monotonic()
+        trace = diagnostics.Trace()
+        token = cancel
+        opts, res, domain = self._retrieve(req, credentials, trace, token,
+                                           provider)
+        fields = self._result_fields(req, res, domain)
+        model = str(getattr(provider, "model", type(provider).__name__))
+        answer_info = self._answer_info(res, provider, opts)
+        used = self._used(res, provider)
+
+        def events() -> Iterator[StreamEvent]:
+            yield StreamMeta(result=SearchResult(
+                **fields, diagnostics=self._diagnostics(trace, request_id)))
+            parts: list[str] = []
+            usage: list[Usage] = []
+            try:
+                with trace.stage("generate"):
+                    if token is not None:
+                        token.check("generate")
+                    chunks = generate_stream(req.query, res, provider, opts,
+                                             on_usage=usage.append)
+                    resolver = citations.StreamResolver(used)
+                    try:
+                        for chunk in chunks:
+                            if token is not None:
+                                token.check("generate")
+                            parts.append(chunk)
+                            yield StreamToken(text=chunk)
+                            for c in resolver.feed(chunk):
+                                yield StreamCitation(citation=_citation(c))
+                    finally:
+                        close = getattr(chunks, "close", None)
+                        if close is not None:
+                            close()  # stops the provider stream
+            except GeneratorExit:
+                raise
+            except OperationCancelled as e:
+                raise _stopped(e) from None
+            except Exception as e:
+                raise ProviderError(f"{type(e).__name__}: {e}") from e
+            answer = "".join(parts)
+            yield StreamDone(result=AskResult(
+                **fields, answer=answer, provider=req.provider,
+                model=model, latency_ms=int((time.monotonic() - t0) * 1000),
+                abstained=self._abstained(res, opts),
+                **_answer_checks(answer, used),
+                diagnostics=self._diagnostics(
+                    trace, request_id, usage=_token_usage(usage),
+                    **answer_info)))
+
+        return events()
+
+    def ask(self, req: AskRequest, credentials: Credentials,
+            provider: LLMProvider | None = None, *,
+            request_id: str | None = None,
+            cancel: CancelToken | None = None) -> AskResult:
+        """Retrieve, then answer with `req.provider` and its key from
+        `credentials` (or an injected provider, e.g. a test fake).
+        `cancel` is honored up to the provider call; a generation in one
+        piece cannot be interrupted — use ask_stream for that."""
+        provider = self._provider(req, credentials, provider)
+        t0 = time.monotonic()
+        trace = diagnostics.Trace()
+        opts, res, domain = self._retrieve(req, credentials, trace, cancel,
+                                           provider)
+        if cancel is not None:
+            try:
+                cancel.check("generate")
+            except OperationCancelled as e:
+                raise _stopped(e) from None
+        usage: list[Usage] = []
+        try:
+            with trace.stage("generate"):
+                text = generate(req.query, res, provider, opts,
+                                on_usage=usage.append)
+        except Exception as e:
+            raise ProviderError(f"{type(e).__name__}: {e}") from e
+        return AskResult(
+            **self._result_fields(req, res, domain), answer=text,
+            provider=req.provider, abstained=self._abstained(res, opts),
+            **_answer_checks(text, self._used(res, provider)),
+            model=str(getattr(provider, "model", type(provider).__name__)),
+            latency_ms=int((time.monotonic() - t0) * 1000),
+            diagnostics=self._diagnostics(
+                trace, request_id, usage=_token_usage(usage),
+                **self._answer_info(res, provider, opts)))
+
+    @staticmethod
+    def _used(res: Retrieval, provider: LLMProvider) -> list[dict[str, Any]]:
+        """The passages the answer prompt carries (pack_context)."""
+        return pack_context(res.hits, context_budget(provider)).used
+
+    @staticmethod
+    def _abstained(res: Retrieval, opts: QueryOptions) -> bool:
+        return abstains(res.hits, resolve_adapter(domain_filter(opts.system)))
+
+    @staticmethod
+    def _answer_info(res: Retrieval, provider: LLMProvider,
+                     opts: QueryOptions) -> dict[str, Any]:
+        """Prompt version and the CONTEXT packing the prompt used (the same
+        pure pack_context over the same hits and budget)."""
+        pack = pack_context(res.hits, context_budget(provider))
+        adapter = resolve_adapter(domain_filter(opts.system))
+        return {"prompt_version": prompt_version(adapter),
+                "used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
+
+
+__all__ = [
+    "AskRequest",
+    "AskResult",
+    "BasiliskError",
+    "BriefRequest",
+    "BriefResult",
+    "CancelToken",
+    "CancelledError",
+    "Citation",
+    "Credentials",
+    "DeadlineExceededError",
+    "Diagnostics",
+    "DocumentInfo",
+    "DocumentNotFoundError",
+    "DomainInfo",
+    "EmptyDocumentError",
+    "HistoryTurn",
+    "Hit",
+    "IndexNotReadyError",
+    "IngestError",
+    "IngestRequest",
+    "IngestStage",
+    "MissingCredentialsError",
+    "Ports",
+    "ProviderError",
+    "RagEngine",
+    "RetrievalError",
+    "ScannedDocumentError",
+    "SearchRequest",
+    "SearchResult",
+    "Status",
+    "StreamCitation",
+    "StreamDone",
+    "StreamEvent",
+    "StreamMeta",
+    "StreamToken",
+    "TokenUsage",
+    "UnknownDomainError",
+    "UnsupportedDocumentError",
+    "WarmupReport",
+]

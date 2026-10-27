@@ -16,8 +16,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import cancel, decide, llm, pipeline, retrieve
-from ragout.api import (
+from basilisk import cancel, decide, llm, pipeline, retrieve
+from basilisk.api import (
     AskRequest,
     CancelledError,
     CancelToken,
@@ -27,8 +27,8 @@ from ragout.api import (
     SearchRequest,
     StreamMeta,
 )
-from ragout.cancel import OperationCancelled
-from ragout.credentials import Credentials
+from basilisk.cancel import OperationCancelled
+from basilisk.credentials import Credentials
 
 CTX = [{"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
         "metadata": {"sourcebook": "srd51", "page": 74}}]

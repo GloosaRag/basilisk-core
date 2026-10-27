@@ -1,4 +1,4 @@
-"""Public facade ragout.api (TZ C10.1): DTOs, error codes, mapping.
+"""Public facade basilisk.api (TZ C10.1): DTOs, error codes, mapping.
 
 Everything external is faked through Ports / an injected provider — no
 index, no models, no paid API calls.
@@ -14,8 +14,8 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from ragout import llm, settings
-from ragout.api import (
+from basilisk import llm, settings
+from basilisk.api import (
     AskRequest,
     IndexNotReadyError,
     MissingCredentialsError,
@@ -26,8 +26,8 @@ from ragout.api import (
     SearchRequest,
     UnknownDomainError,
 )
-from ragout.credentials import Credentials
-from ragout.settings import Settings
+from basilisk.credentials import Credentials
+from basilisk.settings import Settings
 
 HITS = [{"id": "srd51-p74-0", "text": "Grappling ...", "score": 0.87,
          "metadata": {"sourcebook": "srd51", "page": 74,

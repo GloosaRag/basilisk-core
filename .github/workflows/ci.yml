@@ -3,7 +3,7 @@ name: CI
 # Test gate for the core (AGENTS.md section 6a runs the same checks in the
 # local pre-commit hook). Runs offline with an empty HF cache on purpose:
 # unit tests must never need a model download; the live MarianMT checks
-# skip unless RAGOUT_LIVE_MT=1 (tests/test_marianmt_translate.py).
+# skip unless BASILISK_LIVE_MT=1 (tests/test_marianmt_translate.py).
 
 on:
   pull_request:

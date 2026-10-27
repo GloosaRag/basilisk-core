@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import numpy as np
 
-from ragout import index, retrieve
-from ragout.domain import StopwordPolicy, get_adapter, register, unregister
+from basilisk import index, retrieve
+from basilisk.domain import StopwordPolicy, get_adapter, register, unregister
 from toy_domain import TOY
 
 MED_QUERY = "Is aspirin contraindicated before surgery or not?"

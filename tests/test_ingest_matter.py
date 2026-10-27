@@ -14,8 +14,8 @@ from unittest import mock
 
 import pymupdf
 
-from ragout import decide, ingest
-from ragout.decide import boundary_ranges
+from basilisk import decide, ingest
+from basilisk.decide import boundary_ranges
 
 RULES = ("Grappling. When you want to grab a creature or wrestle with it, "
          "you can use the Attack action to make a special melee attack. ") * 4

@@ -1,4 +1,4 @@
-# CLAUDE.md — ragout
+# CLAUDE.md — basilisk
 
 System prompt for Claude Code. Directives for the agent, not human
 onboarding. The shared rules for every agent live in `AGENTS.md` and are
@@ -34,6 +34,17 @@ Claude Code.
 
 Edit skills in `.agents/skills/` (shared with Codex/OpenCode); never replace
 a symlink in `.claude/skills/` with a copy.
+
+TTRPG architecture pack (project instructions, not code; review findings
+against the real code): `repository-architecture-audit`,
+`architecture-decision`, `fastapi-core-backend`, `api-and-data-contracts`,
+`tenant-authz-security`, `ai-rag-safety`, `file-ingestion-security`,
+`rules-engine-determinism`, `jobs-credits-billing`, `devops-observability`,
+`load-and-cost-modeling`, `security-review` (shadows the built-in one of
+the same name), `test-and-release-gate`, `frontend-ux-contracts`. Order:
+audit -> architecture-decision -> domain skill -> security-review ->
+test-and-release-gate. Spec: `docs/TZ_TTRPG_Core_Architecture_RU.md`
+(core repo).
 
 ## C3. Subagents (Agent tool) — type, model, scope
 
