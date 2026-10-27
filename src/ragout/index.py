@@ -6,14 +6,26 @@ both sides must share it. e5 models need the query prefix (E5_QUERY_PREFIX).
 Storage: versioned builds under <data_dir>/index/builds/, activated by an
 atomic manifest switch (store.py, TZ C5.2-C5.4). Indexes from before the
 switch (Chroma, manifest format 1) convert with migrate_from_chroma().
+
+Documents (TZ A4.2): add_document() / remove_document() write a new build
+from the live one plus or minus one document — no other chunk is
+re-encoded — and the manifest lists them under "documents". A full
+rebuild (build_index) carries them over, so `ragout index` never drops
+an uploaded source. One writer at a time (_write_lock); readers never
+wait, they serve the build the manifest names.
 """
 
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import logging
+import threading
 import time
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -21,6 +33,7 @@ from ._cache import KeyedCache
 from .settings import get_settings
 from .store import (
     MANIFEST_FORMAT,
+    IndexFormatError,
     Row,
     activate,
     load_build,
@@ -247,28 +260,35 @@ def _unit_rows(matrix: np.ndarray) -> np.ndarray:
 
 
 def _manifest(build_id: str, books: list[str], model: str, dim: int,
-              count: int, languages: dict[str, str], source: str) -> dict:
+              count: int, languages: dict[str, str], source: str,
+              documents: dict[str, dict] | None = None) -> dict:
     """Index manifest, format 2 (store.MANIFEST_FORMAT). Pure.
 
     books / model / count keep their v1 meaning: the eval harness
-    fingerprints them, so the same corpus keeps its baseline.
+    fingerprints them, so the same corpus keeps its baseline. documents:
+    doc id -> {notebook, sha256, chunks, lang, added_at}, the sources
+    added one by one (TZ A4.2); books stay the JSONL-built library.
     """
     from .domain import list_adapters
 
     return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
             "model": model, "dim": dim, "count": count,
             "languages": languages,
+            "documents": documents or {},
             "adapters": {a.id: a.version for a in list_adapters()},
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "source": source}
 
 
 def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
-                    languages: dict[str, str], source: str) -> str:
+                    languages: dict[str, str], source: str,
+                    documents: dict[str, dict] | None = None,
+                    allow_empty: bool = False) -> str:
     """Write a new build, check it loads, then switch the manifest to it
-    atomically; the previous build stays until the switch (TZ C5.4)."""
+    atomically; the previous build stays until the switch (TZ C5.4).
+    allow_empty: removing the last document leaves a valid empty index."""
     vectors = _unit_rows(vectors)
-    if vectors.shape[0] != len(rows) or not rows:
+    if vectors.shape[0] != len(rows) or (not rows and not allow_empty):
         raise ValueError(f"build_index: {vectors.shape[0]} vectors for "
                          f"{len(rows)} chunks")
     previous = None
@@ -278,7 +298,7 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
     check = load_build(settings.index_dir, build_id)  # unreadable -> raises
     activate(settings.meta_path, _manifest(
         build_id, books, settings.embedding_model, check.dim, len(rows),
-        languages, source))
+        languages, source, documents))
     clear_store_cache()
     # Keep the previous build one round (rollback by editing meta.json).
     prune_builds(settings.index_dir,
@@ -300,6 +320,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
     """
     jsonl_paths = _normalize_jsonl_paths(jsonl_paths)
     settings = get_settings()
+    # Encoding (slow) happens outside the write lock; carrying the
+    # documents over and the switch happen inside it.
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
     encode_docs, _ = load_encoder(settings.embedding_model)
@@ -331,10 +353,28 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
     vectors = np.vstack(all_embs)
     log.info("Encoded %d chunks from %d book(s) -> matrix %s",
              len(rows), len(jsonl_paths), vectors.shape)
-    build_id = _activate_build(
-        settings, rows, vectors,
-        [manifest_book_path(p, settings.data_dir) for p in jsonl_paths],
-        lang_map, source="encode")
+    with _write_lock(settings.index_dir):
+        # A missing, unreadable or format-1 manifest is simply replaced (as
+        # before); one that lists documents must hand them over or fail.
+        manifest = None
+        with contextlib.suppress(IndexFormatError):
+            manifest, _ = _read_manifest_only(settings)
+        documents = (dict(manifest.get("documents", {}))
+                     if manifest and manifest.get("format") == MANIFEST_FORMAT
+                     else {})
+        if documents:
+            live = load_build(settings.index_dir, str(manifest["build"]))
+            kept_rows, kept_vecs = _carry_documents(
+                live, documents, manifest, settings, encode_docs,
+                taken_ids=seen_ids,
+                taken_books={r.metadata.get("sourcebook") for r in rows})
+            rows += kept_rows
+            vectors = np.vstack([vectors, kept_vecs])
+            lang_map.update({d: e["lang"] for d, e in documents.items()})
+        build_id = _activate_build(
+            settings, rows, vectors,
+            [manifest_book_path(p, settings.data_dir) for p in jsonl_paths],
+            lang_map, source="encode", documents=documents)
 
     # MarianMT pre-warm: after the switch, so a model problem can never
     # affect the index; retrieval falls back to the raw query.
@@ -345,18 +385,233 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
     return build_id
 
 
-def _row_metadata(chunk: dict, book_lang: str) -> dict:
+def _row_metadata(chunk: dict, book_lang: str,
+                  notebook: str | None = None) -> dict:
     """Flat per-row metadata used by filters and hits. Pure.
 
     page_type defaults for JSONLs built before matter tagging; lang is
-    the book's detected language (LangMap).
+    the book's detected language (LangMap). notebook only when set: rows
+    without it are the shared library (store.py).
     """
     meta = {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
             "page": chunk["page"],
             "page_type": chunk.get("page_type", "Content"),
             "lang": book_lang}
     meta.update({k: chunk[k] for k in _ROW_EXTRA_KEYS if k in chunk})
+    if notebook is not None:
+        meta["notebook"] = notebook
     return meta
+
+
+# ------------------------------------------------- documents (TZ A4.2)
+_WRITE_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _write_lock(index_dir: Path) -> Iterator[None]:
+    """One index writer at a time: threads of this process and other
+    processes (API, worker, CLI) via flock on a lock file. Without it two
+    concurrent adds both start from the same live build and the second
+    switch silently drops the first document."""
+    index_dir.mkdir(parents=True, exist_ok=True)
+    with _WRITE_LOCK, (index_dir / ".write.lock").open("a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def _read_live(settings) -> tuple[dict[str, Any] | None, Any]:
+    """(manifest, loaded build) of the live index; (None, None) when there
+    is none yet. A format-1 manifest has no build to extend: migrate first."""
+    if not settings.meta_path.exists():
+        return None, None
+    manifest = read_manifest(settings.meta_path)
+    if manifest.get("format") != MANIFEST_FORMAT:
+        raise IndexFormatError(
+            f"index at {settings.meta_path} is format "
+            f"{manifest.get('format', 1)}: run `ragout index --migrate` first")
+    return manifest, load_build(settings.index_dir, str(manifest["build"]))
+
+
+@dataclass(frozen=True)
+class IndexedDocument:
+    """One source in the live index, added by add_document()."""
+
+    doc_id: str
+    notebook: str | None
+    sha256: str
+    chunks: int
+    lang: str
+    # False: these bytes were already in the notebook; nothing was written.
+    created: bool = True
+
+
+def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
+    return IndexedDocument(doc_id=doc_id, notebook=entry.get("notebook"),
+                           sha256=entry["sha256"], chunks=int(entry["chunks"]),
+                           lang=entry["lang"], created=created)
+
+
+def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
+    """(doc id, sha256) every chunk of one document shares. Pure.
+
+    The doc id is the chunks' sourcebook (retrieval scopes and cites by
+    it), so a chunk whose doc_id differs from its sourcebook is refused.
+    """
+    if not chunks:
+        raise ValueError("add_document: no chunks (nothing to index)")
+    ids = {c.get("sourcebook") for c in chunks}
+    ids |= {c["doc_id"] for c in chunks if "doc_id" in c}
+    shas = {c.get("doc_sha256") for c in chunks}
+    if len(ids) != 1 or None in ids or len(shas) != 1 or None in shas:
+        raise ValueError(
+            "add_document: chunks must share one sourcebook (= doc_id) and "
+            f"one doc_sha256; got ids {sorted(map(str, ids))}, "
+            f"{len(shas)} hashes")
+    return str(ids.pop()), str(shas.pop())
+
+
+def _same_bytes(documents: dict[str, dict], notebook: str | None,
+                sha256: str) -> str | None:
+    """Doc id already holding these bytes in this notebook, else None. Pure."""
+    for doc_id, entry in documents.items():
+        if entry.get("notebook") == notebook and entry.get("sha256") == sha256:
+            return doc_id
+    return None
+
+
+def _rows_of(live, doc_id: str, notebook: str | None) -> list[int]:
+    """Row positions of one document in a loaded build."""
+    return [i for i, r in enumerate(live.rows)
+            if r.metadata.get("sourcebook") == doc_id
+            and r.metadata.get("notebook") == notebook]
+
+
+def _carry_documents(live, documents: dict[str, dict], manifest: dict,
+                     settings, encode_docs, *, taken_ids: set[str],
+                     taken_books: set) -> tuple[list[Row], np.ndarray]:
+    """Rows and vectors of the added documents for a full rebuild. Their
+    vectors are reused while the model is the same; after a model change
+    the texts are encoded again (the old vectors live in another space)."""
+    clash = sorted(set(documents) & taken_books)
+    if clash:
+        raise ValueError(f"build_index: books {clash} are also added "
+                         "documents; remove them first")
+    idx = [i for d, e in documents.items()
+           for i in _rows_of(live, d, e.get("notebook"))]
+    rows = [live.rows[i] for i in idx]
+    dup = sorted({r.id for r in rows} & taken_ids)
+    if dup:
+        raise ValueError(f"build_index: chunk ids {dup[:3]} exist in both "
+                         "the books and the added documents")
+    if manifest.get("model") == settings.embedding_model:
+        vectors = live.vectors[idx]
+    else:
+        vectors = np.asarray(encode_docs([r.text for r in rows]))
+    return rows, np.asarray(vectors, dtype=np.float32).reshape(len(rows), -1)
+
+
+def add_document(chunks: list[dict], *, notebook: str | None) -> IndexedDocument:
+    """Index one document's chunks into the live index as a new build.
+
+    Idempotent by content: the same bytes (doc_sha256) in the same
+    notebook return the existing document with created=False and write
+    nothing. A doc id must be unique in the whole index (its language
+    and citations are keyed by it). Only this document is encoded; a
+    failure before the switch leaves the previous build serving.
+    """
+    doc_id, sha = _doc_identity(chunks)
+    for n, c in enumerate(chunks):
+        _validate_chunk(c, doc_id, n)
+    settings = get_settings()
+    manifest, _ = _read_manifest_only(settings)
+    known = _same_bytes(manifest.get("documents", {}), notebook, sha) \
+        if manifest else None
+    if known is not None:  # cheap check before the slow encoding
+        return _document(known, manifest["documents"][known], created=False)
+    if manifest and manifest.get("model") != settings.embedding_model:
+        raise IndexFormatError(
+            f"index built with {manifest.get('model')!r}, settings use "
+            f"{settings.embedding_model!r}: rebuild before adding documents")
+    encode_docs, _ = load_encoder(settings.embedding_model)
+    lang = detect_book_language(chunks)
+    vectors = _unit_rows(np.asarray(encode_docs([c["text"] for c in chunks])))
+    rows = [Row(_chunk_doc_id(c, i), c["text"], _row_metadata(c, lang, notebook))
+            for i, c in enumerate(chunks)]
+    with _write_lock(settings.index_dir):
+        manifest, live = _read_live(settings)
+        documents = dict(manifest.get("documents", {})) if manifest else {}
+        known = _same_bytes(documents, notebook, sha)
+        if known is not None:  # another writer added it meanwhile
+            return _document(known, documents[known], created=False)
+        old_rows = live.rows if live is not None else []
+        if doc_id in documents or any(
+                r.metadata.get("sourcebook") == doc_id for r in old_rows):
+            raise ValueError(f"add_document: doc id {doc_id!r} is already "
+                             "in the index; ids must be unique")
+        ids = {r.id for r in old_rows}
+        if len({r.id for r in rows}) != len(rows) or ids & {r.id for r in rows}:
+            raise ValueError(f"add_document: duplicate chunk ids in {doc_id!r}")
+        entry = {"notebook": notebook, "sha256": sha, "chunks": len(rows),
+                 "lang": lang,
+                 "added_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        documents[doc_id] = entry
+        all_vectors = (np.vstack([live.vectors, vectors]) if live is not None
+                       else vectors)
+        _activate_build(
+            settings, [*old_rows, *rows], all_vectors,
+            list(manifest.get("books", [])) if manifest else [],
+            {**(manifest.get("languages", {}) if manifest else {}), doc_id: lang},
+            source="add-document", documents=documents)
+    try:  # after the switch: a model problem never affects the index
+        ensure_translation_packs({doc_id: lang})
+    except Exception as exc:
+        log.warning("translation model pre-warm skipped: %s", type(exc).__name__)
+    return _document(doc_id, entry)
+
+
+def _read_manifest_only(settings) -> tuple[dict[str, Any] | None, None]:
+    """The live manifest without loading its build (fast pre-checks)."""
+    if not settings.meta_path.exists():
+        return None, None
+    return read_manifest(settings.meta_path), None
+
+
+def remove_document(doc_id: str, *, notebook: str | None) -> bool:
+    """Drop one added document from the live index (new build, nothing
+    re-encoded). False when this notebook has no such document — another
+    notebook's document or a JSONL library book is never touched."""
+    settings = get_settings()
+    with _write_lock(settings.index_dir):
+        manifest, live = _read_live(settings)
+        documents = dict(manifest.get("documents", {})) if manifest else {}
+        entry = documents.get(doc_id)
+        if live is None or entry is None or entry.get("notebook") != notebook:
+            return False
+        drop = set(_rows_of(live, doc_id, notebook))
+        keep = [i for i in range(len(live.rows)) if i not in drop]
+        del documents[doc_id]
+        languages = {b: v for b, v in manifest.get("languages", {}).items()
+                     if b != doc_id}
+        _activate_build(
+            settings, [live.rows[i] for i in keep],
+            live.vectors[keep].reshape(len(keep), live.dim),
+            list(manifest.get("books", [])), languages,
+            source="remove-document", documents=documents, allow_empty=True)
+    return True
+
+
+def list_documents(notebook: str | None) -> list[IndexedDocument]:
+    """Added documents of one notebook (None = the library's), in the
+    order they were added. Reads the manifest only."""
+    manifest, _ = _read_manifest_only(get_settings())
+    if manifest is None:
+        return []
+    return [_document(d, e, created=False)
+            for d, e in manifest.get("documents", {}).items()
+            if e.get("notebook") == notebook]
 
 
 def migrate_from_chroma() -> str:

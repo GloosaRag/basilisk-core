@@ -6,6 +6,18 @@ All notable changes to the ragout core. Versions are git tags on `main`
 ## [Unreleased]
 
 ### Added
+- Notebook isolation (TZ A4.3): index rows carry `notebook` (absent =
+  the shared library, so existing builds serve unchanged, no re-index).
+  `ExactStore` read methods take `notebook` as a keyword with no default;
+  retrieval modes, `QueryOptions.notebook` and `SearchRequest.notebook`
+  (validated id) scope a query to one notebook's sources only.
+- Documents without a rebuild (TZ A4.2): `index.add_document()` /
+  `remove_document()` / `list_documents()` write a new build from the
+  live one plus or minus one document (nothing else re-encoded), are
+  idempotent by `doc_sha256` per notebook, serialize writers (thread lock
+  + flock on `<index>/.write.lock`) and list documents in the manifest
+  (`documents`). `ragout index` (full rebuild) carries added documents
+  over, re-encoding them only after a model change.
 - Warm-up probes the language detector (`WarmupReport.language`,
   `language.probe()`): detection never raises, so a detector that could
   not load (a venv upgraded in place from 0.4 lost the `fasttext` module)
