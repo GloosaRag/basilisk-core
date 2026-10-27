@@ -21,6 +21,7 @@ from typing import Any
 
 from . import cancel, diagnostics
 from .cancel import OperationCancelled
+from .context import MAX_K
 from .credentials import Credentials, MissingKeyError
 from .domain import (
     ONLY_DOMAIN,
@@ -47,6 +48,9 @@ class QueryOptions:
 
     k: int | None = None
     gate_k: int | None = None
+    # Ceiling from the caller's ExecutionBudget (P01.M01.S01.T01); caps the
+    # intent defaults (k 5/15, width 10/20) as well as explicit values.
+    max_k: int = MAX_K
     # Domain filter: ONLY_DOMAIN = BASILISK_DOMAIN or the only registered
     # adapter (ADR-0002); None = every domain in the index.
     system: DomainRef = ONLY_DOMAIN
@@ -302,6 +306,7 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
             jev_api_key=jev_key, adapter=adapter, sink=opts.decision_sink)
     resolved_k, width = resolve_width(intent, k=opts.k, gate_k=opts.gate_k,
                                       use_gate=opts.use_gate)
+    resolved_k, width = min(resolved_k, opts.max_k), min(width, opts.max_k)
     mode_fn = resolve_mode_fn(per_book=opts.use_per_book, vec=opts.use_vec,
                               list_all=list_all)
     # One language detection per request (TZ C9.5): fan-out and the answer

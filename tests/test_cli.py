@@ -16,6 +16,7 @@ from unittest import mock
 from basilisk import cli, models
 from basilisk.api import (
     AskResult,
+    ExecutionContext,
     IndexNotReadyError,
     MissingCredentialsError,
     ProviderError,
@@ -43,14 +44,16 @@ class FakeEngine:
         if FakeEngine.error:
             raise FakeEngine.error
 
-    def ask(self, req, credentials):
+    def ask(self, req, credentials, *, context):
         FakeEngine.seen["ask"] = req
+        FakeEngine.seen["context"] = context
         self._maybe_fail()
         return AskResult(**SEARCH, answer="Grapple uses Athletics.",
                          provider=req.provider, model="fake", latency_ms=1)
 
-    def search(self, req, credentials):
+    def search(self, req, credentials, *, context):
         FakeEngine.seen["search"] = req
+        FakeEngine.seen["context"] = context
         self._maybe_fail()
         return SearchResult(**SEARCH)
 
@@ -86,6 +89,14 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("intent=default k=5", out)
         self.assertTrue(FakeEngine.seen["search"].vector_only)
+
+    def test_cli_runs_as_the_local_operator_over_the_library(self):
+        for command in ("search", "ask"):
+            FakeEngine.seen = {}
+            run(command, "q")
+            self.assertEqual(FakeEngine.seen["context"],
+                             ExecutionContext.local(), command)
+            self.assertEqual(FakeEngine.seen["context"].corpus.kind, "library")
 
     def test_status_is_json(self):
         code, out, _ = run("status")

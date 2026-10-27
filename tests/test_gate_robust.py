@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from typesafe_sdk import TypeSafeNotFoundError
 
 from basilisk import decide, pipeline
-from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.api import ExecutionContext, Ports, RagEngine, SearchRequest
 from basilisk.domain import GroundingPolicy, register, unregister
 from toy_domain import TOY
 
@@ -156,7 +156,8 @@ class PolicyTest(unittest.TestCase):
         eng = RagEngine(ports=Ports(fanout_fn=lambda q, **kw: [hit(0), hit(1)],
                                     query_lang_detect_fn=lambda q: "en",
                                     gate_fn=partly))
-        res = eng.search(SearchRequest(query="q", use_intent=False, use_gate=True))
+        res = eng.search(SearchRequest(query="q", use_intent=False, use_gate=True),
+                         context=ExecutionContext.local())
         self.assertEqual((res.gate_status, res.gate_kept, len(res.hits)),
                          ("degraded", 1, 1))
 

@@ -17,10 +17,12 @@ from pydantic import ValidationError
 
 from basilisk import index, ingest, retrieve, settings, store
 from basilisk.api import (
+    AuthorizedCorpus,
     CancelledError,
     CancelToken,
     DocumentNotFoundError,
     EmptyDocumentError,
+    ExecutionContext,
     IndexNotReadyError,
     IngestError,
     IngestRequest,
@@ -32,6 +34,12 @@ from basilisk.api import (
     UnsupportedDocumentError,
 )
 from basilisk.settings import Settings
+
+LIBRARY = ExecutionContext.local()
+
+
+def in_notebook(notebook):
+    return ExecutionContext.local(AuthorizedCorpus.of_notebook(notebook))
 
 DIM = 8
 RULE = ("A creature that is grappled has its speed reduced to zero, and it "
@@ -85,12 +93,12 @@ class DocumentsApiTest(unittest.TestCase):
         stages = []
         doc = self.eng.ingest(IngestRequest(notebook=notebook, **kw),
                               self.pdf if data is None else data,
-                              progress=stages.append)
+                              progress=stages.append, context=in_notebook(notebook))
         return doc, stages
 
     def sources(self, notebook):
         res = self.eng.search(SearchRequest(query="grapple", notebook=notebook,
-                                            use_intent=False, k=10))
+                                            use_intent=False, k=10), context=in_notebook(notebook))
         return {h.source for h in res.hits}
 
     def test_upload_is_searchable_only_in_its_notebook(self):
@@ -103,7 +111,7 @@ class DocumentsApiTest(unittest.TestCase):
         self.assertGreater(doc.chunks, 0)
         self.assertEqual(self.sources("nb-1"), {doc.doc_id})
         self.assertEqual(self.sources("nb-2"), set())
-        self.assertEqual(self.eng.list_documents("nb-1"), [doc.model_copy(
+        self.assertEqual(self.eng.list_documents(context=in_notebook("nb-1")), [doc.model_copy(
             update={"created": False})])
 
     def test_re_upload_of_the_same_bytes_does_nothing(self):
@@ -114,25 +122,25 @@ class DocumentsApiTest(unittest.TestCase):
         self.assertFalse(again.created)
         self.assertEqual(again.doc_id, first.doc_id)
         self.assertEqual(stages, [])
-        self.assertEqual(len(self.eng.list_documents("nb-1")), 1)
+        self.assertEqual(len(self.eng.list_documents(context=in_notebook("nb-1"))), 1)
 
     def test_same_bytes_in_two_notebooks_are_two_documents(self):
         a, _ = self.upload(notebook="nb-1")
         b, _ = self.upload(notebook="nb-2")
         self.assertNotEqual(a.doc_id, b.doc_id)
-        self.eng.delete_document("nb-1", a.doc_id)
+        self.eng.delete_document(a.doc_id, context=in_notebook("nb-1"))
         self.assertEqual(self.sources("nb-2"), {b.doc_id})
 
     def test_delete_is_scoped_to_the_notebook(self):
         doc, _ = self.upload()
         with self.assertRaises(DocumentNotFoundError):
-            self.eng.delete_document("nb-2", doc.doc_id)
+            self.eng.delete_document(doc.doc_id, context=in_notebook("nb-2"))
         self.assertEqual(self.sources("nb-1"), {doc.doc_id})
-        self.eng.delete_document("nb-1", doc.doc_id)
+        self.eng.delete_document(doc.doc_id, context=in_notebook("nb-1"))
         self.assertEqual(self.sources("nb-1"), set())
-        self.assertEqual(self.eng.list_documents("nb-1"), [])
+        self.assertEqual(self.eng.list_documents(context=in_notebook("nb-1")), [])
         with self.assertRaises(DocumentNotFoundError) as cm:
-            self.eng.delete_document("nb-1", doc.doc_id)
+            self.eng.delete_document(doc.doc_id, context=in_notebook("nb-1"))
         self.assertEqual(cm.exception.code, "DOCUMENT_NOT_FOUND")
 
     def test_bad_documents_have_their_own_codes_and_leave_no_index(self):
@@ -159,7 +167,8 @@ class DocumentsApiTest(unittest.TestCase):
         token = CancelToken()
         token.cancel()
         with self.assertRaises(CancelledError):
-            self.eng.ingest(IngestRequest(notebook="nb-1"), self.pdf, cancel=token)
+            self.eng.ingest(IngestRequest(notebook="nb-1"), self.pdf, cancel=token,
+                            context=in_notebook("nb-1"))
         self.assertFalse(self.s.meta_path.exists())
 
     def test_encoder_failure_is_an_ingest_error_and_keeps_the_index(self):
@@ -187,8 +196,8 @@ class DocumentsApiTest(unittest.TestCase):
             IngestRequest(notebook="../nb")
         with self.assertRaises(ValidationError):
             IngestRequest.model_validate({})  # an upload needs a notebook
-        for call in (lambda: self.eng.list_documents("a b"),
-                     lambda: self.eng.delete_document("../nb", "doc-1")):
+        for call in (lambda: self.eng.list_documents(context=in_notebook("a b")),
+                     lambda: self.eng.delete_document("doc-1", context=in_notebook("../nb"))):
             with self.assertRaises(ValueError):
                 call()
 

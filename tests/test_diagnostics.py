@@ -14,9 +14,24 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from basilisk import diagnostics, llm, retrieve
-from basilisk.api import AskRequest, Ports, RagEngine, SearchRequest
+from basilisk.api import (
+    AskRequest,
+    AuthorizedCorpus,
+    ExecutionContext,
+    Ports,
+    RagEngine,
+    SearchRequest,
+    TraceContext,
+)
 from basilisk.credentials import Credentials
 from basilisk.domain import get_adapter
+
+LIBRARY = ExecutionContext.local()
+
+
+def traced(request_id):
+    return ExecutionContext(workspace="local", corpus=AuthorizedCorpus.library(),
+                            trace=TraceContext(request_id=request_id))
 
 QUERY = "Як працює захоплення?"
 BOOKS = {"srd51": "en", "phb": "ru"}
@@ -63,7 +78,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def search(self, eng, **req):
         return eng.search(SearchRequest(query=QUERY, use_intent=False, **req),
-                          request_id="req-42")
+                          context=traced("req-42"))
 
     def test_healthy_search(self):
         d = self.search(engine()).diagnostics
@@ -84,11 +99,11 @@ class DiagnosticsTest(unittest.TestCase):
         def boom(q):
             raise TimeoutError("jev down")
 
-        res = engine(detect_fn=boom).search(SearchRequest(query=QUERY))
+        res = engine(detect_fn=boom).search(SearchRequest(query=QUERY), context=LIBRARY)
         self.assertIn("intent", res.diagnostics.degraded)
 
     def test_missing_judge_key_is_not_a_degradation(self):
-        res = engine().search(SearchRequest(query=QUERY))  # intent on, no key
+        res = engine().search(SearchRequest(query=QUERY), context=LIBRARY)  # intent on, no key
         self.assertNotIn("intent", res.diagnostics.degraded)
 
     def test_degraded_gate_is_reported(self):
@@ -100,7 +115,7 @@ class DiagnosticsTest(unittest.TestCase):
 
     def test_ask_adds_prompt_generation_and_context(self):
         res = engine().ask(AskRequest(query=QUERY, use_intent=False),
-                           Credentials(), provider=Provider(), request_id="r1")
+                           Credentials(), provider=Provider(), context=traced("r1"))
         d = res.diagnostics
         self.assertEqual(d.request_id, "r1")
         self.assertEqual(d.prompt_version,
@@ -112,7 +127,7 @@ class DiagnosticsTest(unittest.TestCase):
     def test_stream_meta_then_done(self):
         events = list(engine().ask_stream(
             AskRequest(query=QUERY, use_intent=False), Credentials(),
-            provider=Provider(), request_id="r2"))
+            provider=Provider(), context=traced("r2")))
         meta, done = events[0].result.diagnostics, events[-1].result.diagnostics
         self.assertNotIn("generate", meta.timings_ms)
         self.assertIsNone(meta.prompt_version)

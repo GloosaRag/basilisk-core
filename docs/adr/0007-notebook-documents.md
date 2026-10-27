@@ -42,7 +42,8 @@ ingest or delete.
   `delete_document(notebook, doc_id)`; error codes `UNSUPPORTED_FORMAT`,
   `SCANNED_DOCUMENT`, `EMPTY_DOCUMENT`, `DOCUMENT_NOT_FOUND`,
   `INGEST_ERROR`. Uploads always name a notebook; the library is built by
-  `ragout index` only.
+  `ragout index` only. (Signatures since v0.7.0: the notebook comes
+  from the call's `ExecutionContext`, see ADR-0008.)
 
 ## Alternatives
 

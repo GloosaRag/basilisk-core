@@ -10,6 +10,7 @@ ADR-0001 (three-repo split) lives in ragout-server / ragout-client.
 | [0004](0004-index-store.md) | Accepted | Index builds served from memory, atomic switch, no Chroma (C5) |
 | [0006](0006-branching.md) | Accepted | Branches and releases — same in all three repos (S1.2) |
 | [0007](0007-notebook-documents.md) | Accepted | Notebooks and uploaded documents in the core index (A4.2, A4.3, A10.1) |
+| [0008](0008-execution-context.md) | Accepted | Every core call runs inside an ExecutionContext; keys redacted from errors (P01.M01.S01.T01) |
 
 ## Backlog (TZ v2 §8.1)
 

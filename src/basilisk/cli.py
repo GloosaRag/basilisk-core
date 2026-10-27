@@ -26,6 +26,7 @@ from pydantic import ValidationError
 from .api import (
     AskRequest,
     BasiliskError,
+    ExecutionContext,
     IndexNotReadyError,
     MissingCredentialsError,
     Ports,
@@ -148,14 +149,16 @@ def _print_json(model: Any) -> None:
 
 def _cmd_ask(args: argparse.Namespace) -> int:
     result = _engine(args).ask(_request(AskRequest, args, provider=args.provider),
-                               Credentials.from_env())
+                               Credentials.from_env(),
+                               context=ExecutionContext.local())
     print(result.answer)
     return EXIT_OK
 
 
 def _cmd_search(args: argparse.Namespace) -> int:
     result = _engine(args).search(_request(SearchRequest, args),
-                                  Credentials.from_env())
+                                  Credentials.from_env(),
+                                  context=ExecutionContext.local())
     print(f"intent={result.intent} k={result.k} width={result.width} "
           f"query_lang={result.query_lang}")
     for i, hit in enumerate(result.hits, 1):

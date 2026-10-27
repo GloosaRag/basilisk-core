@@ -13,7 +13,13 @@ from unittest import mock
 import numpy as np
 
 from basilisk import index, pipeline, retrieve
-from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.api import (
+    AuthorizedCorpus,
+    ExecutionContext,
+    Ports,
+    RagEngine,
+    SearchRequest,
+)
 from basilisk.retrieve import Filter
 from basilisk.store import ExactStore, Row
 
@@ -179,8 +185,11 @@ class FacadeTest(unittest.TestCase):
         eng = RagEngine(ports=Ports(fanout_fn=fanout,
                                     query_lang_detect_fn=lambda q: None))
         eng.search(SearchRequest(query="grapple", notebook="nb-a",
-                                 use_intent=False))
-        eng.search(SearchRequest(query="grapple", use_intent=False))
+                                 use_intent=False),
+                   context=ExecutionContext.local(
+                       AuthorizedCorpus.of_notebook("nb-a")))
+        eng.search(SearchRequest(query="grapple", use_intent=False),
+                   context=ExecutionContext.local())
         self.assertEqual(seen, ["nb-a", None])
 
     def test_notebook_id_is_validated_at_the_boundary(self):

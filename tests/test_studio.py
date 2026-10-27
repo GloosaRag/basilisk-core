@@ -9,7 +9,9 @@ from unittest import mock
 
 from basilisk import index, retrieve, settings, store
 from basilisk.api import (
+    AuthorizedCorpus,
     BriefRequest,
+    ExecutionContext,
     IngestRequest,
     MissingCredentialsError,
     RagEngine,
@@ -19,6 +21,12 @@ from basilisk.credentials import Credentials
 from basilisk.settings import Settings
 from basilisk.studio import BRIEFING_TASK, briefing_passages, spread
 from tests.test_documents_api import RULE, fake_encode, pdf_bytes
+
+LIBRARY = ExecutionContext.local()
+
+
+def in_notebook(notebook):
+    return ExecutionContext.local(AuthorizedCorpus.of_notebook(notebook))
 
 
 class Provider:
@@ -72,14 +80,15 @@ class BriefTest(unittest.TestCase):
         retrieve._BM25_CACHE.clear()
         self.eng = RagEngine()
         self.docs = [self.eng.ingest(IngestRequest(notebook="nb-1", title=t),
-                                     pdf_bytes([RULE * n, RULE * n]))
+                                     pdf_bytes([RULE * n, RULE * n]), context=in_notebook("nb-1"))
                      for t, n in (("a.pdf", 4), ("b.pdf", 5))]
-        self.eng.ingest(IngestRequest(notebook="nb-2"), pdf_bytes([RULE * 6]))
+        self.eng.ingest(IngestRequest(notebook="nb-2"), pdf_bytes([RULE * 6]),
+                        context=in_notebook("nb-2"))
 
     def test_briefing_cites_passages_from_every_source(self):
         p = Provider()
         res = self.eng.brief(BriefRequest(notebook="nb-1", max_passages=4),
-                             Credentials(), provider=p)
+                             Credentials(), provider=p, context=in_notebook("nb-1"))
         self.assertFalse(res.abstained)
         self.assertEqual(sorted(res.sources), sorted(d.doc_id for d in self.docs))
         self.assertEqual(res.passages, 4)
@@ -93,24 +102,26 @@ class BriefTest(unittest.TestCase):
         p = Provider()
         only = self.docs[0].doc_id
         res = self.eng.brief(BriefRequest(notebook="nb-1", sources=[only]),
-                             Credentials(), provider=p)
+                             Credentials(), provider=p, context=in_notebook("nb-1"))
         self.assertEqual(res.sources, [only])
 
     def test_nothing_to_brief_is_a_refusal_without_a_call(self):
         p = Provider()
         for req in (BriefRequest(notebook="nb-empty"),
                     BriefRequest(notebook="nb-1", sources=[])):
-            res = self.eng.brief(req, Credentials(), provider=p)
+            res = self.eng.brief(req, Credentials(), provider=p,
+                                 context=in_notebook(req.notebook))
             self.assertTrue(res.abstained)
             self.assertEqual(res.passages, 0)
         self.assertEqual(p.prompts, [])
 
     def test_request_errors(self):
         with self.assertRaises(MissingCredentialsError):
-            self.eng.brief(BriefRequest(notebook="nb-1"), Credentials())
+            self.eng.brief(BriefRequest(notebook="nb-1"), Credentials(),
+                           context=in_notebook("nb-1"))
         with self.assertRaises(UnknownDomainError):
             self.eng.brief(BriefRequest(notebook="nb-1", domain="all"),
-                           Credentials(), provider=Provider())
+                           Credentials(), provider=Provider(), context=in_notebook("nb-1"))
 
 
 if __name__ == "__main__":

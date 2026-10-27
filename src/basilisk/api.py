@@ -16,11 +16,11 @@ import contextlib
 import hashlib
 import json
 import logging
-import re
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar, cast
+from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -28,14 +28,15 @@ from . import __version__, cancel, citations, diagnostics
 from .cancel import CancelToken, OperationCancelled
 from .cancel import check as check_cancel
 from .cancel import scope as cancel_scope
-
-# Re-exported: consumers import the context types from basilisk.api only.
-from .context import MAX_K, NOTEBOOK_ID_PATTERN
-from .context import AuthorizedCorpus as AuthorizedCorpus
-from .context import ExecutionBudget as ExecutionBudget
-from .context import ExecutionContext as ExecutionContext
-from .context import TraceContext as TraceContext
-from .credentials import Credentials
+from .context import (
+    MAX_K,
+    NOTEBOOK_ID_PATTERN,
+    AuthorizedCorpus,
+    ExecutionBudget,
+    ExecutionContext,
+    TraceContext,
+)
+from .credentials import ENV_NAMES, Credentials
 from .domain import (
     ONLY_DOMAIN,
     DomainRef,
@@ -139,6 +140,13 @@ class IngestError(BasiliskError):
     index is unchanged (a build switches only when complete)."""
 
     code = "INGEST_ERROR"
+
+
+class ScopeError(BasiliskError, ValueError):
+    """The request asks for more than its ExecutionContext grants: another
+    notebook, the library from a notebook corpus, or a k over the budget."""
+
+    code = "SCOPE_VIOLATION"
 
 
 def _stopped(e: OperationCancelled) -> BasiliskError:
@@ -506,11 +514,98 @@ def _document_info(d: Any) -> DocumentInfo:
                         warnings=list(d.warnings), created=d.created)
 
 
-def _check_notebook(notebook: str) -> None:
-    if not isinstance(notebook, str) or not re.fullmatch(NOTEBOOK_ID_PATTERN,
-                                                         notebook):
-        raise ValueError(f"notebook must match {NOTEBOOK_ID_PATTERN}, "
-                         f"got {notebook!r}")
+# ----------------------------------------------- execution context (P01)
+Scoped = TypeVar("Scoped", bound=SearchRequest | BriefRequest)
+
+
+def _context(context: object) -> ExecutionContext:
+    """The call's context, or TypeError: a scope is never implied."""
+    if not isinstance(context, ExecutionContext):
+        raise TypeError("context must be an ExecutionContext, got "
+                        f"{type(context).__name__}")
+    return context
+
+
+def _narrow(requested: list[str] | None,
+            granted: tuple[str, ...] | None) -> list[str] | None:
+    """Sources a call reads: a request can narrow its grant, never widen
+    it. None = all of the corpus, [] = nothing. Pure."""
+    if granted is None:
+        return requested
+    if requested is None:
+        return list(granted)
+    return [s for s in requested if s in granted]
+
+
+def _scoped(req: Scoped, context: ExecutionContext) -> Scoped:
+    """`req` confined to the context's corpus and budget, or ScopeError."""
+    corpus, budget = context.corpus, context.budget
+    if req.notebook != corpus.notebook:
+        raise ScopeError(
+            f"request notebook {req.notebook!r} is outside the authorized "
+            f"{corpus.kind} corpus {corpus.notebook!r}")
+    update: dict[str, Any] = {"sources": _narrow(req.sources,
+                                                  corpus.sources)}
+    for name in ("k", "gate_k", "max_passages"):
+        value = getattr(req, name, None)
+        if value is None or value <= budget.max_k:
+            continue
+        if name in req.model_fields_set:
+            raise ScopeError(f"{name}={value} exceeds the budget "
+                             f"max_k={budget.max_k}")
+        update[name] = budget.max_k  # a default the caller never asked for
+    return cast(Scoped, req.model_copy(update=update))
+
+
+def _notebook_of(context: ExecutionContext) -> str:
+    """The one notebook a document call may touch."""
+    notebook = _context(context).corpus.notebook
+    if notebook is None:
+        raise ScopeError("document calls need a notebook corpus, "
+                         "not the library")
+    return notebook
+
+
+def _token(cancel: CancelToken | None,
+           context: ExecutionContext) -> CancelToken | None:
+    """The caller's token bounded by the budget's deadline: the earlier
+    deadline wins and cancelling the caller's token still stops the call."""
+    deadline = context.budget.deadline_s
+    if deadline is None:
+        return cancel
+    return CancelToken(deadline, parent=cancel)
+
+
+def _redact(text: str, credentials: Credentials | None) -> str:
+    """`text` without any key value, plain or URL-encoded: provider SDK
+    errors can echo a request URL or header with the key in it. Only keys
+    of `credentials` are known here (not one baked into an injected
+    provider). Pure."""
+    if credentials is None:
+        return text
+    for name in ENV_NAMES:
+        value = getattr(credentials, name)
+        if value:
+            for form in {value, quote(value, safe="")}:
+                text = text.replace(form, "[redacted]")
+    return text
+
+
+def _failure(cls: type[BasiliskError], e: Exception,
+             credentials: Credentials | None) -> BasiliskError:
+    """`cls` with the redacted message of `e` — raise it AFTER the except
+    block, so Python does not attach `e` as its context. When `e` showed a
+    key nothing links back to it (no cause, no context, `e`'s frames
+    dropped): tools that walk the chain or capture frame locals (Sentry)
+    cannot find the key either. Otherwise `e` stays the cause."""
+    raw = f"{type(e).__name__}: {e}"
+    error = cls(_redact(raw, credentials))
+    if str(error) == raw:
+        error.__cause__ = e
+    else:
+        e.__traceback__ = None
+    error.__suppress_context__ = True
+    return error
 
 
 @contextlib.contextmanager
@@ -615,11 +710,12 @@ class RagEngine:
             seconds=round(time.perf_counter() - started, 3), language=language)
 
     def _options(self, req: SearchRequest, system: DomainRef,
-                 credentials: Credentials,
+                 credentials: Credentials, context: ExecutionContext,
                  search_query: str | None = None) -> QueryOptions:
         p = self._ports
         return QueryOptions(
-            k=req.k, gate_k=req.gate_k, system=system,
+            k=req.k, gate_k=req.gate_k, max_k=context.budget.max_k,
+            system=system,
             sourcebooks=req.sources, notebook=req.notebook,
             use_vec=req.vector_only,
             use_per_book=req.per_source, use_gate=req.use_gate,
@@ -638,18 +734,21 @@ class RagEngine:
         return _domain_id(req.domain)
 
     def _retrieve(self, req: SearchRequest, credentials: Credentials,
-                  trace: diagnostics.Trace, token: CancelToken | None = None,
+                  context: ExecutionContext, trace: diagnostics.Trace,
+                  token: CancelToken | None = None,
                   provider: LLMProvider | None = None
                   ) -> tuple[QueryOptions, Retrieval, str | None]:
         """`provider` (ask only) rewrites a follow-up for retrieval."""
         resolved = self._resolve_domain(req)
+        failure: BasiliskError | None = None
         try:
             with diagnostics.tracing(trace), cancel.scope(token):
                 search_query = None
                 if provider is not None and _turns(req):
                     search_query = search_text(req.query, _turns(req), provider,
                                                self._ports.rewrite_fn)
-                opts = self._options(req, resolved, credentials, search_query)
+                opts = self._options(req, resolved, credentials, context,
+                                     search_query)
                 res = retrieve(req.query, opts)
         except BasiliskError:
             raise
@@ -659,11 +758,13 @@ class RagEngine:
             # No index, an older format or another encoder (store.py).
             raise IndexNotReadyError(str(e)) from None
         except RuntimeError as e:
-            if "manifest" in str(e):
-                raise IndexNotReadyError(str(e)) from None
-            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+            failure = (IndexNotReadyError(_redact(str(e), credentials))
+                       if "manifest" in str(e)
+                       else _failure(RetrievalError, e, credentials))
         except Exception as e:
-            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+            failure = _failure(RetrievalError, e, credentials)
+        if failure is not None:
+            raise failure
         return opts, res, resolved
 
     @staticmethod
@@ -693,7 +794,7 @@ class RagEngine:
     # ------------------------------------------------- studio (A8.1)
     def brief(self, req: BriefRequest, credentials: Credentials,
               provider: LLMProvider | None = None, *,
-              request_id: str | None = None,
+              context: ExecutionContext,
               cancel: CancelToken | None = None) -> BriefResult:
         """A briefing of the notebook's sources: passages spread across
         every document, answered on the grounded path (same rules, budget
@@ -701,6 +802,9 @@ class RagEngine:
         provider call. answer_lang None -> the sources' main language."""
         from .studio import BRIEFING_TASK, briefing_passages
 
+        req = _scoped(req, _context(context))
+        request_id = context.trace.request_id
+        cancel = _token(cancel, context)
         domain = _domain_id(req.domain)
         if domain is None:
             raise UnknownDomainError("a briefing needs one domain, not 'all'")
@@ -711,6 +815,7 @@ class RagEngine:
             provider = make_provider(req.provider, credentials)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
+        failure: BasiliskError | None = None
         try:
             with diagnostics.tracing(trace), cancel_scope(cancel), \
                     trace.stage("search"):
@@ -724,7 +829,9 @@ class RagEngine:
         except IndexFormatError as e:
             raise IndexNotReadyError(str(e)) from None
         except Exception as e:
-            raise RetrievalError(f"{type(e).__name__}: {e}") from e
+            failure = _failure(RetrievalError, e, credentials)
+        if failure is not None:
+            raise failure
         langs = [h["metadata"].get("lang") for h in hits]
         lang = req.answer_lang or max(set(langs) - {None, "unknown"},
                                       key=langs.count, default="en")
@@ -745,7 +852,9 @@ class RagEngine:
                               adapter=resolve_adapter(domain), answer_lang=lang,
                               on_usage=usage.append)
         except Exception as e:
-            raise ProviderError(f"{type(e).__name__}: {e}") from e
+            failure = _failure(ProviderError, e, credentials)
+        if failure is not None:
+            raise failure
         used = pack_context(hits, context_budget(provider)).used
         checks = _answer_checks(text, used)
         checks.pop("not_found")
@@ -757,6 +866,7 @@ class RagEngine:
 
     # ------------------------------------------------ documents (A10.1)
     def ingest(self, req: IngestRequest, content: bytes, *,
+               context: ExecutionContext,
                progress: Callable[[IngestStage], None] | None = None,
                cancel: CancelToken | None = None) -> DocumentInfo:
         """Parse and index one upload into its notebook. Blocking (CPU:
@@ -774,6 +884,10 @@ class RagEngine:
         from . import index
         from .ingest import ingest_document
 
+        if req.notebook != _notebook_of(context):
+            raise ScopeError(f"upload into {req.notebook!r} outside the "
+                             f"authorized notebook {_notebook_of(context)!r}")
+        cancel = _token(cancel, context)
         domain = _domain_id(req.domain)
         if domain is None:
             raise UnknownDomainError("an upload needs one domain, not 'all'")
@@ -799,41 +913,49 @@ class RagEngine:
         report("ready")
         return _document_info(doc)
 
-    def delete_document(self, notebook: str, doc_id: str) -> None:
-        """Remove one source of a notebook from the index (new build,
-        nothing re-encoded). DocumentNotFoundError when this notebook has
-        no such document — another notebook's is never touched."""
+    def delete_document(self, doc_id: str, *,
+                        context: ExecutionContext) -> None:
+        """Remove one source of the context's notebook from the index (new
+        build, nothing re-encoded). DocumentNotFoundError when this
+        notebook has no such document — another notebook's is never
+        touched."""
         from . import index
 
-        _check_notebook(notebook)
+        notebook = _notebook_of(context)
         with _ingest_errors():
             removed = index.remove_document(doc_id, notebook=notebook)
         if not removed:
             raise DocumentNotFoundError(
                 f"no document {doc_id!r} in notebook {notebook!r}")
 
-    def list_documents(self, notebook: str) -> list[DocumentInfo]:
-        """Sources of one notebook, in the order they were added."""
+    def list_documents(self, *,
+                       context: ExecutionContext) -> list[DocumentInfo]:
+        """Sources of the context's notebook, in the order they were
+        added."""
         from . import index
 
-        _check_notebook(notebook)
+        notebook = _notebook_of(context)
         with _ingest_errors():
             return [_document_info(d) for d in index.list_documents(notebook)]
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None, *,
-               request_id: str | None = None,
+               context: ExecutionContext,
                cancel: CancelToken | None = None) -> SearchResult:
-        """Retrieval only (no LLM). Credentials feed the optional Jev
-        intent/gate; without a key those stages fall back (fail-safe).
-        `request_id` (e.g. the server's X-Request-ID) is echoed in
-        diagnostics; `cancel` stops the request between stages
+        """Retrieval only (no LLM), inside `context` (corpus, budget,
+        trace — required, never implied). Credentials feed the optional
+        Jev intent/gate; without a key those stages fall back (fail-safe).
+        `context.trace.request_id` is echoed in diagnostics; `cancel` (or
+        the budget's deadline) stops the request between stages
         (CancelledError / DeadlineExceededError)."""
+        req = _scoped(req, _context(context))
         trace = diagnostics.Trace()
         _, res, domain = self._retrieve(req, credentials or Credentials(),
-                                        trace, cancel)
+                                        context, trace,
+                                        _token(cancel, context))
         return SearchResult(**self._result_fields(req, res, domain),
-                            diagnostics=self._diagnostics(trace, request_id))
+                            diagnostics=self._diagnostics(
+                                trace, context.trace.request_id))
 
     def _provider(self, req: AskRequest, credentials: Credentials,
                   provider: LLMProvider | None) -> LLMProvider:
@@ -849,7 +971,7 @@ class RagEngine:
 
     def ask_stream(self, req: AskRequest, credentials: Credentials,
                    provider: LLMProvider | None = None, *,
-                   request_id: str | None = None,
+                   context: ExecutionContext,
                    cancel: CancelToken | None = None
                    ) -> Iterator[StreamEvent]:
         """Streaming ask: StreamMeta, StreamToken..., StreamDone.
@@ -863,12 +985,14 @@ class RagEngine:
         CancelledError / DeadlineExceededError — from any thread, the
         worker is free within one chunk.
         """
+        req = _scoped(req, _context(context))
+        request_id = context.trace.request_id
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
-        token = cancel
-        opts, res, domain = self._retrieve(req, credentials, trace, token,
-                                           provider)
+        token = _token(cancel, context)
+        opts, res, domain = self._retrieve(req, credentials, context, trace,
+                                           token, provider)
         fields = self._result_fields(req, res, domain)
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
@@ -879,6 +1003,7 @@ class RagEngine:
                 **fields, diagnostics=self._diagnostics(trace, request_id)))
             parts: list[str] = []
             usage: list[Usage] = []
+            failure: BasiliskError | None = None
             try:
                 with trace.stage("generate"):
                     if token is not None:
@@ -903,7 +1028,9 @@ class RagEngine:
             except OperationCancelled as e:
                 raise _stopped(e) from None
             except Exception as e:
-                raise ProviderError(f"{type(e).__name__}: {e}") from e
+                failure = _failure(ProviderError, e, credentials)
+            if failure is not None:
+                raise failure
             answer = "".join(parts)
             yield StreamDone(result=AskResult(
                 **fields, answer=answer, provider=req.provider,
@@ -918,29 +1045,35 @@ class RagEngine:
 
     def ask(self, req: AskRequest, credentials: Credentials,
             provider: LLMProvider | None = None, *,
-            request_id: str | None = None,
+            context: ExecutionContext,
             cancel: CancelToken | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
         `credentials` (or an injected provider, e.g. a test fake).
         `cancel` is honored up to the provider call; a generation in one
         piece cannot be interrupted — use ask_stream for that."""
+        req = _scoped(req, _context(context))
+        request_id = context.trace.request_id
+        cancel = _token(cancel, context)
         provider = self._provider(req, credentials, provider)
         t0 = time.monotonic()
         trace = diagnostics.Trace()
-        opts, res, domain = self._retrieve(req, credentials, trace, cancel,
-                                           provider)
+        opts, res, domain = self._retrieve(req, credentials, context, trace,
+                                           cancel, provider)
         if cancel is not None:
             try:
                 cancel.check("generate")
             except OperationCancelled as e:
                 raise _stopped(e) from None
         usage: list[Usage] = []
+        failure: BasiliskError | None = None
         try:
             with trace.stage("generate"):
                 text = generate(req.query, res, provider, opts,
                                 on_usage=usage.append)
         except Exception as e:
-            raise ProviderError(f"{type(e).__name__}: {e}") from e
+            failure = _failure(ProviderError, e, credentials)
+        if failure is not None:
+            raise failure
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
             provider=req.provider, abstained=self._abstained(res, opts),
@@ -972,8 +1105,10 @@ class RagEngine:
 
 
 __all__ = [
+    "MAX_K",
     "AskRequest",
     "AskResult",
+    "AuthorizedCorpus",
     "BasiliskError",
     "BriefRequest",
     "BriefResult",
@@ -987,6 +1122,8 @@ __all__ = [
     "DocumentNotFoundError",
     "DomainInfo",
     "EmptyDocumentError",
+    "ExecutionBudget",
+    "ExecutionContext",
     "HistoryTurn",
     "Hit",
     "IndexNotReadyError",
@@ -999,6 +1136,7 @@ __all__ = [
     "RagEngine",
     "RetrievalError",
     "ScannedDocumentError",
+    "ScopeError",
     "SearchRequest",
     "SearchResult",
     "Status",
@@ -1008,6 +1146,7 @@ __all__ = [
     "StreamMeta",
     "StreamToken",
     "TokenUsage",
+    "TraceContext",
     "UnknownDomainError",
     "UnsupportedDocumentError",
     "WarmupReport",

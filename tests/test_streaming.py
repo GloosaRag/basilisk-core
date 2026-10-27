@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from basilisk import llm
 from basilisk.api import (
     AskRequest,
+    ExecutionContext,
     MissingCredentialsError,
     Ports,
     ProviderError,
@@ -24,6 +25,8 @@ from basilisk.api import (
     UnknownDomainError,
 )
 from basilisk.credentials import Credentials
+
+LIBRARY = ExecutionContext.local()
 
 CTX = [{"text": "Grappling uses Athletics.",
         "metadata": {"sourcebook": "srd51", "page": 74}}]
@@ -152,7 +155,7 @@ class AskStreamTest(unittest.TestCase):
 
     def test_event_order_and_done_matches_tokens(self):
         events = list(engine().ask_stream(self.req(), Credentials(),
-                                          provider=Chunky()))
+                                          provider=Chunky(), context=LIBRARY))
         self.assertIsInstance(events[0], StreamMeta)
         self.assertEqual(events[0].result.hits[0].source, "srd51")
         tokens = [e.text for e in events if isinstance(e, StreamToken)]
@@ -165,15 +168,15 @@ class AskStreamTest(unittest.TestCase):
     def test_errors_before_streaming_starts(self):
         seen = {}
         with self.assertRaises(MissingCredentialsError):
-            engine(seen).ask_stream(self.req(provider="groq"), Credentials())
+            engine(seen).ask_stream(self.req(provider="groq"), Credentials(), context=LIBRARY)
         with self.assertRaises(UnknownDomainError):
             engine(seen).ask_stream(self.req(domain="nope"), Credentials(),
-                                    provider=Chunky())
+                                    provider=Chunky(), context=LIBRARY)
         self.assertEqual(seen, {})  # no retrieval happened
 
     def test_provider_failure_mid_stream_is_provider_error(self):
         stream = engine().ask_stream(self.req(), Credentials(),
-                                     provider=Chunky(fail_after=1))
+                                     provider=Chunky(fail_after=1), context=LIBRARY)
         self.assertIsInstance(next(stream), StreamMeta)
         self.assertEqual(next(stream).text, "Grappling ")
         with self.assertRaises(ProviderError):
@@ -182,7 +185,7 @@ class AskStreamTest(unittest.TestCase):
     def test_closing_early_closes_the_provider_stream(self):
         provider = Chunky()
         stream = engine().ask_stream(self.req(), Credentials(),
-                                     provider=provider)
+                                     provider=provider, context=LIBRARY)
         next(stream), next(stream)
         stream.close()
         self.assertTrue(provider.closed)

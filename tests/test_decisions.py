@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from basilisk import decide, pipeline, settings
-from basilisk.api import Ports, RagEngine, SearchRequest
+from basilisk.api import ExecutionContext, Ports, RagEngine, SearchRequest
 from basilisk.credentials import Credentials
 from basilisk.decisions import BoundSink, JsonlSink, NullSink, cli_sink, emit, redact_query
 from basilisk.settings import Settings
@@ -125,7 +125,8 @@ class SinkWiringTest(unittest.TestCase):
     def test_ports_carry_the_sink_into_query_options(self):
         sink = Recorder()
         engine = RagEngine(ports=Ports(decision_sink=sink))
-        opts = engine._options(SearchRequest(query="q"), None, Credentials())
+        opts = engine._options(SearchRequest(query="q"), None, Credentials(),
+                               ExecutionContext.local())
         self.assertIs(opts.decision_sink, sink)
 
 

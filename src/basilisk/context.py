@@ -16,6 +16,7 @@ a context is safe to log, to key a cache on and to put in a job payload.
 from __future__ import annotations
 
 import hashlib
+import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -103,9 +104,14 @@ class ExecutionContext(_Model):
                    corpus=corpus or AuthorizedCorpus.library())
 
     def fingerprint(self) -> str:
-        """Stable id of the scope (workspace + corpus) for cache keys: two
-        callers share a cached result only if they share this value. Budget
-        and trace are left out — they do not change what may be read.
-        Pure."""
-        scope = self.model_dump_json(include={"workspace", "corpus"})
+        """Stable id of the scope (workspace + corpus; source order does not
+        matter): two callers may share a cached item only if they share
+        this value. Budget and trace are left out — they do not change what
+        may be read — so a cache of RESULTS must add the request and
+        `budget.max_k` (it caps the default k) to its key. Pure."""
+        corpus = self.corpus.model_dump()
+        if corpus["sources"] is not None:
+            corpus["sources"] = sorted(corpus["sources"])
+        scope = json.dumps({"workspace": self.workspace, "corpus": corpus},
+                           sort_keys=True)
         return hashlib.sha256(scope.encode()).hexdigest()[:32]

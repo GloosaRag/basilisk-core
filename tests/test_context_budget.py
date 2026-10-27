@@ -12,8 +12,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from basilisk import llm
-from basilisk.api import AskRequest, Ports, RagEngine
+from basilisk.api import AskRequest, ExecutionContext, Ports, RagEngine
 from basilisk.credentials import Credentials
+
+LIBRARY = ExecutionContext.local()
 
 
 def passage(i, chars=800):
@@ -93,7 +95,7 @@ class AskReportsContextUseTest(unittest.TestCase):
                                     query_lang_detect_fn=lambda q: "en"))
         p = Prompt(1000)
         res = eng.ask(AskRequest(query="List all rules", use_intent=False),
-                      Credentials(), provider=p)
+                      Credentials(), provider=p, context=LIBRARY)
         shown = context_block(p.user).count("[srd51, p.")
         d = res.diagnostics
         self.assertEqual(d.used_hits, shown)
@@ -104,7 +106,7 @@ class AskReportsContextUseTest(unittest.TestCase):
         eng = RagEngine(ports=Ports(fanout_fn=lambda q, **kw: list(K15),
                                     query_lang_detect_fn=lambda q: "en"))
         events = list(eng.ask_stream(AskRequest(query="q", use_intent=False),
-                                     Credentials(), provider=Prompt(1000)))
+                                     Credentials(), provider=Prompt(1000), context=LIBRARY))
         d = events[-1].result.diagnostics
         self.assertEqual(d.used_hits + d.dropped_hits, 15)
 

@@ -15,9 +15,11 @@ from unittest import mock
 import numpy as np
 
 from basilisk import index, pipeline, retrieve, settings, store
-from basilisk.api import IndexNotReadyError, RagEngine, SearchRequest
+from basilisk.api import ExecutionContext, IndexNotReadyError, RagEngine, SearchRequest
 from basilisk.settings import Settings
 from basilisk.store import IndexFormatError
+
+LIBRARY = ExecutionContext.local()
 
 
 def enc(texts):
@@ -92,7 +94,8 @@ class MissingIndexTest(unittest.TestCase):
             with self.assertRaisesRegex(IndexFormatError, "build the index first"):
                 retrieve.search("grapple", k=1)
             with self.assertRaises(IndexNotReadyError):
-                RagEngine(ports=None).search(SearchRequest(query="grapple", use_intent=False))
+                RagEngine(ports=None).search(SearchRequest(query="grapple", use_intent=False),
+                                             context=LIBRARY)
 
 
 if __name__ == "__main__":

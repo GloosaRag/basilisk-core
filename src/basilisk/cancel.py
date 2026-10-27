@@ -35,18 +35,28 @@ class OperationCancelled(Exception):
 class CancelToken:
     """Thread-safe: cancel() from any thread, checks in the worker."""
 
-    def __init__(self, deadline_s: float | None = None) -> None:
+    deadline: float | None  # time.monotonic() value; None = no deadline
+
+    def __init__(self, deadline_s: float | None = None, *,
+                 parent: CancelToken | None = None) -> None:
+        """`parent`: the caller's token. A child stops when the parent is
+        cancelled and by the earlier of the two deadlines; cancelling the
+        child leaves the parent alone."""
         if deadline_s is not None and deadline_s <= 0:
             raise ValueError(f"deadline_s must be > 0, got {deadline_s}")
         self._event = threading.Event()
-        self.deadline = (None if deadline_s is None
-                         else time.monotonic() + deadline_s)
+        self._parent = parent
+        deadlines = [d for d in (
+            None if deadline_s is None else time.monotonic() + deadline_s,
+            None if parent is None else parent.deadline) if d is not None]
+        self.deadline = min(deadlines) if deadlines else None
 
     def cancel(self) -> None:
         self._event.set()
 
     def reason(self) -> Reason | None:
-        if self._event.is_set():
+        if self._event.is_set() or (self._parent is not None
+                                    and self._parent.reason() == "cancelled"):
             return "cancelled"
         if self.deadline is not None and time.monotonic() >= self.deadline:
             return "deadline"

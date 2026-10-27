@@ -13,8 +13,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from basilisk import citations, llm
-from basilisk.api import AskRequest, Ports, RagEngine, StreamCitation, StreamDone
+from basilisk.api import AskRequest, ExecutionContext, Ports, RagEngine, StreamCitation, StreamDone
 from basilisk.credentials import Credentials
+
+LIBRARY = ExecutionContext.local()
 
 
 def passage(i, text, page, bbox=None, label=None):
@@ -100,19 +102,20 @@ REQ = AskRequest(query="How does grappling work?", use_intent=False)
 class ApiTest(unittest.TestCase):
     def test_ask_reports_citations_invalid_and_not_found(self):
         p = Chunks(["Athletics [srd51, p.74]; also [phb, p.3]."])
-        res = engine().ask(REQ, Credentials(), provider=p)
+        res = engine().ask(REQ, Credentials(), provider=p, context=LIBRARY)
         self.assertEqual([c.chunk_id for c in res.citations], ["c0"])
         self.assertEqual(res.invalid_citations, ["[phb, p.3]"])
         self.assertFalse(res.not_found)
 
     def test_model_refusal_is_flagged(self):
-        res = engine().ask(REQ, Credentials(), provider=Chunks(["Not found in [srd51]."]))
+        res = engine().ask(REQ, Credentials(), provider=Chunks(["Not found in [srd51]."]),
+                           context=LIBRARY)
         self.assertTrue(res.not_found)
         self.assertEqual(res.citations, [])
 
     def test_stream_emits_citation_events_after_the_completing_token(self):
         p = Chunks(["Athletics [srd51, p", "74]. Rest [srd51, p.186]."])
-        events = list(engine().ask_stream(REQ, Credentials(), provider=p))
+        events = list(engine().ask_stream(REQ, Credentials(), provider=p, context=LIBRARY))
         kinds = [e.type for e in events]
         self.assertEqual(kinds, ["meta", "token", "token", "citation", "citation", "done"])
         cites = [e.citation.chunk_id for e in events if isinstance(e, StreamCitation)]
@@ -125,7 +128,7 @@ class ApiTest(unittest.TestCase):
             context_tokens = 30  # room for the first passage only
 
         res = engine().ask(REQ, Credentials(),
-                           provider=Tiny(["[srd51, p.74] and [srd51, p.186]"]))
+                           provider=Tiny(["[srd51, p.74] and [srd51, p.186]"]), context=LIBRARY)
         self.assertEqual([c.chunk_id for c in res.citations], ["c0"])
         self.assertEqual(res.invalid_citations, ["[srd51, p.186]"])
 

@@ -14,8 +14,10 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from basilisk import llm
-from basilisk.api import AskRequest, Ports, RagEngine, StreamToken
+from basilisk.api import AskRequest, ExecutionContext, Ports, RagEngine, StreamToken
 from basilisk.credentials import Credentials
+
+LIBRARY = ExecutionContext.local()
 
 MESSAGES = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]
 CTX = [{"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
@@ -170,7 +172,7 @@ class PipelineTest(Base):
         with patch.dict(sys.modules, fake_openai({}, events)):
             for e in engine().ask_stream(AskRequest(query="q", use_intent=False,
                                                     provider="groq"),
-                                         Credentials(groq="k")):
+                                         Credentials(groq="k"), context=LIBRARY):
                 if isinstance(e, StreamToken):
                     received.append(e.text)
         self.assertTrue(ok.is_set(), "second chunk was produced before the "
@@ -179,10 +181,10 @@ class PipelineTest(Base):
     def test_usage_reaches_diagnostics(self):
         with patch.dict(sys.modules, fake_openai({})):
             res = engine().ask(AskRequest(query="q", use_intent=False,
-                                          provider="groq"), Credentials(groq="k"))
+                                          provider="groq"), Credentials(groq="k"), context=LIBRARY)
             done = list(engine().ask_stream(AskRequest(
                 query="q", use_intent=False, provider="groq"),
-                Credentials(groq="k")))[-1].result
+                Credentials(groq="k"), context=LIBRARY))[-1].result
         self.assertEqual((res.diagnostics.usage.input_tokens,
                           res.diagnostics.usage.output_tokens), (20, 4))
         self.assertEqual(done.diagnostics.usage.output_tokens, 2)
@@ -194,7 +196,7 @@ class PipelineTest(Base):
                 return "plain answer"
 
         res = engine().ask(AskRequest(query="q", use_intent=False),
-                           Credentials(), provider=Plain())
+                           Credentials(), provider=Plain(), context=LIBRARY)
         self.assertIsNone(res.diagnostics.usage)
         self.assertEqual(llm.completion(Plain(), MESSAGES).text, "plain answer")
 
@@ -214,10 +216,10 @@ class PipelineTest(Base):
         self.assertEqual([d.text for d in llm.deltas(V1(), MESSAGES)],
                          ["Athletics ", "[srd51, p.74]"])
         res = engine().ask(AskRequest(query="q", use_intent=False), Credentials(),
-                           provider=V1())
+                           provider=V1(), context=LIBRARY)
         self.assertEqual(res.answer, "Athletics [srd51, p.74]")
         done = list(engine().ask_stream(AskRequest(query="q", use_intent=False),
-                                        Credentials(), provider=V1()))[-1]
+                                        Credentials(), provider=V1(), context=LIBRARY))[-1]
         self.assertEqual(done.result.answer, "Athletics [srd51, p.74]")
 
     def test_wrong_generate_shape_is_a_type_error(self):

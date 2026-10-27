@@ -5,6 +5,30 @@ All notable changes to the basilisk core. Versions are git tags on `main`
 
 ## [Unreleased]
 
+### Changed (breaking)
+- **Every `RagEngine` data call takes a required `context:
+  ExecutionContext`** (P01.M01.S01.T01, ADR-0008): `search`, `ask`,
+  `ask_stream`, `brief`, `ingest`, `list_documents(context=)`,
+  `delete_document(doc_id, context=)`. No context → `TypeError`; the
+  request outside its `AuthorizedCorpus` (another notebook, the library
+  from a notebook corpus) or a `k` over `ExecutionBudget.max_k` →
+  `ScopeError` (`SCOPE_VIOLATION`) before retrieval; `sources` can only
+  narrow the grant; an explicit value over the budget is refused, a default
+  is capped; `budget.deadline_s` stops the call (with a caller's token too:
+  the earlier deadline wins). `request_id=` is
+  gone: use `context.trace.request_id`. CLI/evals: `ExecutionContext.local()`.
+
+### Added
+- `AuthorizedCorpus`, `ExecutionBudget`, `TraceContext`, `ExecutionContext`
+  (`fingerprint()` for cache keys), `ScopeError` in `basilisk.api`;
+  `QueryOptions.max_k` caps the intent defaults; `CancelToken(parent=)`.
+
+### Security
+- Provider/retrieval errors are redacted: any key value of the call (plain
+  or URL-encoded) becomes `[redacted]`; an error whose text held a key keeps
+  no cause, no context and no frames of the original (no key in a logged
+  traceback or a frame-capturing error reporter).
+
 ## [0.6.0] — 2026-10-27
 
 ### Changed

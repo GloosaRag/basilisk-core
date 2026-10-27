@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from basilisk import llm, settings
 from basilisk.api import (
     AskRequest,
+    ExecutionContext,
     IndexNotReadyError,
     MissingCredentialsError,
     Ports,
@@ -28,6 +29,8 @@ from basilisk.api import (
 )
 from basilisk.credentials import Credentials
 from basilisk.settings import Settings
+
+LIBRARY = ExecutionContext.local()
 
 HITS = [{"id": "srd51-p74-0", "text": "Grappling ...", "score": 0.87,
          "metadata": {"sourcebook": "srd51", "page": 74,
@@ -83,7 +86,7 @@ class SearchTest(unittest.TestCase):
     def test_hits_and_debug_fields_are_mapped(self):
         seen = {}
         res = engine(seen).search(SearchRequest(query="grapple?",
-                                                use_intent=False))
+                                                use_intent=False), context=LIBRARY)
         self.assertEqual(res.domain, "dnd-5e")
         self.assertEqual(seen["system"], "dnd-5e")
         h = res.hits[0]
@@ -96,32 +99,32 @@ class SearchTest(unittest.TestCase):
     def test_all_domains_and_sources_pass_through(self):
         seen = {}
         res = engine(seen).search(SearchRequest(
-            query="q", domain="ALL", sources=["srd51"], use_intent=False))
+            query="q", domain="ALL", sources=["srd51"], use_intent=False), context=LIBRARY)
         self.assertIsNone(res.domain)
         self.assertIsNone(seen["system"])
         self.assertEqual(seen["sourcebooks"], ["srd51"])
 
     def test_unknown_domain_has_code(self):
         with self.assertRaises(UnknownDomainError) as cm:
-            engine().search(SearchRequest(query="q", domain="nope"))
+            engine().search(SearchRequest(query="q", domain="nope"), context=LIBRARY)
         self.assertEqual(cm.exception.code, "UNKNOWN_DOMAIN")
 
     def test_missing_manifest_is_index_not_ready(self):
         err = RuntimeError("index manifest missing or invalid at /x")
         with self.assertRaises(IndexNotReadyError):
             engine(raise_exc=err).search(SearchRequest(query="q",
-                                                       use_intent=False))
+                                                       use_intent=False), context=LIBRARY)
 
     def test_other_retrieval_failure_is_retrieval_error(self):
         with self.assertRaises(RetrievalError) as cm:
             engine(raise_exc=KeyError("x")).search(
-                SearchRequest(query="q", use_intent=False))
+                SearchRequest(query="q", use_intent=False), context=LIBRARY)
         self.assertEqual(cm.exception.code, "RETRIEVAL_ERROR")
 
     def test_gate_summary(self):
         gate = lambda q, hits: [{"hit": h, "route": "include"} for h in hits]
         res = engine(gate_fn=gate).search(SearchRequest(
-            query="q", use_intent=False, use_gate=True))
+            query="q", use_intent=False, use_gate=True), context=LIBRARY)
         self.assertEqual((res.gate_total, res.gate_kept), (1, 1))
 
 
@@ -129,7 +132,7 @@ class AskTest(unittest.TestCase):
     def test_answer_with_injected_provider(self):
         p = Recorder()
         res = engine().ask(AskRequest(query="grapple?", use_intent=False),
-                           Credentials(), provider=p)
+                           Credentials(), provider=p, context=LIBRARY)
         self.assertIn("Athletics", res.answer)
         self.assertEqual((res.provider, res.model), ("gemini", "fake-1"))
         self.assertGreaterEqual(res.latency_ms, 0)
@@ -140,14 +143,14 @@ class AskTest(unittest.TestCase):
         seen = {}
         with self.assertRaises(MissingCredentialsError) as cm:
             engine(seen).ask(AskRequest(query="q", provider="groq"),
-                             Credentials(gemini="g"))
+                             Credentials(gemini="g"), context=LIBRARY)
         self.assertEqual(cm.exception.code, "MISSING_API_KEY")
         self.assertEqual(seen, {})
 
     def test_provider_failure_is_provider_error(self):
         with self.assertRaises(ProviderError) as cm:
             engine().ask(AskRequest(query="q", use_intent=False),
-                         Credentials(), provider=Recorder(fail=True))
+                         Credentials(), provider=Recorder(fail=True), context=LIBRARY)
         self.assertEqual(cm.exception.code, "PROVIDER_ERROR")
 
 

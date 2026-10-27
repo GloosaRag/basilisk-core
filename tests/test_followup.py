@@ -10,10 +10,12 @@ import unittest
 from pydantic import ValidationError
 
 from basilisk import followup
-from basilisk.api import AskRequest, HistoryTurn, Ports, RagEngine
+from basilisk.api import AskRequest, ExecutionContext, HistoryTurn, Ports, RagEngine
 from basilisk.credentials import Credentials
 from basilisk.followup import Turn
 from basilisk.llm import build_answer_prompts
+
+LIBRARY = ExecutionContext.local()
 
 HIT = {"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
        "metadata": {"sourcebook": "srd51", "page": 74, "page_type": "Content",
@@ -105,7 +107,7 @@ class FacadeTest(unittest.TestCase):
         searched, p = [], Provider()
         res = engine(searched).ask(
             AskRequest(query="And for a wizard?", use_intent=False,
-                       history=HISTORY), Credentials(), provider=p)
+                       history=HISTORY), Credentials(), provider=p, context=LIBRARY)
         self.assertEqual(searched, ["grappling rules for a wizard"])
         self.assertEqual(res.query, "And for a wizard?")
         _, answer_prompt = p.prompts[-1]
@@ -122,7 +124,7 @@ class FacadeTest(unittest.TestCase):
         searched = []
         res = engine(searched, rewrite_fn=boom).ask(
             AskRequest(query="And for a wizard?", use_intent=False,
-                       history=HISTORY), Credentials(), provider=Provider())
+                       history=HISTORY), Credentials(), provider=Provider(), context=LIBRARY)
         self.assertEqual(searched, ["And for a wizard?"])
         self.assertIn("rewrite", res.diagnostics.degraded)
         self.assertIsNone(res.diagnostics.standalone_query)
@@ -130,7 +132,7 @@ class FacadeTest(unittest.TestCase):
     def test_without_history_there_is_no_rewrite_call(self):
         searched, p = [], Provider()
         engine(searched).ask(AskRequest(query="q", use_intent=False),
-                             Credentials(), provider=p)
+                             Credentials(), provider=p, context=LIBRARY)
         self.assertEqual(searched, ["q"])
         self.assertEqual(len(p.prompts), 1)
         self.assertNotIn("CONVERSATION SO FAR", p.prompts[0][1])
@@ -139,7 +141,7 @@ class FacadeTest(unittest.TestCase):
         searched, p = [], Provider()
         events = list(engine(searched).ask_stream(
             AskRequest(query="And for a wizard?", use_intent=False,
-                       history=HISTORY), Credentials(), provider=p))
+                       history=HISTORY), Credentials(), provider=p, context=LIBRARY))
         self.assertEqual(searched, ["grappling rules for a wizard"])
         self.assertEqual(events[-1].type, "done")
         self.assertIn("CONVERSATION SO FAR", p.prompts[-1][1])

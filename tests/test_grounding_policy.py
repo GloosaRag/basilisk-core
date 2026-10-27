@@ -14,10 +14,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from basilisk import llm
-from basilisk.api import AskRequest, Ports, RagEngine
+from basilisk.api import AskRequest, ExecutionContext, Ports, RagEngine
 from basilisk.credentials import Credentials
 from basilisk.domain import GroundingPolicy, get_adapter, register, unregister
 from toy_domain import TOY
+
+LIBRARY = ExecutionContext.local()
 
 CTX = [{"id": "t-1", "text": "The limit is 5 users.",
         "metadata": {"sourcebook": "toy", "page": 3}}]
@@ -86,7 +88,7 @@ class ApiSignalTest(unittest.TestCase):
         p = Counting()
         res = self.engine(hits).ask(AskRequest(query="Яка межа?", domain=TOY.id,
                                                use_intent=False, **req),
-                                    Credentials(), provider=p)
+                                    Credentials(), provider=p, context=LIBRARY)
         return res, p
 
     def test_abstained_signal_and_no_provider_call(self):
@@ -103,7 +105,7 @@ class ApiSignalTest(unittest.TestCase):
     def test_stream_done_carries_the_signal(self):
         events = list(self.engine([]).ask_stream(
             AskRequest(query="q", domain=TOY.id, use_intent=False),
-            Credentials(), provider=Counting()))
+            Credentials(), provider=Counting(), context=LIBRARY))
         self.assertTrue(events[-1].result.abstained)
         self.assertEqual(events[-1].result.answer, llm.NOT_FOUND["uk"])
 
@@ -117,7 +119,7 @@ class ApiSignalTest(unittest.TestCase):
         p = Counting()
         res = self.engine(CTX, gate_fn=down).ask(
             AskRequest(query="q", domain=TOY.id, use_intent=False, use_gate=True),
-            Credentials(), provider=p)
+            Credentials(), provider=p, context=LIBRARY)
         self.assertEqual((res.gate_status, res.abstained, p.calls), ("failed", True, 0))
 
 

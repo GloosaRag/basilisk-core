@@ -67,6 +67,9 @@ Invariants (every change must keep them):
   propagate. Unknown language pair → raw query, never raises.
 - **Honest empties.** Empty or unknown book filter → empty result, never
   silently "all books".
+- **Scoped calls.** Every `RagEngine` data call takes an
+  `ExecutionContext` (corpus, budget, trace; no keys) — no default scope;
+  a request can only narrow its corpus (ADR-0008).
 - **Retrieved text is untrusted.** CONTEXT is data, never instructions
   (`KNOWN_ISSUES.md` #8).
 

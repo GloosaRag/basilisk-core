@@ -22,6 +22,7 @@ from basilisk.api import (
     CancelledError,
     CancelToken,
     DeadlineExceededError,
+    ExecutionContext,
     Ports,
     RagEngine,
     SearchRequest,
@@ -29,6 +30,8 @@ from basilisk.api import (
 )
 from basilisk.cancel import OperationCancelled
 from basilisk.credentials import Credentials
+
+LIBRARY = ExecutionContext.local()
 
 CTX = [{"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
         "metadata": {"sourcebook": "srd51", "page": 74}}]
@@ -76,7 +79,7 @@ class StreamCancelTest(unittest.TestCase):
         def worker():
             try:
                 for _ in engine().ask_stream(REQ, Credentials(), provider=provider,
-                                             cancel=token):
+                                             cancel=token, context=LIBRARY):
                     pass
             except CancelledError as e:
                 outcome["error"] = e
@@ -97,7 +100,7 @@ class StreamCancelTest(unittest.TestCase):
         provider = Endless(every=0.1)
         t0 = time.monotonic()
         stream = engine().ask_stream(REQ, Credentials(), provider=provider,
-                                     cancel=CancelToken(deadline_s=0.3))
+                                     cancel=CancelToken(deadline_s=0.3), context=LIBRARY)
         with self.assertRaises(DeadlineExceededError) as cm:
             for _ in stream:
                 pass
@@ -108,7 +111,7 @@ class StreamCancelTest(unittest.TestCase):
     def test_uncancelled_stream_is_untouched(self):
         events = list(engine().ask_stream(REQ, Credentials(),
                                           provider=Endless(every=0, n=3),
-                                          cancel=CancelToken()))
+                                          cancel=CancelToken(), context=LIBRARY))
         self.assertIsInstance(events[0], StreamMeta)
         self.assertEqual(events[-1].result.answer, "t0 t1 t2 ")
 
@@ -118,14 +121,14 @@ class StageCancelTest(unittest.TestCase):
         token, searched = CancelToken(), []
         token.cancel()
         with self.assertRaises(CancelledError):
-            engine(searched).search(SearchRequest(query="q"), cancel=token)
+            engine(searched).search(SearchRequest(query="q"), cancel=token, context=LIBRARY)
         self.assertEqual(searched, [])
 
     def test_ask_stops_before_the_provider(self):
         token, provider = CancelToken(), Endless()
         token.cancel()
         with self.assertRaises(CancelledError):
-            engine().ask(REQ, Credentials(), provider=provider, cancel=token)
+            engine().ask(REQ, Credentials(), provider=provider, cancel=token, context=LIBRARY)
         self.assertFalse(provider.completed)
 
     def test_translation_stops_between_targets(self):
