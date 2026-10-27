@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pymupdf
 
+from . import cancel
 from .domain import DomainAdapter, TextProfile, resolve_adapter
 
 log = logging.getLogger(__name__)
@@ -349,8 +350,9 @@ def scanned_share(kinds: list[str]) -> float:
     return sum(k in ("ocr", "image") for k in real) / len(real)
 
 
-def _check_text_layer(doc, allow_scanned: bool) -> None:
-    """Refuse mostly-scanned PDFs instead of indexing OCR noise.
+def _check_text_layer(doc, allow_scanned: bool) -> float:
+    """Refuse mostly-scanned PDFs instead of indexing OCR noise. Returns
+    the scanned share (0.0 when unknown) for the caller's warnings.
 
     Detection itself is fail-safe (unknown -> proceed); only a positive
     detection blocks, and allow_scanned overrides it.
@@ -360,7 +362,7 @@ def _check_text_layer(doc, allow_scanned: bool) -> None:
         share = scanned_share(kinds)
     except Exception as e:
         log.warning("text-layer check skipped (%s)", type(e).__name__)
-        return
+        return 0.0
     if share > SCANNED_MAX_SHARE and not allow_scanned:
         raise ScannedPdfError(
             f"{share:.0%} of pages are scans/OCR layers; OCR text poisons "
@@ -369,6 +371,7 @@ def _check_text_layer(doc, allow_scanned: bool) -> None:
     if share:
         log.warning("%.0f%% of pages are scans/OCR layers (indexed anyway)",
                     share * 100)
+    return share
 
 
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
@@ -403,30 +406,6 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
     adapter = resolve_adapter(system)  # unknown domain fails before I/O
     doc = pymupdf.open(path)
     try:
-        _check_text_layer(doc, allow_scanned)
-        # Matter scan: boundary pages (while-scan both ends) get a page_type,
-        # every chunk carries it as metadata. Nothing is deleted here —
-        # filtering by page_type happens at query time. Default: local rules.
-        matter = (_judge_matter(doc, sourcebook, adapter, jev_api_key,
-                                decision_sink) if matter_judge else None)
-        if matter is None:
-            # Rules (default, or the judge failed); if even they fail, every
-            # page defaults to Content (fail-safe: never eat content blindly).
-            try:
-                matter = heuristic_matter(
-                    lambda n: doc.load_page(n).get_text(), len(doc),
-                    adapter=adapter)
-                tagged = {n: v["page_type"] for n, v in matter.items()
-                          if v["page_type"] != "Content"}
-                log.info("rule-based matter scan (%s) tagged %s",
-                         sourcebook, tagged)
-            except Exception as e:
-                log.warning("matter scan skipped (%s); all pages default "
-                            "Content", type(e).__name__)
-                matter = {}
-
-        drop_keys, keep_hyphen = _book_layout(doc)
-
         try:
             doc_sha = file_sha256(path)
         except OSError as e:
@@ -435,27 +414,68 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             log.warning("document bytes unreadable (%s); chunk ids keyed "
                         "on the path", type(e).__name__)
             doc_sha = hashlib.sha256(str(path).encode()).hexdigest()
-        chunks: list[dict] = []
-        for n in range(len(doc)):
-            page = doc.load_page(n)
-            blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
-                                          adapter.text_profile)
-            text = "\n\n".join(b.text for b in blocks)
-            if len(text) < 100:
-                continue
-            page_type = matter.get(n, {}).get("page_type", "Content")
-            for fields in page_chunks(
-                    text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
-                    page_index=page.number, label=page_label(page, printed),
-                    chunk_size=chunk_size, chunk_overlap=chunk_overlap,
-                    profile=adapter.text_profile):
-                chunks.append({**fields, "system": system,
-                               "sourcebook": sourcebook,
-                               "page": page.number, "page_type": page_type})
-
+        chunks, _ = _parse_doc(
+            doc, adapter, system=system, sourcebook=sourcebook,
+            doc_sha=doc_sha,
+            chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+            allow_scanned=allow_scanned, jev_api_key=jev_api_key,
+            decision_sink=decision_sink, matter_judge=matter_judge)
         return chunks
     finally:
         doc.close()
+
+
+def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
+               doc_sha: str,
+               chunk_size: int, chunk_overlap: int, allow_scanned: bool,
+               jev_api_key: str | None, decision_sink,
+               matter_judge: bool) -> tuple[list[dict], float]:
+    """(chunks, scanned share) of an open PDF; the caller owns `doc`.
+    Shared by parse_pdf (a file) and ingest_document (bytes or a file)."""
+    share = _check_text_layer(doc, allow_scanned)
+    # Matter scan: boundary pages (while-scan both ends) get a page_type,
+    # every chunk carries it as metadata. Nothing is deleted here —
+    # filtering by page_type happens at query time. Default: local rules.
+    matter = (_judge_matter(doc, sourcebook, adapter, jev_api_key,
+                            decision_sink) if matter_judge else None)
+    if matter is None:
+        # Rules (default, or the judge failed); if even they fail, every
+        # page defaults to Content (fail-safe: never eat content blindly).
+        try:
+            matter = heuristic_matter(
+                lambda n: doc.load_page(n).get_text(), len(doc),
+                adapter=adapter)
+            tagged = {n: v["page_type"] for n, v in matter.items()
+                      if v["page_type"] != "Content"}
+            log.info("rule-based matter scan (%s) tagged %s",
+                     sourcebook, tagged)
+        except Exception as e:
+            log.warning("matter scan skipped (%s); all pages default "
+                        "Content", type(e).__name__)
+            matter = {}
+
+    drop_keys, keep_hyphen = _book_layout(doc)
+
+    chunks: list[dict] = []
+    for n in range(len(doc)):
+        cancel.check("ingest")
+        page = doc.load_page(n)
+        blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
+                                      adapter.text_profile)
+        text = "\n\n".join(b.text for b in blocks)
+        if len(text) < 100:
+            continue
+        page_type = matter.get(n, {}).get("page_type", "Content")
+        for fields in page_chunks(
+                text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
+                page_index=page.number, label=page_label(page, printed),
+                chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+                profile=adapter.text_profile):
+            chunks.append({**fields, "system": system,
+                           "sourcebook": sourcebook,
+                           "page": page.number, "page_type": page_type})
+
+    return chunks, share
 
 
 def _judge_matter(doc, sourcebook: str, adapter: DomainAdapter,
@@ -650,6 +670,88 @@ def save_jsonl(chunks: list[dict], out_path: str | Path) -> None:
 
 
 _SOURCE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+
+
+# ------------------------------------------- ingest as a library (TZ A2.1)
+class UnsupportedFormatError(ValueError):
+    """Not a document ingest can read (PDF only for now), or a damaged or
+    password-protected one."""
+
+
+class EmptyDocumentError(ValueError):
+    """The document has no page with enough text to index."""
+
+
+# The PDF header may sit after a few junk bytes (PDF 1.7, 7.5.2).
+_PDF_MAGIC = b"%PDF-"
+_PDF_MAGIC_WINDOW = 1024
+# A text page share below this is reported: most pages had nothing to index.
+_FEW_TEXT_SHARE = 0.5
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    """One parsed document, ready for index.add_document()."""
+
+    doc_id: str
+    sha256: str
+    title: str
+    pages: int
+    chunks: list[dict]
+    # Codes for the UI: PARTLY_SCANNED (some pages are scans/OCR layers),
+    # FEW_TEXT_PAGES (most pages had too little text to index).
+    warnings: tuple[str, ...] = ()
+
+
+def ingest_document(source: bytes | str | Path, *, domain: str | None,
+                    doc_id: str, title: str | None = None,
+                    allow_scanned: bool = False) -> IngestResult:
+    """Parse one uploaded document into schema-2 chunks — no global paths,
+    nothing written; the caller indexes the result (TZ A2.1).
+
+    The format is judged by the bytes, never the file name. sha256 is of
+    the bytes, so the same upload is recognised whatever it is called.
+    The matter scan runs on local rules only: no page text leaves the
+    machine during an upload. Cancellable between pages (cancel.check).
+    Raises UnsupportedFormatError, ScannedPdfError, EmptyDocumentError
+    (all ValueError) and ValueError for a bad doc_id or domain.
+    """
+    adapter = resolve_adapter(domain)
+    if not _SOURCE_ID_RE.match(doc_id):
+        raise ValueError(f"doc_id must match {_SOURCE_ID_RE.pattern}, "
+                         f"got {doc_id!r}")
+    data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    if _PDF_MAGIC not in data[:_PDF_MAGIC_WINDOW]:
+        raise UnsupportedFormatError("not a PDF (only PDF is supported)")
+    sha = hashlib.sha256(data).hexdigest()
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except Exception as e:
+        raise UnsupportedFormatError(
+            f"unreadable PDF ({type(e).__name__})") from None
+    try:
+        if doc.needs_pass:
+            raise UnsupportedFormatError("password-protected PDF")
+        pages = len(doc)
+        chunks, share = _parse_doc(
+            doc, adapter, system=adapter.id, sourcebook=doc_id, doc_sha=sha,
+            chunk_size=800, chunk_overlap=120, allow_scanned=allow_scanned,
+            jev_api_key=None, decision_sink=None, matter_judge=False)
+    finally:
+        doc.close()
+    if not chunks:
+        raise EmptyDocumentError(
+            "no page has enough text to index (a scan without a text layer?)")
+    label = (title or "").strip() or doc_id
+    for c in chunks:
+        c["title"] = label
+    warnings = []
+    if share > 0:
+        warnings.append("PARTLY_SCANNED")
+    if len({c["page"] for c in chunks}) < _FEW_TEXT_SHARE * pages:
+        warnings.append("FEW_TEXT_PAGES")
+    return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
+                        chunks=chunks, warnings=tuple(warnings))
 
 
 def main(argv: list[str] | None = None) -> None:

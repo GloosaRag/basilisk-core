@@ -18,6 +18,15 @@ All notable changes to the ragout core. Versions are git tags on `main`
   + flock on `<index>/.write.lock`) and list documents in the manifest
   (`documents`). `ragout index` (full rebuild) carries added documents
   over, re-encoding them only after a model change.
+- Ingest as a library (TZ A2.1): `ingest.ingest_document(bytes | path,
+  domain=, doc_id=, title=)` -> `IngestResult` (doc id, sha256 of the
+  bytes, title, pages, chunks, warnings `PARTLY_SCANNED` /
+  `FEW_TEXT_PAGES`). Format judged by the bytes; damaged, encrypted or
+  non-PDF input -> `UnsupportedFormatError`, no text ->
+  `EmptyDocumentError`; local matter rules only (no page text leaves the
+  machine); cancellable between pages. Chunks carry `title`, kept on the
+  index row, so citations show the upload's name. `parse_pdf` shares the
+  same parser (`_parse_doc`) and is unchanged.
 - Warm-up probes the language detector (`WarmupReport.language`,
   `language.probe()`): detection never raises, so a detector that could
   not load (a venv upgraded in place from 0.4 lost the `fasttext` module)

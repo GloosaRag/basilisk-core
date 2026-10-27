@@ -234,7 +234,7 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
 
 # Schema-2 chunk fields kept on each index row (citations, PDF highlights).
 _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
-                   "char_end", "bbox")
+                   "char_end", "bbox", "title")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
