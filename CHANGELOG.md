@@ -6,6 +6,13 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+### Added
+- Import boundary test (P01.M01.S01.T02, DEC-01): the core imports no web
+  framework, ORM, database driver, queue, billing/identity library or
+  basilisk-server code, and no module is named after a backend concept
+  (campaign, character, billing, user, …); the scanner is tested on a
+  planted import (`tests/test_import_boundary.py`).
+
 ## [0.7.0-rc.1] — 2026-10-27 (pre-release: tag on `development`)
 
 ### Changed (breaking)
