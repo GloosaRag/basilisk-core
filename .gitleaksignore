@@ -3,3 +3,7 @@
 2c97af0586aa90f63ce966d8c04b8148f77b2797:tests/test_credentials.py:generic-api-key:24
 # Fake BYOK header value in the removed in-core server tests (chat-log redaction test).
 6108e4773308c5211a8042dbf6d74cfc65c77faa:tests/test_server.py:generic-api-key:214
+# Fake test constants of P01.M01.S01.T01 (key-leak tests), values replaced
+# with low-entropy fakes afterwards.
+3c0d15a10cf88478d8d2df371c71c96ecba379ed:tests/test_context.py:generic-api-key:23
+be0262543bb27746cbb3f5c7adde473bb3b3fc8a:tests/test_engine_scope.py:generic-api-key:36

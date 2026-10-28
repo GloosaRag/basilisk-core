@@ -33,7 +33,7 @@ from basilisk.api import (
     SearchRequest,
 )
 
-KEY = "AIza-test-SECRET-0123456789"
+KEY = "fake-key-for-tests-gemini"
 LIBRARY = ExecutionContext.local()
 HITS = [{"id": "srd51-p74-0", "text": "Grappling ...", "score": 0.9,
          "metadata": {"sourcebook": "srd51", "page": 74,
@@ -286,7 +286,7 @@ class NoKeyLeakTest(unittest.TestCase):
         self.assert_clean(cm.exception, leaky)
 
     def test_url_encoded_key_is_redacted(self):
-        key = "sk/test+SECRET=01"
+        key = "fake/key+for=tests"
         leaky = RuntimeError(f"GET https://x/?key={quote(key, safe='')}")
         with self.assertRaises(ProviderError) as cm:
             engine(Fanout()).ask(ask(), Credentials(gemini=key), Answer(leaky),

@@ -20,7 +20,7 @@ from basilisk.api import (
     TraceContext,
 )
 
-KEY = "sk-test-SECRET-0123456789"
+KEY = "fake-key-for-tests-context"
 
 
 class CorpusTest(unittest.TestCase):
