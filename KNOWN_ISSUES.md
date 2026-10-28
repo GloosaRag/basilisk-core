@@ -128,3 +128,12 @@ from commits and docs keep pointing at the right entry.
     .quantize_dynamic` also moves to `torchao`: if a torch upgrade removes
     it, `_quantize` falls back to fp32 with a warning. Next: a golden run
     on x86 with int8, then `torchao`.
+
+16. **One core configuration per process (by design, 2026-10-28).** Model
+    loaders, the BM25 side-index and the live index build are cached per
+    process (`settings.get_settings()`, ARCHITECTURE §1), so the core's
+    `Settings` are process-wide: `RagEngine(settings=...)` configures the
+    process and the last call wins; tests use `settings.override()`. Two
+    `Settings` objects themselves are independent and frozen. A server that
+    needs two data dirs runs two processes. (P01.M01.S01.T03)
+

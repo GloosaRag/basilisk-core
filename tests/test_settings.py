@@ -42,6 +42,19 @@ class FromEnvTest(unittest.TestCase):
         self.assertFalse(s.decision_log)
         self.assertFalse(s.hf_offline)
 
+    def test_two_settings_are_independent_and_frozen(self):
+        # P01.M01.S01.T03: building one Settings never changes another, and
+        # neither can change after it is built.
+        a = Settings.from_env(env={"BASILISK_DATA_DIR": "/a",
+                                   "BASILISK_EMBEDDING_MODEL": "m/a"})
+        b = Settings.from_env(env={"BASILISK_DATA_DIR": "/b"})
+        self.assertEqual((a.data_dir, a.embedding_model),
+                         (Path("/a").resolve(), "m/a"))
+        self.assertEqual((b.data_dir, b.embedding_model),
+                         (Path("/b").resolve(), DEFAULT_EMBEDDING_MODEL))
+        with self.assertRaises(AttributeError):
+            a.data_dir = Path("/b")
+
     def test_relative_data_dir_resolves_against_cwd(self):
         s = Settings.from_env(env={"BASILISK_DATA_DIR": "store"},
                               cwd=Path("/srv/app"))
