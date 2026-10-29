@@ -120,6 +120,64 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(c.acl_scope, "notebook:demo")
 
 
+class NotSectionEnrichmentCitationTest(unittest.TestCase):
+    """The citation is the stored chunk text, not section enrichment
+    (TZ P02.M01.S01.T03): the quote may start with a glued heading, while
+    bbox/page come from the chunk and section_path stays metadata only."""
+
+    GLUED = "Fireball\nGrappling. When you want to grab a creature..."
+
+    def enriched_passage(self):
+        p = passage(0, self.GLUED, 74, bbox=[[10, 20, 30, 40]], label="74")
+        p["metadata"].update({
+            "section_path": ["Chapter 4", "Fireball"],
+            "section": "Fireball",
+            "source_version": "srd51-2014",
+            "parser_version": "pymupdf-1.24",
+            "chunker_version": "chunker-3",
+            "bbox_convention": "pdf_points_top_left",
+            "edition": "2014",
+            "lang": "en",
+        })
+        return p
+
+    def test_citation_is_the_stored_chunk_text_not_section_enrichment(self):
+        # Arrange: heading-glued text plus rich metadata on the passage.
+        chunk = self.enriched_passage()
+
+        # Act
+        found, invalid = citations.resolve("[srd51, p.74]", [chunk])
+
+        # Assert: the quote is the stored chunk text, not the enrichment.
+        self.assertEqual(invalid, [])
+        c = found[0]
+        self.assertTrue(c.quote.startswith("Fireball"))
+        self.assertIn("Grappling. When you want to grab a creature...", c.quote)
+        self.assertEqual(c.quote, "Fireball Grappling. When you want to grab a creature...")
+        self.assertNotIn("Chapter 4", c.quote)
+        # Assert: bbox is the chunk's own rect, untouched by enrichment.
+        self.assertEqual(c.bbox, [[10.0, 20.0, 30.0, 40.0]])
+        # Assert: page label/index and section_path are metadata only.
+        self.assertEqual(c.page_label, "74")
+        self.assertEqual(c.page_index, 74)
+        self.assertEqual(c.section_path, ["Chapter 4", "Fireball"])
+
+    def test_missing_page_label_uses_marker_and_raw_quote(self):
+        # Arrange: no page_label; metadata page is 3.
+        chunk = {"id": "c9", "text": self.GLUED,
+                 "metadata": {"sourcebook": "srd51", "page": 3}}
+
+        # Act
+        found, invalid = citations.resolve("[srd51, p.3]", [chunk])
+
+        # Assert: resolves via the marker label, quote stays the raw prefix.
+        self.assertEqual(invalid, [])
+        c = found[0]
+        self.assertEqual(c.page_label, "3")
+        self.assertEqual(c.page_index, 3)
+        self.assertEqual(c.quote, "Fireball Grappling. When you want to grab a creature...")
+
+
 class Chunks(llm.LLMProvider):
     model = "chunks"
 

@@ -13,12 +13,13 @@ from unittest import mock
 import numpy as np
 import pymupdf
 
-from basilisk import ingest, settings, store
+from basilisk import citations, ingest, settings, store
 from basilisk.settings import Settings
 
 BODY = ("Grappling. When you want to grab a creature or wrestle with it, you "
         "can use the Attack action to make a special melee attack. ") * 5
 BODY_RECT = pymupdf.Rect(50, 60, 550, 700)
+GEOMETRY_TEXT_RECT = pymupdf.Rect(50, 85, 350, 190)
 
 
 def make_pdf(path: Path, pages: list[str], *, printed: list[str | None] | None = None,
@@ -33,6 +34,28 @@ def make_pdf(path: Path, pages: list[str], *, printed: list[str | None] | None =
         doc.set_page_labels([labels])
     doc.save(path)
     doc.close()
+    return path
+
+
+def make_geometry_pdf(path: Path, text: str, *, rotation: int = 0,
+                      crop: tuple[float, float, float, float] | None = None
+                      ) -> Path:
+    """One 400x600 page with text near (50,100), then crop and/or rotate.
+
+    Crop is set after the text and rotation last, so the saved page shows
+    exactly the frame page.rect reports.
+    """
+    doc = pymupdf.open()
+    try:
+        page = doc.new_page(width=400, height=600)
+        page.insert_textbox(GEOMETRY_TEXT_RECT, text, fontsize=9)
+        if crop is not None:
+            page.set_cropbox(pymupdf.Rect(*crop))
+        if rotation:
+            page.set_rotation(rotation)
+        doc.save(path)
+    finally:
+        doc.close()
     return path
 
 
@@ -137,6 +160,199 @@ class SchemaTwoTest(unittest.TestCase):
         self.assertNotIn("18", " ".join(c["text"] for c in chunks))  # still dropped from text
         plain = make_pdf(self.dir / "n.pdf", [BODY, BODY])
         self.assertEqual({c["page_label"] for c in self.parse(plain)}, {"1", "2"})
+
+
+class DisplayedPageGeometryTest(unittest.TestCase):
+    """bbox lives in page.rect's frame: displayed-page points after rotation
+    and crop, not raw unrotated block coordinates."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def parse(self, path):
+        return ingest.parse_pdf(path, system="dnd-5e", sourcebook="book")
+
+    def bbox_rects(self, chunks):
+        return [pymupdf.Rect(b) for c in chunks for b in c["bbox"]]
+
+    def displayed_rect(self, path):
+        doc = pymupdf.open(path)
+        try:
+            return doc.load_page(0).rect
+        finally:
+            doc.close()
+
+    def test_rotated_page_bbox_is_in_displayed_coordinates(self):
+        for rotation in (90, 180, 270):
+            with self.subTest(rotation=rotation):
+                pdf = make_geometry_pdf(self.dir / f"rot{rotation}.pdf",
+                                        BODY[:300], rotation=rotation)
+                doc = pymupdf.open(pdf)
+                try:
+                    page = doc.load_page(0)
+                    displayed = page.rect
+                    # The same one-line transform page_blocks applies to the
+                    # text the builder inserted at GEOMETRY_TEXT_RECT.
+                    expected = GEOMETRY_TEXT_RECT * page.rotation_matrix
+                finally:
+                    doc.close()
+                rects = self.bbox_rects(self.parse(pdf))
+                self.assertEqual((displayed.width, displayed.height),
+                                 (600, 400) if rotation in (90, 270) else (400, 600))
+                self.assertTrue(rects)
+                self.assertTrue(displayed.contains(expected), (expected, displayed))
+                # Sub-point slack for float noise in the rotation matrix.
+                frame = pymupdf.Rect(expected.x0 - 0.1, expected.y0 - 0.1,
+                                     expected.x1 + 0.1, expected.y1 + 0.1)
+                for rect in rects:
+                    self.assertTrue(displayed.contains(rect), (rotation, rect))
+                    self.assertTrue(frame.contains(rect),
+                                    (rotation, rect, expected))
+
+    def test_cropped_page_bbox_is_crop_relative(self):
+        # Crop-only behavior is locked by the rotation+crop case below.
+        pdf = make_geometry_pdf(self.dir / "crop.pdf", BODY[:300],
+                                crop=(50, 80, 350, 500))
+        rects = self.bbox_rects(self.parse(pdf))
+        displayed = self.displayed_rect(pdf)
+        self.assertEqual((displayed.width, displayed.height), (300, 420))
+        self.assertTrue(rects)
+        for rect in rects:
+            self.assertTrue(displayed.contains(rect), (rect, displayed))
+        rect = rects[0]
+        # Crop-relative (0, ~5), not page-absolute (50, ~85).
+        self.assertAlmostEqual(rect.x0, 0.0, delta=1)
+        self.assertAlmostEqual(rect.y0, 4.95, delta=1.5)
+        self.assertLess(rect.x0, 10)
+        self.assertLess(rect.y0, 20)
+
+    def test_rotation_and_crop_use_the_displayed_frame(self):
+        pdf = make_geometry_pdf(self.dir / "both.pdf", BODY[:300],
+                                crop=(50, 80, 350, 500), rotation=90)
+        rects = self.bbox_rects(self.parse(pdf))
+        displayed = self.displayed_rect(pdf)
+        self.assertEqual((displayed.width, displayed.height), (420, 300))
+        self.assertTrue(rects)
+        for rect in rects:
+            self.assertTrue(displayed.contains(rect), (rect, displayed))
+        rect = rects[0]
+        # Rotated crop: crop-relative y=0 edge becomes the displayed y=0
+        # edge, and the block sits on the rotated side (x0 > crop width).
+        self.assertAlmostEqual(rect.y0, 0.0, delta=2)
+        self.assertGreater(rect.x0, 300)
+
+    def test_one_chunk_over_several_blocks_carries_each_bbox(self):
+        pdf = self.dir / "blocks.pdf"
+        page_rects = [pymupdf.Rect(50, 85, 350, 190),
+                      pymupdf.Rect(50, 485, 350, 590)]
+        texts = [
+            ("The first block sits near the top of the page and explains a "
+             "rule about grappling in combat. ") * 2,
+            ("The second block sits near the bottom and describes movement "
+             "through difficult terrain. ") * 2,
+        ]
+        doc = pymupdf.open()
+        try:
+            page = doc.new_page()
+            for rect, text in zip(page_rects, texts, strict=True):
+                page.insert_textbox(rect, text, fontsize=9)
+            doc.save(pdf)
+        finally:
+            doc.close()
+
+        chunks = self.parse(pdf)
+        # Combined text is well under the 800-char chunk size: one chunk.
+        self.assertEqual(len(chunks), 1)
+        bboxes = [pymupdf.Rect(b) for b in chunks[0]["bbox"]]
+        self.assertGreaterEqual(len(bboxes), 2)
+        for source in page_rects:
+            self.assertTrue(any(source.intersects(b) for b in bboxes),
+                            (source, bboxes))
+
+
+class PageLabelAndReeditTest(unittest.TestCase):
+    """Citation labels come from the PDF/printed page, not the index; a new
+    source revision gets fresh ids while old citations keep resolving."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+
+    def parse(self, path):
+        return ingest.parse_pdf(path, system="dnd-5e", sourcebook="book")
+
+    def labels(self, chunks):
+        return {c["page_index"]: c["page_label"] for c in chunks}
+
+    def test_roman_page_labels_are_the_citation_label(self):
+        pdf = make_pdf(
+            self.dir / "roman.pdf", [BODY, BODY, BODY],
+            printed=["17", "18", "19"],
+            labels={"startpage": 0, "prefix": "", "style": "r",
+                    "firstpagenum": 1})
+        chunks = self.parse(pdf)
+        # The PDF label wins over the printed margin number.
+        self.assertEqual(self.labels(chunks), {0: "i", 1: "ii", 2: "iii"})
+        # page_index stays the 0-based PDF index, independent of the label.
+        self.assertEqual(sorted({c["page_index"] for c in chunks}), [0, 1, 2])
+        self.assertEqual({c["page"] for c in chunks}, {0, 1, 2})
+
+    def test_printed_margin_numbers_offset_from_the_index(self):
+        pdf = make_pdf(self.dir / "offset.pdf", [BODY, BODY, BODY],
+                       printed=["17", "18", "19"])
+        chunks = self.parse(pdf)
+        self.assertEqual(self.labels(chunks), {0: "17", 1: "18", 2: "19"})
+        text = " ".join(c["text"] for c in chunks)
+        for number in ("17", "18", "19"):
+            self.assertNotIn(number, text)
+
+    def test_reedited_source_gets_new_ids_and_keeps_labels(self):
+        old_pdf = make_pdf(self.dir / "old.pdf",
+                           [BODY, BODY + " Old edition."], printed=["17", "18"])
+        new_pdf = make_pdf(self.dir / "new.pdf",
+                           [BODY + " Revised text.", BODY], printed=["17", "18"])
+        old_chunks = self.parse(old_pdf)
+
+        # Same doc_id, different bytes: every id belongs to one revision.
+        self.assertEqual({c["doc_id"] for c in old_chunks}, {"book"})
+        old_ids = {c["chunk_id"] for c in old_chunks}
+        # Readers see the same printed page numbers.
+        self.assertEqual(self.labels(old_chunks), {0: "17", 1: "18"})
+
+        # A citation made against the old revision resolves to its old chunk.
+        old = old_chunks[-1]
+        old_passage = {
+            "id": old["chunk_id"],
+            "text": old["text"],
+            "metadata": {"sourcebook": old["sourcebook"], "page": old["page"],
+                         "page_label": old["page_label"], "bbox": old["bbox"]},
+        }
+        marker = f"[book, p.{old['page']}]"
+        found, invalid = citations.resolve(marker, [old_passage])
+        self.assertEqual(invalid, [])
+        self.assertEqual(found[0].chunk_id, old["chunk_id"])
+        self.assertEqual(found[0].page_label, "18")
+        self.assertEqual(found[0].bbox,
+                         [list(map(float, b)) for b in old["bbox"]])
+        flat = " ".join(old["text"].split())
+        self.assertTrue(found[0].quote)
+        self.assertTrue(flat.startswith(found[0].quote.rstrip("…")))
+
+        # The edited revision keeps the doc_id but gets disjoint ids...
+        new_chunks = self.parse(new_pdf)
+        self.assertEqual({c["doc_id"] for c in new_chunks}, {"book"})
+        self.assertNotEqual(old_chunks[0]["doc_sha256"],
+                            new_chunks[0]["doc_sha256"])
+        self.assertFalse(old_ids & {c["chunk_id"] for c in new_chunks})
+        self.assertEqual(self.labels(old_chunks), self.labels(new_chunks))
+
+        # ...and the old citation still resolves identically.
+        again, invalid = citations.resolve(marker, [old_passage])
+        self.assertEqual(invalid, [])
+        self.assertEqual(again, found)
 
 
 class IndexKeepsSchemaTwoTest(unittest.TestCase):
