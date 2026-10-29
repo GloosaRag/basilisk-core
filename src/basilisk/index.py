@@ -19,10 +19,12 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
+import json
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -59,6 +61,10 @@ _LANG_MIN_SHARE = 0.6
 # e5 protocol: queries carry a "query: " prefix, documents don't.
 # Measured (2026-10): dropping the prefix costs top-1 hits on UA queries.
 E5_QUERY_PREFIX = "query: "
+
+# Manifest payload version (TZ P02.M01.S01.T02). MANIFEST_FORMAT stays 2:
+# old builds stay readable, the new keys are additive.
+MANIFEST_SCHEMA = 1
 
 
 def load_chunks(jsonl_path: str | Path) -> list[dict]:
@@ -261,25 +267,101 @@ def _unit_rows(matrix: np.ndarray) -> np.ndarray:
     return m / norms
 
 
+def _content_hash(rows: Sequence[Row]) -> str:
+    """sha256 over each row in order as id + \\x1f + text + \\x1e. Pure."""
+    h = hashlib.sha256()
+    for row in rows:
+        h.update(row.id.encode("utf-8"))
+        h.update(b"\x1f")
+        h.update(row.text.encode("utf-8"))
+        h.update(b"\x1e")
+    return h.hexdigest()
+
+
+def _corpus_revision(rows: Sequence[Row]) -> str:
+    """sha256 of the rows sorted by (id, text), duplicates removed.
+
+    Order and duplicate rows do not matter; any id or text change does. Pure.
+    """
+    h = hashlib.sha256()
+    for chunk_id, text in sorted({(r.id, r.text) for r in rows}):
+        h.update(chunk_id.encode("utf-8"))
+        h.update(b"\x1f")
+        h.update(text.encode("utf-8"))
+        h.update(b"\x1e")
+    return h.hexdigest()
+
+
+def _manifest_config(model: str, dim: int) -> dict[str, Any]:
+    """Parser/chunker/embedding config the manifest id is derived from. Pure.
+
+    Lazy import: index is on the query path, so it must not pull in ingest's
+    parser stack (pymupdf, langchain) until a build actually writes a manifest.
+    """
+    from .ingest import (
+        BBOX_CONVENTION,
+        CHUNK_OVERLAP,
+        CHUNK_SCHEMA,
+        CHUNK_SIZE,
+        PARSER_VERSION,
+        chunker_version,
+    )
+
+    return {
+        "manifest_schema": MANIFEST_SCHEMA,
+        "parser": {"version": PARSER_VERSION,
+                   "bbox_convention": BBOX_CONVENTION},
+        "chunker": {"version": chunker_version(CHUNK_SIZE, CHUNK_OVERLAP),
+                    "size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
+        "embedding": {"model": model, "dim": dim, "tokenizer": model,
+                      "backend": "sentence-transformers",
+                      "normalization": "l2",
+                      "query_prefix": (E5_QUERY_PREFIX
+                                       if "e5" in model.lower() else "")},
+        "chunk_schema": CHUNK_SCHEMA,
+    }
+
+
+def _index_manifest_id(config: Mapping[str, Any]) -> str:
+    """Deterministic id of one config (canonical JSON). Pure."""
+    return hashlib.sha256(json.dumps(
+        config, sort_keys=True, separators=(",", ":"),
+        ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def _manifest(build_id: str, books: list[str], model: str, dim: int,
               count: int, languages: dict[str, str], source: str,
-              documents: dict[str, dict] | None = None) -> dict:
+              documents: dict[str, dict] | None = None,
+              rows: Sequence[Row] | None = None) -> dict:
     """Index manifest, format 2 (store.MANIFEST_FORMAT). Pure.
 
     books / model / count keep their v1 meaning: the eval harness
     fingerprints them, so the same corpus keeps its baseline. documents:
     doc id -> {notebook, sha256, chunks, lang, added_at}, the sources
     added one by one (TZ A4.2); books stay the JSONL-built library.
+    rows: the build's rows, in build order (TZ P02.M01.S01.T02); their ids
+    become chunk_ids and the hashes cover id + text, default empty.
     """
     from .domain import list_adapters
 
+    row_list = list(rows or [])
+    config = _manifest_config(model, dim)
     return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
             "model": model, "dim": dim, "count": count,
             "languages": languages,
             "documents": documents or {},
             "adapters": {a.id: a.version for a in list_adapters()},
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": source}
+            "source": source,
+            "manifest_schema": MANIFEST_SCHEMA,
+            "corpus_revision": _corpus_revision(row_list),
+            "content_hash": _content_hash(row_list),
+            "chunk_ids": [r.id for r in row_list],
+            "parser": config["parser"],
+            "chunker": config["chunker"],
+            "embedding": config["embedding"],
+            "chunk_schema": config["chunk_schema"],
+            "index_manifest_id": _index_manifest_id(config)}
 
 
 def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
@@ -301,9 +383,15 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
         previous = read_manifest(settings.meta_path).get("build")
     build_id = write_build(settings.index_dir, rows, vectors)
     check = load_build(settings.index_dir, build_id)  # unreadable -> raises
+    if len(check.rows) != len(rows):
+        raise RuntimeError(
+            f"build {build_id}: wrote {len(rows)} rows, loaded "
+            f"{len(check.rows)} from disk")
+    # Manifest over the rows read back from disk: it describes the build it
+    # names, not the in-memory list that was written.
     activate(settings.meta_path, _manifest(
-        build_id, books, settings.embedding_model, check.dim, len(rows),
-        languages, source, documents))
+        build_id, books, settings.embedding_model, check.dim, len(check.rows),
+        languages, source, documents, rows=check.rows))
     clear_store_cache()
     # Keep the previous build one round (rollback by editing meta.json).
     prune_builds(settings.index_dir,

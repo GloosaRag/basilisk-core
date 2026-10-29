@@ -157,7 +157,8 @@ def _content_words(query: str, keep_words: frozenset[str] = frozenset()) -> str:
 def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
            sourcebooks: list[str] | None = None,
            content_only: bool = False,
-           notebook: str | None = None) -> list[Hit]:
+           notebook: str | None = None,
+           store: ExactStore | None = None) -> list[Hit]:
     """Find top-k chunks of one notebook (None = the shared library).
 
     Returns:
@@ -169,16 +170,16 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     # query must land in the same vector space, otherwise cosine is garbage.
     from .index import load_encoder
 
-    store = open_index()
+    st = store or open_index()
     _, encode_queries = load_encoder()
     q_emb = encode_queries([_retrieval_text(query, system, "vector")])
     # Exact cosine over the filtered rows (ARCHITECTURE §4: ANN serving was
     # entry-sensitive). An empty book list matches nothing (honest empty),
     # never "no filter"; content_only is opt-in (measured mixed).
-    return store.search(np.asarray(q_emb, dtype=np.float32).reshape(-1),
-                        notebook=notebook, system=system,
-                        sourcebooks=sourcebooks, content_only=content_only,
-                        k=k)
+    return st.search(np.asarray(q_emb, dtype=np.float32).reshape(-1),
+                     notebook=notebook, system=system,
+                     sourcebooks=sourcebooks, content_only=content_only,
+                     k=k)
 
 
 def _tokenize(text: str) -> list[str]:
@@ -238,13 +239,14 @@ def _manifest_mtime() -> int | None:
 
 def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
                      content_only: bool = False,
-                     notebook: str | None = None):
+                     notebook: str | None = None,
+                     store: ExactStore | None = None):
     """Build (once, cached) the BM25 side-index over filtered chunks."""
-    store = open_index()
+    st = store or open_index()
     key = (notebook, system, _books_key(sourcebooks), content_only,
-           store.version)
+           st.version)
     return _BM25_CACHE.get_or_create(
-        key, lambda: _build_bm25(store, system, sourcebooks, content_only,
+        key, lambda: _build_bm25(st, system, sourcebooks, content_only,
                                  notebook))
 
 
@@ -295,7 +297,8 @@ def _scope_books(system: str | None, notebook: str | None) -> list[str]:
 def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   depth: int = 50, sourcebooks: list[str] | None = None,
                   content_only: bool = False,
-                  notebook: str | None = None) -> list[Hit]:
+                  notebook: str | None = None,
+                  store: ExactStore | None = None) -> list[Hit]:
     """Vector top-50 + BM25 top-50 fused by RRF. Same Hit shape as search(),
     score_kind "rrf" (cosine when BM25 has no signal and it degrades).
 
@@ -307,11 +310,15 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     _validate_depth(depth)
+    # One build for both halves: a rebuild between the vector call and the
+    # BM25 call would fuse two different corpora (TZ P02.M01.S01.T02).
+    st = store or open_index()
     RRF_K = 60  # standard dampening constant: rank 0 weighs ~4x rank 180
     vec_hits = search(query, k=depth, system=system, sourcebooks=sourcebooks,
-                      content_only=content_only, notebook=notebook)
+                      content_only=content_only, notebook=notebook,
+                      store=st)
     bm25, pool, pool_ids = _bm25_for_system(system, sourcebooks, content_only,
-                                            notebook)
+                                            notebook, store=st)
     if bm25 is None or not pool:
         return vec_hits[:k]  # filter matched nothing — nothing to fuse
     q_tok = _tokenize(_retrieval_text(query, system, "lexical"))
@@ -339,6 +346,26 @@ def hybrid_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
             for d, c in zip(pool_ids, pool, strict=True)}
     top = sorted(rrf, key=lambda d: rrf[d], reverse=True)[:k]
     return [make_hit(rows[d], rrf[d], "rrf", ranks[d]) for d in top]
+
+
+# The real search entry points, captured before tests/plugins can patch the
+# module globals: only those two take a `store` keyword.
+_REAL_SEARCH_FNS = (search, hybrid_search)
+
+
+def _store_for(fn: Callable[..., list[Hit]]) -> ExactStore | None:
+    """The build to pin a multi-call search to, or None for an injected
+    double (which gets no store and keeps its own book source)."""
+    return open_index() if any(fn is real for real in _REAL_SEARCH_FNS) else None
+
+
+def _call_search(fn: Callable[..., list[Hit]], query: str, *,
+                 store: ExactStore | None, **kw) -> list[Hit]:
+    """Call an inner search with the pinned build, skipping doubles whose
+    signature predates `store`."""
+    if any(fn is real for real in _REAL_SEARCH_FNS):
+        kw["store"] = store
+    return fn(query, **kw)
 
 
 def _round_robin(ranked: list[list[Hit]], k: int) -> list[Hit]:
@@ -553,8 +580,12 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     search_fn = search_fn or hybrid_search
+    # One build for the whole fan-out: every branch sees the same version.
+    store = _store_for(search_fn)
     flt = Filter(system, sourcebooks, content_only, notebook)
-    books = [b for b in _scope_books(system, notebook)
+    books = [b for b in (store.sourcebooks(system, notebook=notebook)
+                         if store is not None
+                         else _scope_books(system, notebook))
              if sourcebooks is None or b in sourcebooks]
     if not books:
         return []  # unknown book names: honest empty, answer() says Not found
@@ -562,14 +593,16 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
         lang_map = load_lang_map()
     query_lang = detect_query_lang(query, detect_fn)
     if query_lang is None:
-        return search_fn(query, k=k, **flt.narrow(books).kwargs())
+        return _call_search(search_fn, query, store=store, k=k,
+                            **flt.narrow(books).kwargs())
     groups = books_by_language(books, lang_map, query_lang)
     targets = list(groups)
     tr = translator or create_translator()
     texts = query_variants(query, query_lang, targets, tr,
                            budget_ms=get_settings().translate_budget_ms)
     if all(t == query for t in texts):
-        return search_fn(query, k=k, **flt.narrow(books).kwargs())
+        return _call_search(search_fn, query, store=store, k=k,
+                            **flt.narrow(books).kwargs())
     shares = split_width(k, len(targets))
     # Visibility: k < n_langs starves trailing groups by construction
     # (split_width yields 0 shares). Warn — don't silently skip languages.
@@ -582,7 +615,8 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     def run(i: int, n: int) -> list[Hit]:
         if n <= 0:
             return []
-        return search_fn(texts[i], k=n, **flt.narrow(groups[targets[i]]).kwargs())
+        return _call_search(search_fn, texts[i], store=store, k=n,
+                            **flt.narrow(groups[targets[i]]).kwargs())
 
     asked = list(shares)
     ranked = [run(i, n) for i, n in enumerate(asked)]
@@ -616,15 +650,20 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     system = domain_filter(system)  # ONLY_DOMAIN -> id
     _validate_k(k)
     per_book = per_book or k
+    # One build for every per-book branch (TZ P02.M01.S01.T02).
+    store = _store_for(hybrid_search)
     flt = Filter(system, sourcebooks, content_only, notebook)
-    books = [b for b in _scope_books(system, notebook)
+    books = [b for b in (store.sourcebooks(system, notebook=notebook)
+                         if store is not None
+                         else _scope_books(system, notebook))
              if sourcebooks is None or b in sourcebooks]
     if not books:
         return []  # unknown book names: honest empty, answer() says Not found
     if len(books) < 2:
-        return hybrid_search(query, k=k, **flt.narrow(books).kwargs())
-    ranked = [hybrid_search(query, k=per_book, **flt.narrow([sb]).kwargs())
-              for sb in books]
+        return _call_search(hybrid_search, query, store=store, k=k,
+                            **flt.narrow(books).kwargs())
+    ranked = [_call_search(hybrid_search, query, store=store, k=per_book,
+                           **flt.narrow([sb]).kwargs()) for sb in books]
     return _round_robin(ranked, k)
 
 

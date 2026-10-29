@@ -56,6 +56,17 @@ CHUNK_SCHEMA = 3
 # bbox rects are PyMuPDF rects: PDF points, origin top-left, y grows down.
 BBOX_CONVENTION = "pdf_points_top_left"
 PARSER_VERSION = f"pymupdf-{pymupdf.VersionBind}"
+# Chunker defaults: RecursiveCharacterTextSplitter over clean page text.
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 120
+
+
+def chunker_version(size: int = CHUNK_SIZE,
+                    overlap: int = CHUNK_OVERLAP) -> str:
+    """Version string of the chunker settings (chunks + index manifest). Pure."""
+    return f"chars-{size}-{overlap}"
+
+
 _LEGAL_MAX_CHARS = 2500  # a real rules page that cites a license is long
 _PAGE_REF_LINE = re.compile(r"(?:\.{2,}|\s)\d{1,4}\s*$")
 _INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$")
@@ -311,7 +322,6 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
     spans = block_spans(glued, blocks)
     pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
     section = list(section_path or [])
-    chunker_version = f"chars-{chunk_size}-{chunk_overlap}"
     out = []
     for piece, start in zip(pieces, piece_offsets(glued, pieces), strict=True):
         end = start + len(piece)
@@ -330,7 +340,7 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
             "bbox_convention": BBOX_CONVENTION,
             "source_version": doc_sha256,
             "parser_version": PARSER_VERSION,
-            "chunker_version": chunker_version,
+            "chunker_version": chunker_version(chunk_size, chunk_overlap),
             "edition": edition,
         })
     return out
@@ -391,7 +401,7 @@ def _check_text_layer(doc, allow_scanned: bool) -> float:
 
 
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
-              chunk_size: int = 800, chunk_overlap: int = 120,
+              chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHUNK_OVERLAP,
               allow_scanned: bool = False,
               jev_api_key: str | None = None,
               decision_sink=None,
@@ -638,7 +648,8 @@ def _glue_headings(page_text: str, profile: TextProfile | None = None) -> str:
     return "\n\n".join(glued)
 
 
-def chunk_text(text: str, chunk_size: int = 800, chunk_overlap: int = 120,
+def chunk_text(text: str, chunk_size: int = CHUNK_SIZE,
+               chunk_overlap: int = CHUNK_OVERLAP,
                profile: TextProfile | None = None) -> list[str]:
     """Split long page text into smaller pieces."""
     from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -746,7 +757,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     if _PDF_MAGIC not in data[:_PDF_MAGIC_WINDOW]:
         raise UnsupportedFormatError("not a PDF (only PDF is supported)")
     sha = hashlib.sha256(data).hexdigest()
-    chunk_size, chunk_overlap = 800, 120
+    chunk_size, chunk_overlap = CHUNK_SIZE, CHUNK_OVERLAP
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as e:
@@ -777,7 +788,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
                         chunks=chunks, warnings=tuple(warnings),
                         source_version=sha, parser_version=PARSER_VERSION,
-                        chunker_version=f"chars-{chunk_size}-{chunk_overlap}",
+                        chunker_version=chunker_version(chunk_size, chunk_overlap),
                         edition=adapter.edition)
 
 
