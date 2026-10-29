@@ -74,6 +74,10 @@ class ContractTest(unittest.TestCase):
                     ValueError, msg):
                 DomainAdapter(**toy_kwargs(**over))
 
+    def test_edition_is_optional_and_never_guessed(self):
+        self.assertIsNone(TOY.edition)
+        self.assertIsNone(DomainAdapter(**toy_kwargs()).edition)
+
     def test_repr_is_short(self):
         self.assertEqual(repr(TOY),
                          "DomainAdapter(id='toy-docs', version='1')")

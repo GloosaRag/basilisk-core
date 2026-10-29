@@ -1,4 +1,5 @@
-"""Chunk schema 2 (TZ C5.1, C4.2): stable ids, page labels, offsets, bbox.
+"""Chunk schema 3 (TZ C5.1, C4.2): stable ids, page labels, offsets, bbox,
+provenance (section_path, versions, edition).
 
 Real PDFs built with PyMuPDF in a temp dir; no models, no network.
 """
@@ -61,7 +62,38 @@ class SchemaTwoTest(unittest.TestCase):
         pdf = make_pdf(self.dir / "a.pdf", [BODY, BODY + " Second page.", BODY * 3])
         chunks = self.parse(pdf)
         self.assertEqual([c["text"] for c in chunks], v1_texts(pdf))
-        self.assertTrue(all(c["schema"] == 2 for c in chunks))
+        self.assertTrue(all(c["schema"] == 3 for c in chunks))
+
+    def test_schema_3_chunks_carry_provenance(self):
+        pdf = make_pdf(self.dir / "a.pdf", [BODY])
+        chunks = self.parse(pdf)
+        sha = ingest.file_sha256(pdf)
+        self.assertTrue(chunks)
+        for c in chunks:
+            self.assertEqual(c["schema"], 3)
+            self.assertEqual(c["section_path"], [])
+            self.assertEqual(c["bbox_convention"], "pdf_points_top_left")
+            self.assertEqual(c["source_version"], sha)
+            self.assertEqual(c["source_version"], c["doc_sha256"])
+            self.assertEqual(c["parser_version"], ingest.PARSER_VERSION)
+            self.assertEqual(c["chunker_version"], "chars-800-120")
+            self.assertIsNone(c["edition"])
+
+    def test_section_path_and_edition_do_not_move_text_or_offsets(self):
+        blocks = [ingest.PageBlock(BODY, (50, 60, 550, 200))]
+        kw = dict(doc_id="book", doc_sha256="h" * 64, label="2",
+                  chunk_size=800, chunk_overlap=120)
+        plain = ingest.page_chunks(BODY, blocks, page_index=1, **kw)
+        tagged = ingest.page_chunks(
+            BODY, blocks, page_index=1,
+            section_path=["Chapter 4", "Fireball"], edition="2014", **kw)
+        self.assertEqual(
+            [(c["text"], c["char_start"], c["char_end"]) for c in plain],
+            [(c["text"], c["char_start"], c["char_end"]) for c in tagged])
+        self.assertEqual([c["chunk_id"] for c in plain],
+                         [c["chunk_id"] for c in tagged])
+        self.assertEqual(tagged[0]["section_path"], ["Chapter 4", "Fireball"])
+        self.assertEqual(tagged[0]["edition"], "2014")
 
     def test_ids_are_stable_and_offsets_point_at_the_text(self):
         pdf = make_pdf(self.dir / "a.pdf", [BODY * 3, BODY])
@@ -132,6 +164,26 @@ class IndexKeepsSchemaTwoTest(unittest.TestCase):
         self.assertEqual(meta["page_label"], "10")
         self.assertIn("bbox", meta)
         self.assertEqual(json.loads(json.dumps(meta["char_start"])), chunks[-1]["char_start"])
+        self.assertEqual(meta["section_path"], [])
+        self.assertEqual(meta["bbox_convention"], "pdf_points_top_left")
+        self.assertEqual(meta["source_version"], chunks[-1]["doc_sha256"])
+        self.assertEqual(meta["parser_version"], ingest.PARSER_VERSION)
+        self.assertEqual(meta["chunker_version"], "chars-800-120")
+        self.assertIsNone(meta["edition"])
+        self.assertEqual(meta["language"], meta["lang"])
+        self.assertEqual(meta["acl_scope"], "library")
+
+    def test_row_metadata_reads_old_chunks_and_scopes_the_notebook(self):
+        from basilisk import index
+
+        old = {"system": "dnd-5e", "sourcebook": "old", "page": 3}
+        meta = index._row_metadata(old, "en")
+        self.assertEqual((meta["lang"], meta["language"]), ("en", "en"))
+        self.assertEqual(meta["acl_scope"], "library")
+        self.assertNotIn("section_path", meta)  # old chunks still load
+        scoped = index._row_metadata(old, "en", "nb-1")
+        self.assertEqual(scoped["acl_scope"], "notebook:nb-1")
+        self.assertEqual(scoped["notebook"], "nb-1")
 
 
 if __name__ == "__main__":

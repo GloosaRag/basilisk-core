@@ -47,10 +47,15 @@ RUNNING_MIN_PAGES = 3
 # Rule-based matter scan (fallback when the Jev scan is unavailable, e.g. no
 # TYPESAFE_API_KEY). Conservative: Content unless the evidence is strong.
 MATTER_FALLBACK_CAP = 10  # pages per end, same bound as decide.MATTER_SCAN_CAP
-# Chunk schema written by parse_pdf (TZ C5.1): 2 adds chunk_id, doc_id,
-# doc_sha256, page_index, page_label, char_start/end and bbox to the v1
-# fields (text, system, sourcebook, page, page_type), which keep their meaning.
-CHUNK_SCHEMA = 2
+# Chunk schema written by parse_pdf: 2 added chunk_id, doc_id, doc_sha256,
+# page_index, page_label, char_start/end and bbox to the v1 fields (text,
+# system, sourcebook, page, page_type); 3 adds provenance: section_path
+# (metadata only), bbox_convention, source_version, parser_version,
+# chunker_version and edition. Earlier fields keep their meaning.
+CHUNK_SCHEMA = 3
+# bbox rects are PyMuPDF rects: PDF points, origin top-left, y grows down.
+BBOX_CONVENTION = "pdf_points_top_left"
+PARSER_VERSION = f"pymupdf-{pymupdf.VersionBind}"
 _LEGAL_MAX_CHARS = 2500  # a real rules page that cites a license is long
 _PAGE_REF_LINE = re.compile(r"(?:\.{2,}|\s)\d{1,4}\s*$")
 _INDEX_LINE = re.compile(r"^\S.{0,60},\s*\d{1,4}(?:\s*[,\u2013-]\s*\d{1,4})*\s*$")
@@ -295,13 +300,18 @@ def block_spans(glued: str, blocks: list[PageBlock]) -> list[tuple[int, int, Pag
 def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
                 doc_sha256: str, page_index: int, label: str,
                 chunk_size: int, chunk_overlap: int,
-                profile: TextProfile | None = None) -> list[dict]:
-    """Schema-2 fields for each chunk of one page (text unchanged from
+                profile: TextProfile | None = None,
+                section_path: list[str] | None = None,
+                edition: str | None = None) -> list[dict]:
+    """Schema-3 fields for each chunk of one page (text unchanged from
     chunk_text). Offsets are into the heading-glued page text; bbox lists
-    the rects of the blocks the chunk overlaps."""
+    the rects of the blocks the chunk overlaps. section_path and edition
+    are metadata only: they never change text or offsets."""
     glued = _glue_headings(text, profile)
     spans = block_spans(glued, blocks)
     pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
+    section = list(section_path or [])
+    chunker_version = f"chars-{chunk_size}-{chunk_overlap}"
     out = []
     for piece, start in zip(pieces, piece_offsets(glued, pieces), strict=True):
         end = start + len(piece)
@@ -316,6 +326,12 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
             "char_start": start,
             "char_end": end,
             "bbox": [list(b.bbox) for s0, s1, b in spans if s0 < end and s1 > start],
+            "section_path": list(section),
+            "bbox_convention": BBOX_CONVENTION,
+            "source_version": doc_sha256,
+            "parser_version": PARSER_VERSION,
+            "chunker_version": chunker_version,
+            "edition": edition,
         })
     return out
 
@@ -400,7 +416,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         List of chunk dicts, schema CHUNK_SCHEMA: "text", "system",
         "sourcebook", "page" (0-based index), "page_type" plus "schema",
         "chunk_id", "doc_id", "doc_sha256", "page_index", "page_label",
-        "char_start", "char_end", "bbox"
+        "char_start", "char_end", "bbox", "section_path", "bbox_convention",
+        "source_version", "parser_version", "chunker_version", "edition"
     """
 
     adapter = resolve_adapter(system)  # unknown domain fails before I/O
@@ -470,7 +487,7 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                 text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                 page_index=page.number, label=page_label(page, printed),
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
-                profile=adapter.text_profile):
+                profile=adapter.text_profile, edition=adapter.edition):
             chunks.append({**fields, "system": system,
                            "sourcebook": sourcebook,
                            "page": page.number, "page_type": page_type})
@@ -701,12 +718,17 @@ class IngestResult:
     # Codes for the UI: PARTLY_SCANNED (some pages are scans/OCR layers),
     # FEW_TEXT_PAGES (most pages had too little text to index).
     warnings: tuple[str, ...] = ()
+    # Provenance kept in the manifest (P02.M01.S01.T01).
+    source_version: str | None = None
+    parser_version: str | None = None
+    chunker_version: str | None = None
+    edition: str | None = None
 
 
 def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     doc_id: str, title: str | None = None,
                     allow_scanned: bool = False) -> IngestResult:
-    """Parse one uploaded document into schema-2 chunks — no global paths,
+    """Parse one uploaded document into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
     The format is judged by the bytes, never the file name. sha256 is of
@@ -724,6 +746,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     if _PDF_MAGIC not in data[:_PDF_MAGIC_WINDOW]:
         raise UnsupportedFormatError("not a PDF (only PDF is supported)")
     sha = hashlib.sha256(data).hexdigest()
+    chunk_size, chunk_overlap = 800, 120
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except Exception as e:
@@ -735,8 +758,9 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
         pages = len(doc)
         chunks, share = _parse_doc(
             doc, adapter, system=adapter.id, sourcebook=doc_id, doc_sha=sha,
-            chunk_size=800, chunk_overlap=120, allow_scanned=allow_scanned,
-            jev_api_key=None, decision_sink=None, matter_judge=False)
+            chunk_size=chunk_size, chunk_overlap=chunk_overlap,
+            allow_scanned=allow_scanned, jev_api_key=None, decision_sink=None,
+            matter_judge=False)
     finally:
         doc.close()
     if not chunks:
@@ -751,7 +775,10 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     if len({c["page"] for c in chunks}) < _FEW_TEXT_SHARE * pages:
         warnings.append("FEW_TEXT_PAGES")
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
-                        chunks=chunks, warnings=tuple(warnings))
+                        chunks=chunks, warnings=tuple(warnings),
+                        source_version=sha, parser_version=PARSER_VERSION,
+                        chunker_version=f"chars-{chunk_size}-{chunk_overlap}",
+                        edition=adapter.edition)
 
 
 def main(argv: list[str] | None = None) -> None:
