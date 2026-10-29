@@ -114,6 +114,22 @@ class DocumentsApiTest(unittest.TestCase):
         self.assertEqual(self.eng.list_documents(context=in_notebook("nb-1")), [doc.model_copy(
             update={"created": False})])
 
+    def test_provenance_is_exposed_for_an_upload(self):
+        doc, _ = self.upload(notebook="nb-9")
+        self.assertEqual(doc.source_version, doc.sha256)
+        self.assertEqual(doc.parser_version, ingest.PARSER_VERSION)
+        self.assertEqual(doc.chunker_version, "chars-800-120")
+        self.assertIsNone(doc.edition)
+        self.assertEqual(doc.acl_scope, "notebook:nb-9")
+
+    def test_old_manifest_entry_loads_with_defaults(self):
+        old = index._document("old-doc", {"sha256": "abc", "chunks": 2,
+                                          "lang": "en"})
+        self.assertEqual(old.source_version, "abc")
+        self.assertIsNone(old.parser_version)
+        self.assertIsNone(old.chunker_version)
+        self.assertIsNone(old.edition)
+
     def test_re_upload_of_the_same_bytes_does_nothing(self):
         first, _ = self.upload()
         with mock.patch.object(ingest, "ingest_document",

@@ -289,6 +289,16 @@ class Citation(_Model):
     section: str | None = None
     quote: str
     bbox: list[list[float]] | None = None
+    # Provenance (P02.M01.S01.T01): additive optional fields.
+    page_index: int | None = None
+    section_path: list[str] = Field(default_factory=list)
+    source_version: str | None = None
+    parser_version: str | None = None
+    chunker_version: str | None = None
+    language: str | None = None
+    edition: str | None = None
+    bbox_convention: str | None = None
+    acl_scope: str | None = None
 
 
 class AskResult(SearchResult):
@@ -392,6 +402,12 @@ class DocumentInfo(_Model):
     warnings: list[str] = Field(default_factory=list)
     # False: the same bytes were already in the notebook (nothing done).
     created: bool = True
+    # Provenance (P02.M01.S01.T01): None/absent for old manifests.
+    source_version: str | None = None
+    parser_version: str | None = None
+    chunker_version: str | None = None
+    edition: str | None = None
+    acl_scope: str | None = None
 
 
 # Progress of RagEngine.ingest, in order.
@@ -470,7 +486,13 @@ def _turns(req: SearchRequest) -> tuple[Turn, ...]:
 def _citation(c: citations.Citation) -> Citation:
     return Citation(marker=c.marker, chunk_id=c.chunk_id, source_id=c.source_id,
                     title=c.title, page_label=c.page_label, section=c.section,
-                    quote=c.quote, bbox=c.bbox)
+                    quote=c.quote, bbox=c.bbox, page_index=c.page_index,
+                    section_path=c.section_path,
+                    source_version=c.source_version,
+                    parser_version=c.parser_version,
+                    chunker_version=c.chunker_version, language=c.language,
+                    edition=c.edition, bbox_convention=c.bbox_convention,
+                    acl_scope=c.acl_scope)
 
 
 def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
@@ -508,10 +530,17 @@ def _doc_id(notebook: str, sha256: str) -> str:
 
 
 def _document_info(d: Any) -> DocumentInfo:
-    return DocumentInfo(doc_id=d.doc_id, notebook=d.notebook, domain=d.domain,
-                        title=d.title or d.doc_id, sha256=d.sha256,
-                        pages=d.pages, chunks=d.chunks, lang=d.lang,
-                        warnings=list(d.warnings), created=d.created)
+    return DocumentInfo(
+        doc_id=d.doc_id, notebook=d.notebook, domain=d.domain,
+        title=d.title or d.doc_id, sha256=d.sha256, pages=d.pages,
+        chunks=d.chunks, lang=d.lang, warnings=list(d.warnings),
+        created=d.created,
+        source_version=getattr(d, "source_version", None) or d.sha256,
+        parser_version=getattr(d, "parser_version", None),
+        chunker_version=getattr(d, "chunker_version", None),
+        edition=getattr(d, "edition", None),
+        acl_scope=("library" if d.notebook is None
+                   else f"notebook:{d.notebook}"))
 
 
 # ----------------------------------------------- execution context (P01)
@@ -909,7 +938,11 @@ class RagEngine:
             doc = index.add_document(
                 parsed.chunks, notebook=req.notebook,
                 info={"title": parsed.title, "domain": domain,
-                      "pages": parsed.pages, "warnings": parsed.warnings})
+                      "pages": parsed.pages, "warnings": parsed.warnings,
+                      "source_version": parsed.sha256,
+                      "parser_version": parsed.parser_version,
+                      "chunker_version": parsed.chunker_version,
+                      "edition": parsed.edition})
         report("ready")
         return _document_info(doc)
 

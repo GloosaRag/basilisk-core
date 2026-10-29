@@ -49,6 +49,15 @@ pins them. Release flow: `docs/branching.md`.
   record is in git history and `docs/adr/`.
 
 ### Added
+- Chunk provenance, schema 3 (TZ P02.M01.S01.T01): chunks and index
+  rows carry `section_path` (metadata only, empty until structural
+  parsing), `bbox_convention` (`pdf_points_top_left`), `source_version`
+  (= content sha256), `parser_version`, `chunker_version`, `edition`
+  (from the domain adapter, "2014" for D&D) and `acl_scope`
+  (`library` / `notebook:<id>`); rows also carry `language`. Citations
+  and `DocumentInfo` expose the same fields as optional additions. Schema
+  1/2 chunks and old manifests still load; chunk IDs are unchanged
+  (`make_chunk_id` already hashes content, page and offset).
 - Notebook briefing (TZ A8.1): `RagEngine.brief(BriefRequest(notebook,
   sources, provider, answer_lang, max_passages))` -> `BriefResult`
   (Markdown with `[book, p.N]`, citations / invalid citations, sources,

@@ -53,6 +53,16 @@ class IngestDocumentTest(unittest.TestCase):
                              ("up-1", "up-1", sha, "dnd-5e", "My notes.pdf"))
             self.assertTrue(c["chunk_id"].startswith("up-1-p"))
 
+    def test_provenance_comes_from_the_adapter(self):
+        res = ingest.ingest_document(pdf_bytes([RULE * 4]), domain="dnd-5e",
+                                     doc_id="up-1")
+        self.assertEqual(res.source_version, res.sha256)
+        self.assertEqual(res.parser_version, ingest.PARSER_VERSION)
+        self.assertEqual(res.chunker_version, "chars-800-120")
+        self.assertIsNone(res.edition)
+        for c in res.chunks:
+            self.assertIsNone(c["edition"])
+
     def test_a_path_gives_the_same_result_as_its_bytes(self):
         data = pdf_bytes([RULE * 4])
         with tempfile.TemporaryDirectory() as d:

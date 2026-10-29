@@ -232,9 +232,11 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
     return chunk.get("chunk_id") or f"{chunk['sourcebook']}-p{chunk['page']}-{index}"
 
 
-# Schema-2 chunk fields kept on each index row (citations, PDF highlights).
+# Chunk fields kept on each index row (citations, PDF highlights).
 _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
-                   "char_end", "bbox", "title")
+                   "char_end", "bbox", "title", "section_path",
+                   "bbox_convention", "source_version", "parser_version",
+                   "chunker_version", "edition")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -392,14 +394,17 @@ def _row_metadata(chunk: dict, book_lang: str,
                   notebook: str | None = None) -> dict:
     """Flat per-row metadata used by filters and hits. Pure.
 
-    page_type defaults for JSONLs built before matter tagging; lang is
-    the book's detected language (LangMap). notebook only when set: rows
+    page_type defaults for JSONLs built before matter tagging; lang and
+    language both hold the book's detected language (LangMap). acl_scope
+    is the notebook or the shared library. notebook only when set: rows
     without it are the shared library (store.py).
     """
     meta = {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
             "page": chunk["page"],
             "page_type": chunk.get("page_type", "Content"),
-            "lang": book_lang}
+            "lang": book_lang, "language": book_lang,
+            "acl_scope": ("library" if notebook is None
+                          else f"notebook:{notebook}")}
     meta.update({k: chunk[k] for k in _ROW_EXTRA_KEYS if k in chunk})
     if notebook is not None:
         meta["notebook"] = notebook
@@ -454,10 +459,17 @@ class IndexedDocument:
     domain: str | None = None
     pages: int | None = None
     warnings: tuple[str, ...] = ()
+    # Provenance from ingest (P02.M01.S01.T01); None for old manifests.
+    source_version: str | None = None
+    parser_version: str | None = None
+    chunker_version: str | None = None
+    edition: str | None = None
 
 
 # Manifest fields a caller may attach to a document (add_document info).
-_DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings")
+_DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings",
+                       "source_version", "parser_version", "chunker_version",
+                       "edition")
 
 
 def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
@@ -466,7 +478,12 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            lang=entry["lang"], created=created,
                            title=entry.get("title"), domain=entry.get("domain"),
                            pages=entry.get("pages"),
-                           warnings=tuple(entry.get("warnings", ())))
+                           warnings=tuple(entry.get("warnings", ())),
+                           source_version=entry.get("source_version")
+                           or entry.get("sha256"),
+                           parser_version=entry.get("parser_version"),
+                           chunker_version=entry.get("chunker_version"),
+                           edition=entry.get("edition"))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:

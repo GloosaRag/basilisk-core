@@ -153,6 +153,8 @@ class DomainAdapter:
     legal_markers: tuple[str, ...] = ()  # lowercase text of legal pages
     text_profile: TextProfile = field(default_factory=TextProfile)
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
+    # Rules edition the domain's books follow (e.g. "2014"); None = unknown.
+    edition: str | None = None
 
     def __post_init__(self) -> None:
         if not _ID_RE.match(self.id or ""):

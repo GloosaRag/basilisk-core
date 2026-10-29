@@ -77,6 +77,48 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual([c.marker for c in first], ["[srd51, p74]"])
         self.assertEqual(r.feed(" end."), [])
 
+    def test_old_metadata_keeps_fields_and_defaults_provenance(self):
+        found, _ = citations.resolve("[srd51, p.74]", CTX)
+        c = found[0]
+        # Existing fields unchanged.
+        self.assertEqual((c.chunk_id, c.source_id, c.page_label, c.section),
+                         ("c0", "srd51", "74", None))
+        self.assertEqual(c.bbox, [[10.0, 20.0, 30.0, 40.0]])
+        # page_index comes from the existing `page`; the rest stay empty.
+        self.assertEqual(c.page_index, 74)
+        self.assertEqual(c.section_path, [])
+        self.assertIsNone(c.source_version)
+        self.assertIsNone(c.parser_version)
+        self.assertIsNone(c.chunker_version)
+        self.assertIsNone(c.language)
+        self.assertIsNone(c.edition)
+        self.assertIsNone(c.bbox_convention)
+        self.assertIsNone(c.acl_scope)
+
+    def test_new_metadata_populates_provenance(self):
+        rich = passage(3, "Grappling rules.", 74, label="74")
+        rich["metadata"].update({
+            "section_path": ["Combat", "Grappling"],
+            "source_version": "srd51-2024",
+            "parser_version": "pymupdf-1.24",
+            "chunker_version": "chunker-3",
+            "bbox_convention": "pdf-top-left",
+            "edition": "2024",
+            "acl_scope": "notebook:demo",
+            "lang": "uk",  # language falls back to lang
+        })
+        found, _ = citations.resolve("[srd51, p.74]", [rich])
+        c = found[0]
+        self.assertEqual(c.page_index, 74)
+        self.assertEqual(c.section_path, ["Combat", "Grappling"])
+        self.assertEqual(c.source_version, "srd51-2024")
+        self.assertEqual(c.parser_version, "pymupdf-1.24")
+        self.assertEqual(c.chunker_version, "chunker-3")
+        self.assertEqual(c.language, "uk")
+        self.assertEqual(c.edition, "2024")
+        self.assertEqual(c.bbox_convention, "pdf-top-left")
+        self.assertEqual(c.acl_scope, "notebook:demo")
+
 
 class Chunks(llm.LLMProvider):
     model = "chunks"
@@ -122,6 +164,31 @@ class ApiTest(unittest.TestCase):
         done = events[-1]
         self.assertIsInstance(done, StreamDone)
         self.assertEqual([c.chunk_id for c in done.result.citations], cites)
+
+    def test_ask_carries_provenance_into_api_citation(self):
+        rich = passage(3, "Grappling rules.", 74, label="74")
+        rich["metadata"].update({
+            "section_path": ["Combat", "Grappling"],
+            "source_version": "srd51-2024",
+            "parser_version": "pymupdf-1.24",
+            "chunker_version": "chunker-3",
+            "language": "uk",
+            "edition": "2024",
+            "bbox_convention": "pdf-top-left",
+            "acl_scope": "notebook:demo",
+        })
+        res = engine(hits=[rich]).ask(
+            REQ, Credentials(), provider=Chunks(["Rules [srd51, p.74]."]), context=LIBRARY)
+        c = res.citations[0]
+        self.assertEqual(c.page_index, 74)
+        self.assertEqual(c.section_path, ["Combat", "Grappling"])
+        self.assertEqual(c.source_version, "srd51-2024")
+        self.assertEqual(c.parser_version, "pymupdf-1.24")
+        self.assertEqual(c.chunker_version, "chunker-3")
+        self.assertEqual(c.language, "uk")
+        self.assertEqual(c.edition, "2024")
+        self.assertEqual(c.bbox_convention, "pdf-top-left")
+        self.assertEqual(c.acl_scope, "notebook:demo")
 
     def test_a_passage_dropped_by_the_budget_cannot_be_cited(self):
         class Tiny(Chunks):
