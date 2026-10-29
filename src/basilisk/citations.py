@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 # What a passage header looks like in the CONTEXT and in answers.
@@ -38,6 +38,17 @@ class Citation:
     section: str | None
     quote: str  # the passage's opening, for hover / verification
     bbox: list[list[float]] | None
+    # Provenance (P02.M01.S01.T01): additive, all optional so an index row
+    # written before the keys existed still resolves.
+    page_index: int | None = None
+    section_path: list[str] = field(default_factory=list)
+    source_version: str | None = None
+    parser_version: str | None = None
+    chunker_version: str | None = None
+    language: str | None = None
+    edition: str | None = None
+    bbox_convention: str | None = None
+    acl_scope: str | None = None
 
 
 def neutralize(text: str) -> str:
@@ -91,6 +102,11 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             continue
         meta = hit.get("metadata") or {}
         bbox = meta.get("bbox")
+        page = meta.get("page")
+        try:
+            page_index = int(page) if page is not None else None
+        except (TypeError, ValueError):
+            page_index = None
         found.append(Citation(
             marker=marker, chunk_id=hit.get("id"),
             source_id=str(meta.get("sourcebook", m.group(1).strip())),
@@ -99,7 +115,16 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             page_label=str(meta.get("page_label") or m.group(2)),
             section=meta.get("section"),
             quote=_quote(str(hit.get("text") or "")),
-            bbox=[list(map(float, b)) for b in bbox] if bbox else None))
+            bbox=[list(map(float, b)) for b in bbox] if bbox else None,
+            page_index=page_index,
+            section_path=list(meta.get("section_path") or []),
+            source_version=meta.get("source_version") or meta.get("doc_sha256"),
+            parser_version=meta.get("parser_version"),
+            chunker_version=meta.get("chunker_version"),
+            language=meta.get("language") or meta.get("lang"),
+            edition=meta.get("edition"),
+            bbox_convention=meta.get("bbox_convention"),
+            acl_scope=meta.get("acl_scope")))
     return found, invalid
 
 
