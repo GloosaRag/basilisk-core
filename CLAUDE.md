@@ -31,6 +31,7 @@ Claude Code.
 | `code-review` | Dispatch a read-only reviewer subagent before a PR |
 | `git-commit` | Conventional commit from the diff (only when asked to commit) |
 | `caveman`, `caveman-commit`, `caveman-review`, `caveman-help`, `caveman-compress` | Terse output modes. `caveman-compress` rewrites a file in place — never run it on `AGENTS.md`/`CLAUDE.md`/`ARCHITECTURE.md` without the user's OK |
+| `ub-mode` | Uncle Bob's reduced principles (`unclebob/ub-mode` @ 57a8bdd, copied verbatim): make it work → make it right → practice. Where it differs, `AGENTS.md` wins: commit and push only when asked, to `development`, never `main`; its crapper/dryer/mutator tools are not installed here — say so instead of claiming those gates passed |
 
 Edit skills in `.agents/skills/` (shared with Codex/OpenCode); never replace
 a symlink in `.claude/skills/` with a copy.
