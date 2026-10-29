@@ -79,3 +79,16 @@ a config id, not an output id. `chunk_ids` grows the manifest linearly
 (~40 B/chunk); acceptable at the current thousands-of-chunks target, with
 the parsed-manifest cache shielding the query path. Exact numpy serving,
 ANN policy and chunking 800/120 are unchanged.
+
+## Amendment 2026-10-29 — displayed-page bboxes (TZ P02.M01.S01.T03)
+
+`BBOX_CONVENTION = "pdf_points_top_left"` keeps its value but is now
+explicitly the **displayed page** frame: PDF points, top-left origin, y
+down, after `page.rotation_matrix` (rotation and crop). PyMuPDF block
+coordinates are unrotated and crop-relative; `page_blocks` maps each rect
+through `page.rotation_matrix` before it reaches a chunk. Chunk text,
+chunk IDs, page labels, `char_start`/`char_end` and the manifest are
+unchanged. Non-rotated, non-cropped pages are byte-identical; a rotated
+page indexed before this change keeps unrotated bboxes and needs a
+re-ingest. Running header/footer margin math uses `page.cropbox.height`
+(the unrotated frame) so rotated pages are classified correctly.

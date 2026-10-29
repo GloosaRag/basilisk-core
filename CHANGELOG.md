@@ -58,6 +58,13 @@ pins them. Release flow: `docs/branching.md`.
   and `DocumentInfo` expose the same fields as optional additions. Schema
   1/2 chunks and old manifests still load; chunk IDs are unchanged
   (`make_chunk_id` already hashes content, page and offset).
+- Displayed-page citation geometry (TZ P02.M01.S01.T03): block bboxes are
+  now mapped through `page.rotation_matrix`, so a citation for a rotated or
+  cropped PDF points at the fragment on the displayed page. Chunk text,
+  chunk IDs, page labels and char offsets are unchanged; page labels now
+  cover PDF roman styles, printed offsets and re-edited sources in fixtures.
+  Non-rotated pages produce byte-identical bboxes; rotated pages indexed
+  before this change need a re-ingest.
 - Index manifest provenance (TZ P02.M01.S01.T02): format-2 manifests
   gain optional `manifest_schema=1`, `corpus_revision`, `content_hash`,
   `chunk_ids`, `parser` (version, bbox convention), `chunker` (version,

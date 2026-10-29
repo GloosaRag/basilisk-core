@@ -53,7 +53,8 @@ MATTER_FALLBACK_CAP = 10  # pages per end, same bound as decide.MATTER_SCAN_CAP
 # (metadata only), bbox_convention, source_version, parser_version,
 # chunker_version and edition. Earlier fields keep their meaning.
 CHUNK_SCHEMA = 3
-# bbox rects are PyMuPDF rects: PDF points, origin top-left, y grows down.
+# bbox rects are PDF points on the DISPLAYED page — the frame page.rect
+# describes: origin top-left, y grows down, after rotation and crop.
 BBOX_CONVENTION = "pdf_points_top_left"
 PARSER_VERSION = f"pymupdf-{pymupdf.VersionBind}"
 # Chunker defaults: RecursiveCharacterTextSplitter over clean page text.
@@ -216,7 +217,8 @@ def clean_page_blocks(page, drop_keys: frozenset[str] = frozenset(),
 
 @dataclass(frozen=True)
 class PageBlock:
-    """One cleaned text block and where it sits on the page (PDF points)."""
+    """One cleaned text block and where it sits on the displayed page
+    (PDF points, top-left origin, y down; after rotation and crop)."""
 
     text: str
     bbox: tuple[float, float, float, float]
@@ -232,10 +234,16 @@ def page_blocks(page, drop_keys: frozenset[str] = frozenset(),
                 profile: TextProfile | None = None
                 ) -> tuple[list[PageBlock], str | None]:
     """Cleaned blocks of a page (same cleaning as clean_page_blocks) plus
-    the printed page number found in a margin block, if any (TZ C4.2)."""
+    the printed page number found in a margin block, if any (TZ C4.2).
+
+    Each bbox is in PDF points on the displayed page (top-left origin, y
+    down; after rotation and crop), so it lives in page.rect's frame."""
     blocks: list[PageBlock] = []
     printed: tuple[float, str] | None = None
-    height = float(page.rect.height) or 1.0
+    # Blocks are crop-relative and unrotated; page.rect is the rotated
+    # display frame, so the margin math uses the crop box height.
+    height = float(page.cropbox.height) or 1.0
+    rotation = page.rotation_matrix
     for b in page.get_text('blocks'):
         txt = b[4]
         if not txt or not txt.strip():
@@ -252,8 +260,11 @@ def page_blocks(page, drop_keys: frozenset[str] = frozenset(),
             continue
         c = clean_block(txt, keep_hyphen, profile)
         if c:
-            blocks.append(PageBlock(c, (float(b[0]), float(b[1]),
-                                        float(b[2]), float(b[3]))))
+            # PyMuPDF block coords are unrotated; map them into the displayed
+            # page frame that page.rect (and the client) uses.
+            rect = pymupdf.Rect(float(b[0]), float(b[1]),
+                                float(b[2]), float(b[3])) * rotation
+            blocks.append(PageBlock(c, (rect.x0, rect.y0, rect.x1, rect.y1)))
     return blocks, (printed[1] if printed else None)
 
 
@@ -316,8 +327,10 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
                 edition: str | None = None) -> list[dict]:
     """Schema-3 fields for each chunk of one page (text unchanged from
     chunk_text). Offsets are into the heading-glued page text; bbox lists
-    the rects of the blocks the chunk overlaps. section_path and edition
-    are metadata only: they never change text or offsets."""
+    the rects of the blocks the chunk overlaps, in PDF points on the
+    displayed page (top-left origin, y down; after rotation and crop).
+    section_path and edition are metadata only: they never change text or
+    offsets."""
     glued = _glue_headings(text, profile)
     spans = block_spans(glued, blocks)
     pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
@@ -544,7 +557,7 @@ def _book_layout(doc) -> tuple[frozenset[str], Callable[[str, str], bool] | None
         for n in range(len(doc)):
             page = doc.load_page(n)
             blocks = page.get_text("blocks")
-            pages.append((float(page.rect.height), blocks))
+            pages.append((float(page.cropbox.height), blocks))
             raw.extend(b[4] for b in blocks if b[4])
         keys = running_line_keys(pages)
         log.info("running headers/footers: %d pattern(s)", len(keys))
