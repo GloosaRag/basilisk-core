@@ -178,7 +178,7 @@ class ApiTest(unittest.TestCase):
             "acl_scope": "notebook:demo",
         })
         res = engine(hits=[rich]).ask(
-            REQ, Credentials(), provider=Chunks(["Rules [srd51, p.74]."]))
+            REQ, Credentials(), provider=Chunks(["Rules [srd51, p.74]."]), context=LIBRARY)
         c = res.citations[0]
         self.assertEqual(c.page_index, 74)
         self.assertEqual(c.section_path, ["Combat", "Grappling"])

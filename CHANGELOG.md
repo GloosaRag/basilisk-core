@@ -53,11 +53,20 @@ pins them. Release flow: `docs/branching.md`.
   rows carry `section_path` (metadata only, empty until structural
   parsing), `bbox_convention` (`pdf_points_top_left`), `source_version`
   (= content sha256), `parser_version`, `chunker_version`, `edition`
-  (from the domain adapter, "2014" for D&D) and `acl_scope`
+  (from the domain adapter; `None` = unknown) and `acl_scope`
   (`library` / `notebook:<id>`); rows also carry `language`. Citations
   and `DocumentInfo` expose the same fields as optional additions. Schema
   1/2 chunks and old manifests still load; chunk IDs are unchanged
   (`make_chunk_id` already hashes content, page and offset).
+- Index manifest provenance (TZ P02.M01.S01.T02): format-2 manifests
+  gain optional `manifest_schema=1`, `corpus_revision`, `content_hash`,
+  `chunk_ids`, `parser` (version, bbox convention), `chunker` (version,
+  size, overlap), `embedding` (model, dim, tokenizer, normalization, query
+  prefix), `chunk_schema` and `index_manifest_id`. `content_hash` hashes
+  rows in build order (`id\x1ftext\x1e`), `corpus_revision` the same rows
+  sorted and deduplicated, and `index_manifest_id` the canonical config
+  JSON. Manifests without the keys still load; the staging build + atomic
+  `meta.json` switch is unchanged.
 - Notebook briefing (TZ A8.1): `RagEngine.brief(BriefRequest(notebook,
   sources, provider, answer_lang, max_passages))` -> `BriefResult`
   (Markdown with `[book, p.N]`, citations / invalid citations, sources,

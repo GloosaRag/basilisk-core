@@ -49,3 +49,33 @@ they shipped in the server image.
   (pipeline SAME 35, fingerprint unchanged).
 - The whole index lives in RAM: fine to ~10^6 chunks x 384 dims (~1.5 GB);
   beyond that, memory-map `vectors.npy` or move to an ANN store.
+
+## Amendment 2026-10-29 — manifest provenance (TZ P02.M01.S01.T02)
+
+Format 2 stays. Every new manifest also carries an optional provenance
+block: `manifest_schema` (1), `corpus_revision`, `content_hash`,
+`chunk_ids` (the named build's row ids in order), `parser` (installed
+PyMuPDF version + bbox convention), `chunker` (version/size/overlap),
+`embedding` (model, dim, tokenizer, normalization, e5 query prefix),
+`chunk_schema` and `index_manifest_id` (sha256 of the canonical config
+JSON). `content_hash` is sha256 over each row as `id\x1ftext\x1e` in
+build order; `corpus_revision` is the same over rows sorted by
+`(id, text)` and deduplicated. Changing parser, chunker, model or chunk
+schema changes `index_manifest_id`; changing content changes
+`corpus_revision`/`content_hash`.
+
+The write path is unchanged: a build is written to `builds/<id>` and
+loaded back, `chunk_ids`/hashes are taken from the loaded rows, then
+`meta.json` is replaced atomically. Old manifests without the block still
+load. `open_store` rejects a manifest whose `chunk_ids` length disagrees
+with the build, and caches the parsed manifest by `(path, mtime_ns)` so
+the larger payload is not re-parsed per query. A query opens one store
+and passes it to both the vector and BM25 halves (including fan-out and
+per-book branches), so a concurrent rebuild cannot fuse two builds.
+
+Consequences: `index_manifest_id` changes across environments when the
+installed PyMuPDF version differs, even for byte-identical output — it is
+a config id, not an output id. `chunk_ids` grows the manifest linearly
+(~40 B/chunk); acceptable at the current thousands-of-chunks target, with
+the parsed-manifest cache shielding the query path. Exact numpy serving,
+ANN policy and chunking 800/120 are unchanged.

@@ -263,6 +263,28 @@ def prune_builds(index_dir: Path, keep: Sequence[str]) -> None:
 # ---------------------------------------------------- process-wide cache
 _lock = threading.Lock()
 _loaded: dict[str, ExactStore] = {}
+# Parsed manifests keyed by (path, mtime_ns): the query path must not
+# re-parse the (now larger) manifest on every request. One entry: one live
+# index per process, like _loaded.
+_manifests: dict[tuple[str, int], dict[str, Any]] = {}
+
+
+def read_manifest_cached(meta_path: Path) -> dict[str, Any]:
+    """read_manifest() memoized by (path, mtime_ns). Not for error paths."""
+    try:
+        mtime_ns = meta_path.stat().st_mtime_ns
+    except OSError:
+        return read_manifest(meta_path)  # raises the usual IndexFormatError
+    key = (str(meta_path), mtime_ns)
+    with _lock:
+        manifest = _manifests.get(key)
+    if manifest is not None:
+        return manifest
+    manifest = read_manifest(meta_path)
+    with _lock:
+        _manifests.clear()  # one live manifest per process
+        _manifests[key] = manifest
+    return manifest
 
 
 def open_store(index_dir: Path, meta_path: Path,
@@ -273,7 +295,7 @@ def open_store(index_dir: Path, meta_path: Path,
     a build made with another encoder (its vectors live in another space:
     every cosine would be garbage, so fail instead of serving it).
     """
-    manifest = read_manifest(meta_path)
+    manifest = read_manifest_cached(meta_path)
     if manifest.get("format") != MANIFEST_FORMAT:
         raise IndexFormatError(
             f"index at {meta_path} is format {manifest.get('format', 1)}, "
@@ -290,15 +312,22 @@ def open_store(index_dir: Path, meta_path: Path,
         store = _loaded.get(key)
         if store is None:
             store = load_build(index_dir, build_id)
-            if store.dim != manifest.get("dim", store.dim):
-                raise IndexFormatError(
-                    f"build {build_id}: dim {store.dim} != manifest "
-                    f"{manifest.get('dim')}")
             _loaded.clear()  # one live build per process
             _loaded[key] = store
+    if store.dim != manifest.get("dim", store.dim):
+        raise IndexFormatError(
+            f"build {build_id}: dim {store.dim} != manifest "
+            f"{manifest.get('dim')}")
+    chunk_ids = manifest.get("chunk_ids")
+    if chunk_ids is not None and len(chunk_ids) != len(store.rows):
+        raise IndexFormatError(
+            f"build {build_id}: manifest lists {len(chunk_ids)} chunk ids, "
+            f"the build has {len(store.rows)} rows; rebuild: "
+            "basilisk index CHUNKS.jsonl")
     return store
 
 
 def clear_cache() -> None:
     with _lock:
         _loaded.clear()
+        _manifests.clear()
