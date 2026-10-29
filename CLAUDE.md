@@ -33,6 +33,16 @@ Claude Code.
 | `caveman`, `caveman-commit`, `caveman-review`, `caveman-help`, `caveman-compress` | Terse output modes. `caveman-compress` rewrites a file in place — never run it on `AGENTS.md`/`CLAUDE.md`/`ARCHITECTURE.md` without the user's OK |
 | `ub-mode` | Uncle Bob's reduced principles (`unclebob/ub-mode` @ 57a8bdd, copied verbatim): make it work → make it right → practice. Where it differs, `AGENTS.md` wins: commit and push only when asked, to `development`, never `main`; its crapper/dryer/mutator tools are not installed here — say so instead of claiming those gates passed |
 
+**Use the skills on every development task (owner, 2026-10-29).**
+- Before writing or changing code, load `ub-mode` and follow it.
+- Load the TTRPG-pack skill for the area being changed (below), in the pack's order.
+- `security-review` when auth, keys, uploads, billing or tenant data change.
+- `test-and-release-gate` before calling a task done; `code-review` on the
+  finished change; `git-commit` for commits. Larger features: `prd` →
+  `create-plan`.
+- Name the skills used in the task's handoff/evidence. Skills are guidance,
+  not permission: the approval gate and `AGENTS.md` still win.
+
 Edit skills in `.agents/skills/` (shared with Codex/OpenCode); never replace
 a symlink in `.claude/skills/` with a copy.
 
