@@ -181,5 +181,17 @@ from commits and docs keep pointing at the right entry.
     decoded text. Unsupported encodings are errors, not silent replacements.
     Pageless citations use line ranges; several chunks on one very long line
     share that line locator, like several PDF chunks sharing one page.
-    Backend upload integration and worker limits for new formats are handled
-    in P02.M02.S01.T02; these APIs alone do not expose an HTTP upload path.
+    Backend upload integration and worker limits for new formats shipped
+    separately in basilisk-server P02.M02.S01.T02; core exposes no HTTP path.
+
+20. **Authority requires caller-confirmed metadata (P02.M03.S01.T03).**
+    General search/ask explains documents; it makes no source-authority
+    verdict. The explicit resolve_authority facade uses a trusted provider,
+    exact authorized source/chunk versions and caller-canonical rule values.
+    It cannot verify a DM identity or infer semantic contradiction from prose.
+    Missing provider/confirmation/applicability/value yields UNKNOWN; equal
+    rank incompatible values yield CONFLICT. Approval lifecycle, semantic
+    extraction, cross-corpus orchestration and final action legality are P06
+    backend responsibilities. Current facade scopes are library or one
+    notebook, matching ExecutionContext; campaign policy can be mapped by its
+    owning backend, never supplied as a wider arbitrary request scope.

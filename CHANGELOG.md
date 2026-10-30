@@ -6,6 +6,14 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+### Added
+- Explicit scoped source-authority resolution (P02.M03.S01.T03): verified
+  metadata stays separate from document content; exact edition/scope/rule
+  applicability precedes priority. Version-bound confirmed overrides,
+  exceptions/errata and base rules resolve deterministically or return
+  CONFLICT/UNKNOWN. Public facade checks every evidence chunk and preserves
+  tenant/source filters, cancellation, deadlines and evidence budgets.
+
 ## [0.7.0-rc.2] — 2026-10-30
 
 ### Added

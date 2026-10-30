@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M03.S01.T03: explicit authority policy and scoped RagEngine
+  facade; trusted version-bound claims, local priority, conflict/unknown,
+  optional domain validity dates and complete evidence budgets. P06 still
+  owns approval lifecycle, semantic rule extraction and action verdicts.
 - `DONE` | P02.M02.S01.T01 (server #52): common ParsedDocument and
   PDF/DOCX/HTML/TXT/MD adapters; core format opt-in, exact pageless offsets
   and ordinary/streamed line citations. Backend upload integration follows

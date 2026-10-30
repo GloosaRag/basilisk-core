@@ -17,14 +17,22 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from itertools import islice
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import __version__, cancel, citations, diagnostics
+from .authority import (
+    MAX_CLAIMS,
+    AuthorityClaim,
+    AuthorityDecision,
+    AuthorityRequest,
+    resolve_authority,
+)
 from .cancel import CancelToken, OperationCancelled
 from .cancel import check as check_cancel
 from .cancel import scope as cancel_scope
@@ -414,6 +422,13 @@ class DomainInfo(_Model):
     glossary_version: str | None = None
 
 
+class AuthorityResult(_Model):
+    decision: AuthorityDecision
+    hits: list[Hit] = Field(default_factory=list)
+    build_id: str | None = None
+    claims: tuple[AuthorityClaim, ...] = ()
+
+
 class TermInfo(_Model):
     id: str
     labels: dict[str, str]
@@ -507,6 +522,10 @@ class Ports:
     rewrite_fn: Callable[..., str] | None = None
     # Jev decision trail (basilisk.decisions); None = record nothing.
     decision_sink: Any | None = None
+    # Trusted catalogue/approval metadata, supplied by the calling backend.
+    # Separate from request DTOs and parsed book content. No provider = UNKNOWN.
+    authority_provider: Callable[[AuthorityRequest, ExecutionContext],
+                                 Iterable[AuthorityClaim]] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -780,6 +799,102 @@ class RagEngine:
                          description=entry.description, source=entry.source,
                          glossary_version=glossary.version)
                 if glossary and entry else None)
+
+    def resolve_authority(self, request: AuthorityRequest, *,
+                          context: ExecutionContext,
+                          cancel: CancelToken | None = None) -> AuthorityResult:
+        """Resolve verified evidence, inside the caller's authorized corpus.
+
+        No generation or semantic guessing. Approval comes only from the
+        trusted provider, bound to exact source/chunk versions in one pinned
+        build. General search/ask remain document RAG, not authority verdicts.
+        """
+        context = _context(context)
+        scope = ("library" if context.corpus.kind == "library" else
+                 f"notebook:{context.corpus.notebook}")
+        if request.scope != scope:
+            raise ScopeError("authority scope is outside the authorized corpus")
+        _domain_id(request.ruleset.system)
+        token = _token(cancel, context)
+
+        def result(claims: list[AuthorityClaim], *, reason: str | None = None,
+                   build: str | None = None,
+                   hits: list[dict[str, Any]] | None = None) -> AuthorityResult:
+            decision = resolve_authority(request, claims)
+            if reason:
+                decision = decision.model_copy(update={"status": "UNKNOWN",
+                    "reason": reason, "rule_value": None,
+                    "selected_ids": (), "contender_ids": ()})
+            fingerprint = hashlib.sha256(json.dumps([decision.fingerprint,
+                context.fingerprint(), build, reason]).encode()).hexdigest()
+            return AuthorityResult(decision=decision.model_copy(
+                update={"fingerprint": fingerprint}), build_id=build,
+                claims=tuple(c for c in claims if c.id in decision.contender_ids),
+                hits=[_hit(h) for h in hits or []])
+
+        with cancel_scope(token):
+            try:
+                check_cancel("authority")
+                provider = self._ports.authority_provider
+                if provider is None:
+                    return result([], reason="authority_provider_unavailable")
+                try:
+                    claims = list(islice(provider(request, context), MAX_CLAIMS + 1))
+                    if any(not isinstance(c, AuthorityClaim) for c in claims):
+                        raise TypeError("authority provider returned untyped metadata")
+                except OperationCancelled:
+                    raise
+                except Exception as exc:
+                    check_cancel("authority")
+                    log.warning("authority provider failed (%s)", type(exc).__name__)
+                    return result([], reason="authority_provider_unavailable")
+                check_cancel("authority")
+                if len(claims) > MAX_CLAIMS:
+                    return result([], reason="authority_capacity")
+                claims = [c for c in claims if c.workspace == context.workspace
+                          and c.notebook == context.corpus.notebook
+                          and c.scope == request.scope
+                          and c.target_rule == request.target_rule
+                          and c.confirmation_id is not None and c.kind != "note"
+                          and request.ruleset.matches(c.ruleset.model_dump())]
+                if not claims or context.corpus.sources == ():
+                    return result([])
+                store = open_index().select_ruleset(request.ruleset)
+                mask = store.mask(notebook=context.corpus.notebook,
+                    system=request.ruleset.system,
+                    sourcebooks=context.corpus.sources, content_only=False)
+                rows = {row.id: row for row, keep in zip(store.rows, mask, strict=True)
+                        if keep}
+                verified = []
+                for claim in claims:
+                    check_cancel("authority")
+                    if all(id in rows
+                           and rows[id].metadata.get("sourcebook") == claim.source_id
+                           and rows[id].metadata.get("source_version") == claim.source_version
+                           and claim.ruleset.matches(rows[id].metadata)
+                           for id in claim.chunk_ids):
+                        verified.append(claim)
+                decision = resolve_authority(request, verified)
+                ids = {id for c in verified if c.id in decision.contender_ids
+                       for id in c.chunk_ids}
+                if len(ids) > context.budget.max_k:
+                    return result(verified, reason="authority_evidence_budget",
+                                  build=store.version)
+                hits = [{"id": id, "text": rows[id].text,
+                         "metadata": rows[id].metadata, "score": 1.0}
+                        for id in sorted(ids)]
+                return result(verified, build=store.version, hits=hits)
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+            except Exception as exc:
+                try:
+                    check_cancel("authority")
+                except OperationCancelled as stopped:
+                    raise _stopped(stopped) from None
+                if isinstance(exc, IndexFormatError):
+                    raise IndexNotReadyError(str(exc)) from None
+                log.warning("authority evidence failed (%s)", type(exc).__name__)
+                raise RetrievalError("authority evidence could not be read") from None
 
     def status(self) -> Status:
         s = get_settings()
@@ -1249,6 +1364,10 @@ __all__ = [
     "MAX_K",
     "AskRequest",
     "AskResult",
+    "AuthorityClaim",
+    "AuthorityDecision",
+    "AuthorityRequest",
+    "AuthorityResult",
     "AuthorizedCorpus",
     "BasiliskError",
     "BriefRequest",
@@ -1301,4 +1420,5 @@ __all__ = [
     "UnsupportedDocumentError",
     "WarmupReport",
     "parse_document",
+    "resolve_authority",
 ]

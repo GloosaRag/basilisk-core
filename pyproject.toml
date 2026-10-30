@@ -108,6 +108,7 @@ files = [
     "src/basilisk/language.py",
     "src/basilisk/docling_parser.py",
     "src/basilisk/rulesets.py",
+    "src/basilisk/authority.py",
     "src/basilisk/parsers.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.

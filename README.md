@@ -34,6 +34,14 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
   and source references. `list_domains()` reports `glossary_version`.
   The D&D seed covers Fireball, Delayed Blast Fireball, advantage and grapple
   in uk/ru/en; RU/UK labels are search aliases, not official translations.
+- **Explicit source authority.** `RagEngine.resolve_authority(request,
+  context=...)` resolves confirmed evidence within one edition, scope and
+  target rule. A trusted `Ports.authority_provider` supplies catalogue or
+  approval metadata bound to actual source versions/chunks. Confirmed
+  overrides outrank applicable exceptions/errata, then general base rules;
+  equal-priority incompatible values return CONFLICT. Missing confirmation,
+  applicability or canonical values stay UNKNOWN. Document prose grants no
+  authority. General search/ask keep their document-RAG behavior.
 - **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§5. Don't retry blindly.
 
 ## Quickstart (first answer in ~10 minutes)

@@ -566,3 +566,44 @@ retain their authorization scope. Budget and cancellation checks apply between
 MT segments. Measured SRD golden: PASS25/FAIL14, SAME36/BETTER3/REGRESSION0
 (previous PASS24/FAIL15, SAME37/BETTER2/REGRESSION0), baseline unchanged.
 
+### P02.M03.S01.T03 — Scoped authority of verified evidence
+
+Context: semantic retrieval order cannot establish authority. An uploaded note
+is untrusted content; approval, scope and applicable exceptions are separate
+facts. Decision: an immutable AuthorityRequest/AuthorityClaim policy plus the
+explicit RagEngine.resolve_authority facade. General search/ask keep their
+document-RAG behavior. Backend-owned confirmation records enter through a
+trusted Ports.authority_provider, never request fields or book prose.
+
+Edition, scope and target_rule match before ranking. Confirmed overrides
+outrank applicable specific exceptions/errata, then general base rules;
+explicit numeric priority breaks ties within a level. No supplement-wide
+penalty exists. Canonical rule_value is caller-owned semantic metadata, not
+text equality or a generated guess. Equal top ranks with incompatible values
+yield CONFLICT with every contender; absent applicability/value or an omitted
+as_of for validity metadata yields UNKNOWN. Period endpoints are inclusive;
+dates never establish priority and no wall clock is inferred.
+
+The facade confines library/notebook scope and workspace, pins one index
+build and checks every referenced chunk's ruleset, source id and exact source
+version inside AuthorizedCorpus before applying the policy. Missing or stale
+claims grant no authority. Both confirmed contenders survive a conflict;
+an evidence budget that cannot hold all of them yields UNKNOWN, not truncation.
+Provider failure yields UNKNOWN; store failure has typed/sanitized errors;
+cancellation/deadline take precedence over either failure. Claims are bounded
+(512); no authority result cache is introduced. Returned fingerprints bind
+policy, request/date, confirmation/source versions, corpus and build so a
+future backend cache can invalidate approvals without sharing across tenants.
+
+Alternatives rejected: trusting a self-declared source kind in upload metadata,
+sorting all books by a universal publication hierarchy, comparing prose hashes
+as semantic contradictions, or allowing an LLM to pick a tied override. P06
+still owns approval authenticity/lifecycle, semantic extraction, cross-corpus
+orchestration and the final action verdict. This core method resolves evidence
+precedence; it does not execute rule effects or assert a game action is legal.
+
+Actual synthetic document ingest/index/facade verification selected the base
+over an unconfirmed hostile note, selected a confirmed override, and retained
+both conflicting override evidence sets with CONFLICT. Existing scoped/all
+golden remained PASS25/FAIL14, SAME36/BETTER3/REGRESSION0, baseline unchanged.
+
