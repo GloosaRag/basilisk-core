@@ -6,7 +6,11 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+## [0.7.0-rc.2] — 2026-10-30
+
 ### Added
+- Versioned adapter glossary uk/ru/en, protected terminology around MT,
+  lexical expansion and public term lookup (P02.M03.S01.T02).
 - Shared parser contract for PDF, DOCX, HTML, TXT and Markdown
   (P02.M02.S01.T01): immutable ParsedDocument blocks with exact offsets,
   structural locators and warnings; bounded archive/XML/HTML processing,
