@@ -57,6 +57,11 @@ CHUNK_SCHEMA = 3
 # describes: origin top-left, y grows down, after rotation and crop.
 BBOX_CONVENTION = "pdf_points_top_left"
 PARSER_VERSION = f"pymupdf-{pymupdf.VersionBind}"
+# Block parsers behind the parser port (P02.M01.S02.T01): PyMuPDF is the
+# default; Docling (the `docling` extra) only when asked for, by measured
+# quality (docs/reports/parser-docling-vs-pymupdf.md), never automatically.
+PARSERS = ("pymupdf", "docling")
+DEFAULT_PARSER = "pymupdf"
 # Chunker defaults: RecursiveCharacterTextSplitter over clean page text.
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 120
@@ -324,7 +329,8 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
                 chunk_size: int, chunk_overlap: int,
                 profile: TextProfile | None = None,
                 section_path: list[str] | None = None,
-                edition: str | None = None) -> list[dict]:
+                edition: str | None = None,
+                parser_version: str = PARSER_VERSION) -> list[dict]:
     """Schema-3 fields for each chunk of one page (text unchanged from
     chunk_text). Offsets are into the heading-glued page text; bbox lists
     the rects of the blocks the chunk overlaps, in PDF points on the
@@ -352,7 +358,7 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
             "section_path": list(section),
             "bbox_convention": BBOX_CONVENTION,
             "source_version": doc_sha256,
-            "parser_version": PARSER_VERSION,
+            "parser_version": parser_version,
             "chunker_version": chunker_version(chunk_size, chunk_overlap),
             "edition": edition,
         })
@@ -418,7 +424,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
               allow_scanned: bool = False,
               jev_api_key: str | None = None,
               decision_sink=None,
-              matter_judge: bool = False) -> list[dict]:
+              matter_judge: bool = False,
+              parser: str = DEFAULT_PARSER) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -433,6 +440,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         matter_judge: judge boundary pages with Jev — sends their text to
             TypeSafe. Off by default: the local rule-based scan runs and no
             page text leaves the machine, key or not (TZ C4.4)
+        parser: block parser, one of PARSERS; "docling" falls back to
+            PyMuPDF (logged) when it is missing or fails
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
@@ -444,6 +453,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
     """
 
     adapter = resolve_adapter(system)  # unknown domain fails before I/O
+    _check_parser(parser)
     doc = pymupdf.open(path)
     try:
         try:
@@ -454,24 +464,55 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             log.warning("document bytes unreadable (%s); chunk ids keyed "
                         "on the path", type(e).__name__)
             doc_sha = hashlib.sha256(str(path).encode()).hexdigest()
-        chunks, _ = _parse_doc(
+        parsed = _parse_doc(
             doc, adapter, system=system, sourcebook=sourcebook,
             doc_sha=doc_sha,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=jev_api_key,
-            decision_sink=decision_sink, matter_judge=matter_judge)
-        return chunks
+            decision_sink=decision_sink, matter_judge=matter_judge,
+            parser=parser)
+        return parsed.chunks
     finally:
         doc.close()
+
+
+def _check_parser(parser: str) -> None:
+    if parser not in PARSERS:
+        raise ValueError(f"unknown parser {parser!r}; known: {PARSERS}")
+
+
+@dataclass(frozen=True)
+class _Parsed:
+    chunks: list[dict]
+    scanned_share: float
+    parser_version: str
+    # The asked-for parser failed and PyMuPDF parsed instead.
+    fell_back: bool = False
+
+
+def _docling_blocks(doc, keep_hyphen, profile: TextProfile | None
+                    ) -> tuple[dict[int, list[PageBlock]] | None, str]:
+    """Docling's blocks per page and its version, or (None, PyMuPDF's
+    version) when Docling is missing or fails — fail-safe: the document
+    still ingests, with PyMuPDF."""
+    try:
+        from . import docling_parser
+        converted = docling_parser.convert(doc.tobytes())
+        return (docling_parser.pages_of(converted, keep_hyphen, profile),
+                docling_parser.version())
+    except Exception as e:
+        log.warning("docling parser failed (%s); PyMuPDF parses instead",
+                    type(e).__name__)
+        return None, PARSER_VERSION
 
 
 def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                doc_sha: str,
                chunk_size: int, chunk_overlap: int, allow_scanned: bool,
                jev_api_key: str | None, decision_sink,
-               matter_judge: bool) -> tuple[list[dict], float]:
-    """(chunks, scanned share) of an open PDF; the caller owns `doc`.
-    Shared by parse_pdf (a file) and ingest_document (bytes or a file)."""
+               matter_judge: bool, parser: str = DEFAULT_PARSER) -> _Parsed:
+    """Chunks of an open PDF; the caller owns `doc`. Shared by parse_pdf
+    (a file) and ingest_document (bytes or a file)."""
     share = _check_text_layer(doc, allow_scanned)
     # Matter scan: boundary pages (while-scan both ends) get a page_type,
     # every chunk carries it as metadata. Nothing is deleted here —
@@ -495,6 +536,8 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
             matter = {}
 
     drop_keys, keep_hyphen = _book_layout(doc)
+    docling, version = (_docling_blocks(doc, keep_hyphen, adapter.text_profile)
+                        if parser == "docling" else (None, PARSER_VERSION))
 
     chunks: list[dict] = []
     for n in range(len(doc)):
@@ -502,6 +545,8 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
         page = doc.load_page(n)
         blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
                                       adapter.text_profile)
+        if docling is not None:  # the printed number still comes from PyMuPDF
+            blocks = docling.get(n, [])
         text = "\n\n".join(b.text for b in blocks)
         if len(text) < 100:
             continue
@@ -510,12 +555,14 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                 text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                 page_index=page.number, label=page_label(page, printed),
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
-                profile=adapter.text_profile, edition=adapter.edition):
+                profile=adapter.text_profile, edition=adapter.edition,
+                parser_version=version):
             chunks.append({**fields, "system": system,
                            "sourcebook": sourcebook,
                            "page": page.number, "page_type": page_type})
 
-    return chunks, share
+    return _Parsed(chunks, share, version,
+                   fell_back=parser == "docling" and docling is None)
 
 
 def _judge_matter(doc, sourcebook: str, adapter: DomainAdapter,
@@ -751,7 +798,8 @@ class IngestResult:
 
 def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     doc_id: str, title: str | None = None,
-                    allow_scanned: bool = False) -> IngestResult:
+                    allow_scanned: bool = False,
+                    parser: str = DEFAULT_PARSER) -> IngestResult:
     """Parse one uploaded document into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
@@ -759,10 +807,13 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     the bytes, so the same upload is recognised whatever it is called.
     The matter scan runs on local rules only: no page text leaves the
     machine during an upload. Cancellable between pages (cancel.check).
+    `parser` is one of PARSERS; a Docling failure falls back to PyMuPDF
+    and adds the PARSER_FALLBACK warning (parser_version says which ran).
     Raises UnsupportedFormatError, ScannedPdfError, EmptyDocumentError
-    (all ValueError) and ValueError for a bad doc_id or domain.
+    (all ValueError) and ValueError for a bad doc_id, domain or parser.
     """
     adapter = resolve_adapter(domain)
+    _check_parser(parser)
     if not _SOURCE_ID_RE.match(doc_id):
         raise ValueError(f"doc_id must match {_SOURCE_ID_RE.pattern}, "
                          f"got {doc_id!r}")
@@ -780,13 +831,14 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
         if doc.needs_pass:
             raise UnsupportedFormatError("password-protected PDF")
         pages = len(doc)
-        chunks, share = _parse_doc(
+        parsed = _parse_doc(
             doc, adapter, system=adapter.id, sourcebook=doc_id, doc_sha=sha,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=None, decision_sink=None,
-            matter_judge=False)
+            matter_judge=False, parser=parser)
     finally:
         doc.close()
+    chunks, share = parsed.chunks, parsed.scanned_share
     if not chunks:
         raise EmptyDocumentError(
             "no page has enough text to index (a scan without a text layer?)")
@@ -798,9 +850,11 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
         warnings.append("PARTLY_SCANNED")
     if len({c["page"] for c in chunks}) < _FEW_TEXT_SHARE * pages:
         warnings.append("FEW_TEXT_PAGES")
+    if parsed.fell_back:
+        warnings.append("PARSER_FALLBACK")
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
                         chunks=chunks, warnings=tuple(warnings),
-                        source_version=sha, parser_version=PARSER_VERSION,
+                        source_version=sha, parser_version=parsed.parser_version,
                         chunker_version=chunker_version(chunk_size, chunk_overlap),
                         edition=adapter.edition)
 
@@ -837,6 +891,9 @@ def main(argv: list[str] | None = None) -> None:
                              "<data_dir>/processed/<source-id>.jsonl)")
     parser.add_argument("--allow-scanned", action="store_true",
                         help="ingest even when most pages are scans")
+    parser.add_argument("--parser", choices=PARSERS, default=DEFAULT_PARSER,
+                        help="block parser; docling needs the `docling` "
+                             "extra and falls back to pymupdf without it")
     parser.add_argument("--jev-matter", action="store_true",
                         help="judge front/back matter pages with Jev (sends "
                              "their text to TypeSafe; needs TYPESAFE_API_KEY). "
@@ -857,7 +914,8 @@ def main(argv: list[str] | None = None) -> None:
                            jev_api_key=(Credentials.from_env().typesafe
                                         if args.jev_matter else None),
                            decision_sink=cli_sink(),
-                           matter_judge=args.jev_matter)
+                           matter_judge=args.jev_matter,
+                           parser=args.parser)
     except ScannedPdfError as e:
         raise SystemExit(f"ingest refused: {e}") from None
     save_jsonl(chunks, out)

@@ -28,8 +28,11 @@ from commits and docs keep pointing at the right entry.
    `lines` strategy returns header-only 1-row tables (`Light Armor|Col2…`),
    `text` strategy cuts words across columns (`Heavy Ar|mor`); 696 "tables"
    on 87 pages, 36s per book. Not shipped.
-   Planned: layout-model extraction (e.g. `pymupdf_layout`) evaluated
-   against golden_qa before any medical use.
+   Measured 2026-10-30: the Docling layout model (opt-in `--parser
+   docling`) keeps the same rows contiguous but regresses 4 golden entries
+   at 25× time and 58× memory; it is not the default
+   (`docs/reports/parser-docling-vs-pymupdf.md`). Column headers stay
+   unattached with either parser.
 
 4. **Scanned / OCR PDFs are not supported (guarded 2026-10-21).**
    OCR layers contain misread words (`OM` for `DM`) that poison

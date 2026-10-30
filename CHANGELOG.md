@@ -7,6 +7,17 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Parser port (P02.M01.S02.T01).
+  - `ingest_document(..., parser=)`, `parse_pdf(..., parser=)` and
+    `basilisk ingest --parser pymupdf|docling`. PyMuPDF stays the default.
+  - Docling (`basilisk.docling_parser`, the optional `docling` extra)
+    replaces only page → blocks.
+  - If Docling is missing or fails, PyMuPDF parses instead: the
+    `PARSER_FALLBACK` warning is added and `parser_version` names the
+    parser that actually ran.
+  - The A/B on SRD 5.1 (Docling: PASS 25 vs 24 but REGRESSION 4, 25× time,
+    58× memory) is in `docs/reports/parser-docling-vs-pymupdf.md`;
+    `scripts/parser_compare.py` reproduces its probes.
 - Import boundary test (P01.M01.S01.T02, DEC-01): the core imports no web
   framework, ORM, database driver, queue, billing/identity library or
   basilisk-server code, and no module is named after a backend concept

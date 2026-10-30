@@ -363,6 +363,18 @@ goes to the LLM for humans to read).
   contiguous (`Plate 1,500 gp 18 Str 15 Disadvantage 65 lb.`), so the
   structured output would be strictly worse. Revisit only with a layout
   model (e.g. `pymupdf_layout`) and a golden_qa A/B (KNOWN_ISSUES #3).
+- **Docling as the default parser (measured 2026-10-30, not adopted;
+  `docs/reports/parser-docling-vs-pymupdf.md`).** The layout model asked
+  for above, behind the parser port (P02.M01.S02.T01).
+  - Probes: table rows, two-column order and stat blocks are kept whole
+    by both parsers; PyMuPDF's linearised rows already hold together.
+  - Golden scoped pipeline: PASS 25 vs 24, but REGRESSION 4 (grapple uk/en
+    FAIL, Fireball and opportunity-attack ranks), from fewer, larger
+    chunks (2332 vs 2643).
+  - Cost: 236 s and 7.6 GB RSS per SRD vs 9.2 s and 132 MB.
+  - Result: PyMuPDF stays the default. Docling is an opt-in parser
+    (`--parser docling`, the `docling` extra), for a book where PyMuPDF
+    measurably fails, after a golden A/B on that book.
 ## 5. Query translation fan-out (language gap)
 
 Observed: query language strongly shifts recall (UA `Які підкласи є у жерця`

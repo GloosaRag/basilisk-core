@@ -33,6 +33,9 @@ dependencies = [
 # Only to convert a pre-0.4 index (Chroma) once: `basilisk index --migrate`.
 # Serving never imports it (store.py).
 migrate = ["chromadb>=0.5"]
+docling = [
+    "docling>=2.145",
+]
 
 [project.scripts]
 basilisk = "basilisk.cli:run"
@@ -103,6 +106,7 @@ files = [
     "src/basilisk/cancel.py",
     "src/basilisk/citations.py",
     "src/basilisk/language.py",
+    "src/basilisk/docling_parser.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"
@@ -111,5 +115,5 @@ follow_imports = "silent"
 module = ["chromadb.*", "rank_bm25.*", "fast_langdetect.*", "stopwordsiso.*",
           "pymupdf.*", "typesafe_sdk.*", "sentence_transformers.*",
           "transformers.*", "model2vec.*", "langchain_text_splitters.*",
-          "huggingface_hub.*"]
+          "huggingface_hub.*", "docling.*"]
 ignore_missing_imports = true
