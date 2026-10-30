@@ -47,6 +47,9 @@ class Citation:
     chunker_version: str | None = None
     language: str | None = None
     edition: str | None = None
+    system: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
     bbox_convention: str | None = None
     acl_scope: str | None = None
 
@@ -77,16 +80,28 @@ def _key(hit: dict[str, Any]) -> tuple[str, str] | None:
     return str(source).strip().lower(), str(page)
 
 
+def _version_identity(passage: dict[str, Any]) -> tuple[Any, ...]:
+    """A marker cannot prove two different source/rules versions. Pure."""
+    meta = passage.get("metadata") or {}
+    return tuple(meta.get(key) for key in (
+        "system", "edition", "content_revision", "rules_pack_version", "source_version"))
+
+
 def resolve(answer: str, passages: Iterable[dict[str, Any]]
             ) -> tuple[list[Citation], list[str]]:
     """(citations, invalid markers) of an answer against the passages the
     prompt carried, in order of first appearance, one per (source, page)
     however the marker was spelled ("p.74", "p. 74", "p74"). Pure."""
-    by_key: dict[tuple[str, str], dict[str, Any]] = {}
+    by_key: dict[tuple[str, str], dict[str, Any] | None] = {}
     for passage in passages:
         key = _key(passage)
         if key is not None:
-            by_key.setdefault(key, passage)
+            if key not in by_key:
+                by_key[key] = passage
+            else:
+                first = by_key[key]
+                if first is not None and _version_identity(first) != _version_identity(passage):
+                    by_key[key] = None  # ambiguous across editions/revisions: fail closed
     found: list[Citation] = []
     invalid: list[str] = []
     seen: set[tuple[str, str]] = set()  # one citation per passage page
@@ -123,6 +138,9 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             chunker_version=meta.get("chunker_version"),
             language=meta.get("language") or meta.get("lang"),
             edition=meta.get("edition"),
+            system=meta.get("system"),
+            content_revision=meta.get("content_revision"),
+            rules_pack_version=meta.get("rules_pack_version"),
             bbox_convention=meta.get("bbox_convention"),
             acl_scope=meta.get("acl_scope")))
     return found, invalid

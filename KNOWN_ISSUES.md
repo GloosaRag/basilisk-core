@@ -149,3 +149,16 @@ from commits and docs keep pointing at the right entry.
       its text, so a short spell inside a neighbour's chunk has no chunk
       labelled with its own name.
     - Metadata only: labels never change ranking.
+
+18. **Existing sources may have no verified rules edition.**
+    `RulesetRef` selection excludes such chunks rather than assigning 2014
+    or 2024 from a title, language or adapter. General document retrieval
+    remains available without a ruleset; it is not a normative edition
+    selection. Re-ingest with verified `--edition`, optionally
+    `--content-revision` and `--rules-pack-version`. No automatic corpus
+    migration, edition detection, rules-pack execution or fully structured
+    comparison answer is part of P02.M03.S01.T01; comparison-answer semantics
+    are a separate task (P03.M01.S02.T03).
+    If two retrieved editions/revisions share the same source/page marker,
+    citation resolution marks it invalid rather than attributing it to the
+    first version. Unique version-aware comparison markers remain future work.

@@ -31,6 +31,7 @@ from .api import (
     MissingCredentialsError,
     Ports,
     RagEngine,
+    RulesetRef,
     SearchRequest,
     UnknownDomainError,
 )
@@ -96,6 +97,11 @@ def _retrieval_flags(p: argparse.ArgumentParser) -> None:
     p.add_argument("--log-queries", action="store_true",
                    help="keep raw query text in decisions.jsonl "
                         "(default: a hash and the length only)")
+    p.add_argument("--edition", help="explicit rules edition (e.g. 2014 or 2024)")
+    p.add_argument("--content-revision", help="restrict to a publication revision")
+    p.add_argument("--rules-pack-version", help="restrict to an executable rules version")
+    p.add_argument("--compare-editions", action="store_true",
+                   help="explicitly allow other known editions of this system")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -130,11 +136,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _request(cls: type[R], args: argparse.Namespace, **extra: Any) -> R:
+    from .domain import resolve_adapter
+
+    ruleset = None
+    if any((args.edition, args.content_revision, args.rules_pack_version)):
+        try:
+            system = resolve_adapter(args.domain).id
+        except ValueError as exc:
+            raise UnknownDomainError(str(exc)) from None
+        ruleset = RulesetRef(system=system,
+                             edition=args.edition, content_revision=args.content_revision,
+                             rules_pack_version=args.rules_pack_version)
     return cls(query=args.query, domain=args.domain,
                sources=parse_books_arg(args.books), k=args.k,
                gate_k=args.gate_k, vector_only=args.vec,
                per_source=args.per_book, use_gate=args.jev,
                use_intent=not args.no_intent, content_only=args.content_only,
+               ruleset=ruleset, compare_editions=args.compare_editions,
                **extra)
 
 

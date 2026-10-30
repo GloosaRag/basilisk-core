@@ -32,8 +32,9 @@ from .domain import (
     resolve_adapter,
 )
 from .followup import Turn, recent, standalone_query
-from .llm import LLMProvider, Usage, answer, answer_stream
+from .llm import LLMProvider, Usage, answer, answer_stream, context_budget, pack_context, refusal
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
+from .rulesets import RulesetRef
 
 log = logging.getLogger(__name__)
 
@@ -86,6 +87,8 @@ class QueryOptions:
     search_query: str | None = None
     # Where intent/gate decisions are recorded (decisions.py); None = nowhere.
     decision_sink: Any | None = None
+    ruleset: RulesetRef | None = None
+    compare_editions: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,6 +127,12 @@ def _sink_kw(sink: Any | None) -> dict[str, Any]:
     """`sink=` only when one is installed. Pure. Judges replaced in tests
     or by consumers keep their pre-C3.4 signature working."""
     return {} if sink is None else {"sink": sink}
+
+
+def _ruleset_kw(opts: QueryOptions) -> dict[str, Any]:
+    """Only pass new options for an explicitly selected rules query. Pure."""
+    return ({} if opts.ruleset is None else
+            {"ruleset": opts.ruleset, "compare_editions": opts.compare_editions})
 
 
 def resolve_intent(query: str, *, use_intent: bool = True,
@@ -318,6 +327,14 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
         return Retrieval(intent=intent, k=resolved_k, width=width,
                          query_lang=query_lang, intent_confidence=confidence)
     fanout = opts.fanout_fn or fanout_search
+    selection: dict[str, Any] = {}
+    if opts.ruleset is not None:
+        opts.ruleset.require_edition()
+        if system is not None and system != opts.ruleset.system:
+            raise ValueError("ruleset system does not match the selected domain")
+        selection = {"ruleset": opts.ruleset, "compare_editions": opts.compare_editions}
+    elif opts.compare_editions:
+        raise ValueError("compare_editions requires an explicit ruleset")
     cancel.check("search")
     # "search" includes the fan-out translations, also timed as "translate".
     with diagnostics.stage("search"):
@@ -326,7 +343,11 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                       content_only=opts.content_only, search_fn=mode_fn,
                       translator=opts.translator, lang_map=opts.lang_map,
                       detect_fn=lambda _q: query_lang,
-                      notebook=opts.notebook)
+                      notebook=opts.notebook, **selection)
+        if opts.ruleset is not None:
+            # An injected port must not bypass edition isolation before the gate.
+            hits = [h for h in hits if opts.ruleset.matches(
+                h.get("metadata") or {}, compare_editions=opts.compare_editions)]
     cancel.check("gate")
     with diagnostics.stage("gate"):
         gated = run_gate(query, hits, use_gate=opts.use_gate,
@@ -348,10 +369,12 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     """Answer from a finished retrieval with the RAW query and the domain's
     prompt. Split from run_query so callers can tell retrieval errors from
     provider errors (basilisk.api) without re-composing the pipeline."""
+    if opts.ruleset is not None and not pack_context(res.hits, context_budget(provider)).used:
+        return refusal(opts.answer_lang or res.query_lang)
     return answer(query, res.hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
                   answer_lang=opts.answer_lang or res.query_lang,
-                  on_usage=on_usage, history=opts.history)
+                  on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))
 
 
 def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
@@ -359,10 +382,12 @@ def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
                     on_usage: Callable[[Usage], None] | None = None
                     ) -> Iterator[str]:
     """generate() as provider chunks (same prompt, same domain)."""
+    if opts.ruleset is not None and not pack_context(res.hits, context_budget(provider)).used:
+        return iter((refusal(opts.answer_lang or res.query_lang),))
     return answer_stream(query, res.hits, provider, list_all=res.list_all,
                          adapter=resolve_adapter(domain_filter(opts.system)),
                          answer_lang=opts.answer_lang or res.query_lang,
-                         on_usage=on_usage, history=opts.history)
+                         on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))
 
 
 def run_query(query: str, provider: LLMProvider,

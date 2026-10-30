@@ -37,6 +37,8 @@ from typing import Any, Literal, Protocol, TypedDict
 import numpy as np
 import numpy.typing as npt
 
+from .rulesets import RulesetRef
+
 MANIFEST_FORMAT = 2
 VECTORS_FILE = "vectors.npy"
 CHUNKS_FILE = "chunks.jsonl"
@@ -113,6 +115,7 @@ class ExactStore:
                 f"build {build_id}: {vectors.shape[0]} vectors for "
                 f"{len(rows)} rows")
         self._version = build_id
+        self._selection_key: tuple[tuple[RulesetRef, bool], ...] = ()
         self.vectors = np.ascontiguousarray(vectors, dtype=np.float32)
         self.rows = list(rows)
         meta = [r.metadata for r in self.rows]
@@ -125,6 +128,26 @@ class ExactStore:
     @property
     def version(self) -> str:
         return self._version
+
+    @property
+    def selection_key(self) -> tuple[tuple[RulesetRef, bool], ...]:
+        """Additional corpus identity for scoped BM25 caches."""
+        return self._selection_key
+
+    def select_ruleset(self, ruleset: RulesetRef, *, compare_editions: bool = False
+                       ) -> ExactStore:
+        """A read-only view of one build, filtered before any ranking.
+
+        Vector, lexical and source-language planning all see these same
+        rows. The original build is never modified or re-indexed.
+        """
+        ruleset.require_edition()
+        positions = [i for i, row in enumerate(self.rows)
+                     if ruleset.matches(row.metadata, compare_editions=compare_editions)]
+        view = ExactStore(self.version, self.vectors[positions],
+                          [self.rows[i] for i in positions])
+        view._selection_key = (*self.selection_key, (ruleset, compare_editions))
+        return view
 
     @property
     def dim(self) -> int:

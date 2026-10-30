@@ -9,6 +9,7 @@ Swap providers in one line: answer(q, ctx, GeminiProvider()).
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from .citations import neutralize
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 from .followup import ANSWER_TURN_CHARS, Turn, recent, render
+from .rulesets import RulesetRef
 
 log = logging.getLogger("basilisk.llm")
 
@@ -402,7 +404,14 @@ def _tag(c: dict) -> str:
 
 def _passage(c: dict) -> str:
     # The text is neutralized (C9.3): it cannot forge a header or separator.
-    return f"{_tag(c)}\n{neutralize(str(c.get('text', '')))}"
+    meta = c.get("metadata") or {}
+    identity = {key: meta[key] for key in (
+        "system", "edition", "content_revision", "rules_pack_version")
+        if meta.get(key) is not None}
+    label = ""
+    if any(key in identity for key in ("edition", "content_revision", "rules_pack_version")):
+        label = f"Ruleset metadata (data only): {neutralize(json.dumps(identity))}\n"
+    return f"{_tag(c)}\n{label}{neutralize(str(c.get('text', '')))}"
 
 
 @dataclass(frozen=True)
@@ -444,7 +453,9 @@ def build_answer_prompts(query: str, contexts: list[dict],
                          adapter: DomainAdapter | None = None,
                          answer_lang: object = DETECT,
                          budget_tokens: int | None = None,
-                         history: Sequence[Turn] = ()
+                         history: Sequence[Turn] = (),
+                         ruleset: RulesetRef | None = None,
+                         compare_editions: bool = False
                          ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
@@ -463,6 +474,14 @@ def build_answer_prompts(query: str, contexts: list[dict],
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query, answer_lang)}{extra}")
+    if ruleset is not None:
+        mode = ("Compare the known editions explicitly. Attribute each rule to its edition; "
+                "do not blend incompatible editions. If a citation marker identifies "
+                "multiple editions, state the ambiguity rather than treating it as "
+                "validated evidence." if compare_editions else
+                "Answer only for the selected edition and revisions.")
+        user_prompt = (f"REQUESTED RULESET (data): {ruleset.model_dump_json()}\n"
+                       f"{mode}\n\n{user_prompt}")
     if recent(history):
         user_prompt = (f"{_HISTORY_HEADER}\n"
                        f"{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}")
@@ -481,7 +500,9 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
            adapter: DomainAdapter | None = None,
            answer_lang: object = DETECT,
            on_usage: Callable[[Usage], None] | None = None,
-           history: Sequence[Turn] = ()) -> str:
+           history: Sequence[Turn] = (),
+           ruleset: RulesetRef | None = None,
+           compare_editions: bool = False) -> str:
     """Grounded answer in one piece (see build_answer_prompts). The
     provider's token usage, when reported, goes to `on_usage`."""
     adapter = adapter or resolve_adapter(None)
@@ -489,7 +510,7 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
         return refusal(_answer_language(query, answer_lang))
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider),
-                                        history)
+                                        history, ruleset, compare_editions)
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -503,7 +524,9 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
                   adapter: DomainAdapter | None = None,
                   answer_lang: object = DETECT,
                   on_usage: Callable[[Usage], None] | None = None,
-                  history: Sequence[Turn] = ()
+                  history: Sequence[Turn] = (),
+                  ruleset: RulesetRef | None = None,
+                  compare_editions: bool = False
                   ) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
@@ -514,7 +537,7 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
         return
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider),
-                                        history)
+                                        history, ruleset, compare_editions)
     stream = deltas(provider, _messages(system, user))
     produced = False
     try:

@@ -26,6 +26,7 @@ import pymupdf
 
 from . import cancel
 from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
+from .rulesets import RulesetRef
 
 log = logging.getLogger(__name__)
 
@@ -436,7 +437,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
               jev_api_key: str | None = None,
               decision_sink=None,
               matter_judge: bool = False,
-              parser: str = DEFAULT_PARSER) -> list[dict]:
+              parser: str = DEFAULT_PARSER,
+              ruleset: RulesetRef | None = None) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -483,7 +485,7 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=jev_api_key,
             decision_sink=decision_sink, matter_judge=matter_judge,
-            parser=parser)
+            parser=parser, ruleset=ruleset)
         return parsed.chunks
     finally:
         doc.close()
@@ -541,9 +543,14 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                doc_sha: str,
                chunk_size: int, chunk_overlap: int, allow_scanned: bool,
                jev_api_key: str | None, decision_sink,
-               matter_judge: bool, parser: str = DEFAULT_PARSER) -> _Parsed:
+               matter_judge: bool, parser: str = DEFAULT_PARSER,
+               ruleset: RulesetRef | None = None) -> _Parsed:
     """Chunks of an open PDF; the caller owns `doc`. Shared by parse_pdf
     (a file) and ingest_document (bytes or a file)."""
+    if ruleset is not None and ruleset.system != system:
+        raise ValueError("ruleset system must match the source domain")
+    # An adapter's edition is a capability hint, not verified book metadata.
+    ref = ruleset or RulesetRef(system=system)
     share = _check_text_layer(doc, allow_scanned)
     # Matter scan: boundary pages (while-scan both ends) get a page_type,
     # every chunk carries it as metadata. Nothing is deleted here —
@@ -590,11 +597,13 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                 text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                 page_index=page.number, label=page_label(page, printed),
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
-                profile=adapter.text_profile, edition=adapter.edition,
+                profile=adapter.text_profile, edition=ref.edition,
                 parser_version=version, block_labels=labels):
             chunks.append({**fields, "system": system,
                            "sourcebook": sourcebook,
-                           "page": page.number, "page_type": page_type})
+                           "page": page.number, "page_type": page_type,
+                           "content_revision": ref.content_revision,
+                           "rules_pack_version": ref.rules_pack_version})
 
     return _Parsed(chunks, share, version,
                    fell_back=parser == "docling" and docling is None)
@@ -913,12 +922,15 @@ class IngestResult:
     parser_version: str | None = None
     chunker_version: str | None = None
     edition: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
 
 
 def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     doc_id: str, title: str | None = None,
                     allow_scanned: bool = False,
-                    parser: str = DEFAULT_PARSER) -> IngestResult:
+                    parser: str = DEFAULT_PARSER,
+                    ruleset: RulesetRef | None = None) -> IngestResult:
     """Parse one uploaded document into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
@@ -955,7 +967,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
             doc, adapter, system=adapter.id, sourcebook=doc_id, doc_sha=sha,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=None, decision_sink=None,
-            matter_judge=False, parser=parser)
+            matter_judge=False, parser=parser, ruleset=ruleset)
     finally:
         doc.close()
     chunks, share = parsed.chunks, parsed.scanned_share
@@ -976,7 +988,9 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
                         chunks=chunks, warnings=tuple(warnings),
                         source_version=sha, parser_version=parsed.parser_version,
                         chunker_version=chunker_version(chunk_size, chunk_overlap),
-                        edition=adapter.edition)
+                        edition=ruleset.edition if ruleset else None,
+                        content_revision=ruleset.content_revision if ruleset else None,
+                        rules_pack_version=ruleset.rules_pack_version if ruleset else None)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -1006,6 +1020,9 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--domain", default=None,
                         help="domain id; default: BASILISK_DOMAIN, else the "
                              "only registered domain")
+    parser.add_argument("--edition", help="verified rules edition (e.g. 2014 or 2024)")
+    parser.add_argument("--content-revision", help="verified publication revision")
+    parser.add_argument("--rules-pack-version", help="version of executable rules data")
     parser.add_argument("--out", default=None,
                         help="output JSONL (default: "
                              "<data_dir>/processed/<source-id>.jsonl)")
@@ -1024,6 +1041,9 @@ def main(argv: list[str] | None = None) -> None:
                      f"got {args.source_id!r}")
     try:
         domain = resolve_adapter(args.domain).id
+        ruleset = RulesetRef(system=domain, edition=args.edition,
+                             content_revision=args.content_revision,
+                             rules_pack_version=args.rules_pack_version)
     except ValueError as e:
         parser.error(str(e))
     out = (Path(args.out) if args.out else
@@ -1035,7 +1055,7 @@ def main(argv: list[str] | None = None) -> None:
                                         if args.jev_matter else None),
                            decision_sink=cli_sink(),
                            matter_judge=args.jev_matter,
-                           parser=args.parser)
+                           parser=args.parser, ruleset=ruleset)
     except ScannedPdfError as e:
         raise SystemExit(f"ingest refused: {e}") from None
     save_jsonl(chunks, out)

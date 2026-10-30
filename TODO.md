@@ -180,6 +180,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M03.S01.T01: explicit RulesetRef, source metadata, edition
+  pre-filtering for vector/hybrid/per-book/fan-out, isolated lexical caches,
+  explicit comparison and no-generation refusal for empty rules evidence.
+  Legacy/general retrieval is preserved; existing sources need verified
+  metadata before they participate in rules mode.
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
   Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
 - `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12,

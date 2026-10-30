@@ -242,7 +242,8 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
 _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
                    "char_end", "bbox", "title", "section_path",
                    "bbox_convention", "source_version", "parser_version",
-                   "chunker_version", "edition", "unit_type")
+                   "chunker_version", "edition", "unit_type",
+                   "content_revision", "rules_pack_version")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -552,12 +553,14 @@ class IndexedDocument:
     parser_version: str | None = None
     chunker_version: str | None = None
     edition: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
 
 
 # Manifest fields a caller may attach to a document (add_document info).
 _DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings",
                        "source_version", "parser_version", "chunker_version",
-                       "edition")
+                       "edition", "content_revision", "rules_pack_version")
 
 
 def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
@@ -571,7 +574,9 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            or entry.get("sha256"),
                            parser_version=entry.get("parser_version"),
                            chunker_version=entry.get("chunker_version"),
-                           edition=entry.get("edition"))
+                           edition=entry.get("edition"),
+                           content_revision=entry.get("content_revision"),
+                           rules_pack_version=entry.get("rules_pack_version"))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
@@ -611,6 +616,9 @@ def _same_manifest(entry: Mapping[str, Any],
     for key in ("parser_version", "chunker_version"):
         old, new = entry.get(key), (info or {}).get(key)
         if old is not None and new is not None and old != new:
+            return False
+    for key in ("domain", "edition", "content_revision", "rules_pack_version"):
+        if key in (info or {}) and entry.get(key) != (info or {})[key]:
             return False
     return True
 

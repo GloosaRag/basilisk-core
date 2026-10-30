@@ -28,6 +28,7 @@ from . import cancel, diagnostics
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .index import UNKNOWN_LANG
+from .rulesets import RulesetRef
 from .settings import get_settings
 from .store import ExactStore, Hit, Row, make_hit, open_store
 from .translate import Translator, create_translator
@@ -245,6 +246,8 @@ def _bm25_for_system(system: str | None, sourcebooks: list[str] | None = None,
     st = store or open_index()
     key = (notebook, system, _books_key(sourcebooks), content_only,
            st.version)
+    if st.selection_key:
+        key = (*key, st.selection_key)
     return _BM25_CACHE.get_or_create(
         key, lambda: _build_bm25(st, system, sourcebooks, content_only,
                                  notebook))
@@ -363,7 +366,8 @@ def _call_search(fn: Callable[..., list[Hit]], query: str, *,
                  store: ExactStore | None, **kw) -> list[Hit]:
     """Call an inner search with the pinned build, skipping doubles whose
     signature predates `store`."""
-    if any(fn is real for real in _REAL_SEARCH_FNS):
+    if any(fn is real for real in _REAL_SEARCH_FNS) or (
+            fn is _REAL_PER_BOOK_SEARCH and store is not None):
         kw["store"] = store
     return fn(query, **kw)
 
@@ -561,7 +565,9 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                   translator: Translator | None = None,
                   lang_map: dict[str, str] | None = None,
                   detect_fn=None,
-                  notebook: str | None = None) -> list[Hit]:
+                  notebook: str | None = None,
+                  ruleset: RulesetRef | None = None,
+                  compare_editions: bool = False) -> list[Hit]:
     """Translate-then-fan-out retrieval, width-invariant. Same hit format as
     search() (api-design: consistent response shape across retrieval modes).
 
@@ -582,6 +588,14 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     search_fn = search_fn or hybrid_search
     # One build for the whole fan-out: every branch sees the same version.
     store = _store_for(search_fn)
+    if ruleset is not None:
+        if system is not None and system != ruleset.system:
+            raise ValueError("ruleset system does not match the selected domain")
+        if not (any(search_fn is fn for fn in _REAL_SEARCH_FNS)
+                or search_fn is _REAL_PER_BOOK_SEARCH):
+            raise ValueError("a ruleset query needs a store-aware search function")
+        store = (store or open_index()).select_ruleset(
+            ruleset, compare_editions=compare_editions)
     flt = Filter(system, sourcebooks, content_only, notebook)
     books = [b for b in (store.sourcebooks(system, notebook=notebook)
                          if store is not None
@@ -634,7 +648,8 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                     per_book: int | None = None,
                     sourcebooks: list[str] | None = None,
                     content_only: bool = False,
-                    notebook: str | None = None) -> list[Hit]:
+                    notebook: str | None = None,
+                    store: ExactStore | None = None) -> list[Hit]:
     """Top-k across books: round-robin over per-book hybrid rankings.
 
     Guarantees cross-book coverage by construction — one lexically dominant
@@ -651,7 +666,7 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     _validate_k(k)
     per_book = per_book or k
     # One build for every per-book branch (TZ P02.M01.S01.T02).
-    store = _store_for(hybrid_search)
+    store = store or _store_for(hybrid_search)
     flt = Filter(system, sourcebooks, content_only, notebook)
     books = [b for b in (store.sourcebooks(system, notebook=notebook)
                          if store is not None
@@ -665,6 +680,9 @@ def per_book_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     ranked = [_call_search(hybrid_search, query, store=store, k=per_book,
                            **flt.narrow([sb]).kwargs()) for sb in books]
     return _round_robin(ranked, k)
+
+
+_REAL_PER_BOOK_SEARCH = per_book_search
 
 
 def cli_domain(value: str | None) -> DomainRef:

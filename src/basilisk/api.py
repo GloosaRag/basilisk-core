@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import __version__, cancel, citations, diagnostics
 from .cancel import CancelToken, OperationCancelled
@@ -66,6 +66,7 @@ from .pipeline import (
     search_text,
 )
 from .retrieve import open_index
+from .rulesets import RulesetRef
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
 
@@ -178,6 +179,20 @@ class SearchRequest(_Model):
     per_source: bool = False
     use_gate: bool = False
     gate_k: int | None = Field(default=None, ge=1, le=MAX_K)
+    # Explicit rules mode. None preserves general document retrieval; it
+    # makes no claim to have selected a normative rules edition.
+    ruleset: RulesetRef | None = None
+    compare_editions: bool = False
+
+    @model_validator(mode="after")
+    def _ruleset_selection(self) -> SearchRequest:
+        if self.ruleset is not None:
+            self.ruleset.require_edition()
+            if self.domain is not None and self.domain != self.ruleset.system:
+                raise ValueError("ruleset system must match domain")
+        elif self.compare_editions:
+            raise ValueError("compare_editions requires an explicit ruleset")
+        return self
 
     @field_validator("query")
     @classmethod
@@ -228,6 +243,10 @@ class Hit(_Model):
     page: int | None
     page_type: str | None
     lang: str | None
+    system: str | None = None
+    edition: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
     score: float
 
 
@@ -297,6 +316,9 @@ class Citation(_Model):
     chunker_version: str | None = None
     language: str | None = None
     edition: str | None = None
+    system: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
     bbox_convention: str | None = None
     acl_scope: str | None = None
 
@@ -384,6 +406,7 @@ class IngestRequest(_Model):
     domain: str | None = None  # None -> BASILISK_DOMAIN or the only domain
     title: str | None = Field(default=None, max_length=255)  # e.g. file name
     allow_scanned: bool = False
+    ruleset: RulesetRef | None = None
 
 
 class DocumentInfo(_Model):
@@ -407,6 +430,8 @@ class DocumentInfo(_Model):
     parser_version: str | None = None
     chunker_version: str | None = None
     edition: str | None = None
+    content_revision: str | None = None
+    rules_pack_version: str | None = None
     acl_scope: str | None = None
 
 
@@ -491,7 +516,10 @@ def _citation(c: citations.Citation) -> Citation:
                     source_version=c.source_version,
                     parser_version=c.parser_version,
                     chunker_version=c.chunker_version, language=c.language,
-                    edition=c.edition, bbox_convention=c.bbox_convention,
+                    edition=c.edition, system=c.system,
+                    content_revision=c.content_revision,
+                    rules_pack_version=c.rules_pack_version,
+                    bbox_convention=c.bbox_convention,
                     acl_scope=c.acl_scope)
 
 
@@ -522,7 +550,7 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
                       output_tokens=u.output_tokens)
 
 
-def _current_manifest(doc: Any) -> bool:
+def _current_manifest(doc: Any, ruleset: RulesetRef | None = None) -> bool:
     """Whether a stored document was made by today's default parser and
     chunker (a version unknown on an old document counts as current)."""
     from .ingest import CHUNK_OVERLAP, CHUNK_SIZE, PARSER_VERSION, chunker_version
@@ -530,6 +558,9 @@ def _current_manifest(doc: Any) -> bool:
     current = (PARSER_VERSION, chunker_version(CHUNK_SIZE, CHUNK_OVERLAP))
     stored = (getattr(doc, "parser_version", None),
               getattr(doc, "chunker_version", None))
+    if ruleset is not None and any(getattr(doc, key, None) != value
+            for key, value in ruleset.model_dump(exclude={"system"}).items()):
+        return False
     return all(old is None or old == new for old, new in zip(stored, current, strict=True))
 
 
@@ -550,6 +581,8 @@ def _document_info(d: Any) -> DocumentInfo:
         parser_version=getattr(d, "parser_version", None),
         chunker_version=getattr(d, "chunker_version", None),
         edition=getattr(d, "edition", None),
+        content_revision=getattr(d, "content_revision", None),
+        rules_pack_version=getattr(d, "rules_pack_version", None),
         acl_scope=("library" if d.notebook is None
                    else f"notebook:{d.notebook}"))
 
@@ -679,6 +712,9 @@ def _hit(h: dict[str, Any]) -> Hit:
                source=meta.get("sourcebook"),
                page=int(page) if page is not None else None,
                page_type=meta.get("page_type"), lang=meta.get("lang"),
+               system=meta.get("system"), edition=meta.get("edition"),
+               content_revision=meta.get("content_revision"),
+               rules_pack_version=meta.get("rules_pack_version"),
                score=float(h.get("score") or 0.0))
 
 
@@ -766,12 +802,13 @@ class RagEngine:
             query_lang_detect_fn=p.query_lang_detect_fn,
             decision_sink=p.decision_sink,
             answer_lang=getattr(req, "answer_lang", None),
-            history=_turns(req), search_query=search_query)
+            history=_turns(req), search_query=search_query,
+            ruleset=req.ruleset, compare_editions=req.compare_editions)
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
         """Validated domain id (None = all); errors before any work."""
-        return _domain_id(req.domain)
+        return _domain_id(req.ruleset.system if req.ruleset is not None else req.domain)
 
     def _retrieve(self, req: SearchRequest, credentials: Credentials,
                   context: ExecutionContext, trace: diagnostics.Trace,
@@ -928,15 +965,19 @@ class RagEngine:
             raise ScopeError(f"upload into {req.notebook!r} outside the "
                              f"authorized notebook {_notebook_of(context)!r}")
         cancel = _token(cancel, context)
-        domain = _domain_id(req.domain)
+        domain = _domain_id(req.ruleset.system if req.domain is None
+                            and req.ruleset is not None else req.domain)
         if domain is None:
             raise UnknownDomainError("an upload needs one domain, not 'all'")
+        if req.ruleset is not None and req.ruleset.system != domain:
+            raise UnknownDomainError("ruleset system must match the upload domain")
         sha = hashlib.sha256(content).hexdigest()
         with _ingest_errors():
             for known in index.list_documents(req.notebook):
                 # The same bytes made by today's parser and chunker: no
                 # work. Other versions re-index it in place (P02.M01.S02.T03).
-                if known.sha256 == sha and _current_manifest(known):
+                if known.sha256 == sha and known.domain == domain \
+                        and _current_manifest(known, req.ruleset):
                     return _document_info(known)
         report = progress or (lambda stage: None)
         report("parsing")
@@ -944,7 +985,8 @@ class RagEngine:
             parsed = ingest_document(content, domain=domain,
                                      doc_id=_doc_id(req.notebook, sha),
                                      title=req.title,
-                                     allow_scanned=req.allow_scanned)
+                                     allow_scanned=req.allow_scanned,
+                                     ruleset=req.ruleset)
         report("embedding")
         with _ingest_errors(), cancel_scope(cancel):
             check_cancel("index")
@@ -955,7 +997,9 @@ class RagEngine:
                       "source_version": parsed.sha256,
                       "parser_version": parsed.parser_version,
                       "chunker_version": parsed.chunker_version,
-                      "edition": parsed.edition})
+                      "edition": parsed.edition,
+                      "content_revision": parsed.content_revision,
+                      "rules_pack_version": parsed.rules_pack_version})
         report("ready")
         return _document_info(doc)
 
@@ -1081,7 +1125,7 @@ class RagEngine:
             yield StreamDone(result=AskResult(
                 **fields, answer=answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
-                abstained=self._abstained(res, opts),
+                abstained=self._abstained(res, opts, provider),
                 **_answer_checks(answer, used),
                 diagnostics=self._diagnostics(
                     trace, request_id, usage=_token_usage(usage),
@@ -1122,7 +1166,7 @@ class RagEngine:
             raise failure
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
-            provider=req.provider, abstained=self._abstained(res, opts),
+            provider=req.provider, abstained=self._abstained(res, opts, provider),
             **_answer_checks(text, self._used(res, provider)),
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
@@ -1136,8 +1180,12 @@ class RagEngine:
         return pack_context(res.hits, context_budget(provider)).used
 
     @staticmethod
-    def _abstained(res: Retrieval, opts: QueryOptions) -> bool:
-        return abstains(res.hits, resolve_adapter(domain_filter(opts.system)))
+    def _abstained(res: Retrieval, opts: QueryOptions,
+                   provider: LLMProvider | None = None) -> bool:
+        evidence = (res.hits if provider is None else
+                    pack_context(res.hits, context_budget(provider)).used)
+        return (opts.ruleset is not None and not evidence) or abstains(
+            res.hits, resolve_adapter(domain_filter(opts.system)))
 
     @staticmethod
     def _answer_info(res: Retrieval, provider: LLMProvider,
@@ -1181,6 +1229,7 @@ __all__ = [
     "ProviderError",
     "RagEngine",
     "RetrievalError",
+    "RulesetRef",
     "ScannedDocumentError",
     "ScopeError",
     "SearchRequest",

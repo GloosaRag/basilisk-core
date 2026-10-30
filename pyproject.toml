@@ -107,6 +107,7 @@ files = [
     "src/basilisk/citations.py",
     "src/basilisk/language.py",
     "src/basilisk/docling_parser.py",
+    "src/basilisk/rulesets.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

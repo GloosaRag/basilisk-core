@@ -69,6 +69,29 @@ uv run basilisk status                    # index state (JSON) · basilisk warmu
 uv run basilisk models status             # which models are cached (no download)
 ```
 
+For rules answers, select an edition explicitly rather than inferring one
+from a book's name or language:
+
+```bash
+uv run basilisk ingest data/raw/YourBook.pdf --source-id yourbook --edition 2014 --content-revision srd-5.1
+uv run basilisk search "How does grapple work?" --edition 2014
+uv run basilisk ask "How does grapple work?" --edition 2014 --rules-pack-version 1.0
+```
+
+The public API uses `RulesetRef(system="dnd-5e", edition="2014",
+content_revision="srd-5.1", rules_pack_version="1.0")` in
+`SearchRequest.ruleset`, `AskRequest.ruleset`, and `IngestRequest.ruleset`.
+Revision and pack version are independent optional constraints. Edition is
+required for a rules query; unknown source editions are excluded. Only an
+explicit `compare_editions=True` / `--compare-editions` allows other known
+editions of that system. An empty selection produces `Not found` without a
+generation call, including streaming.
+
+Without `ruleset`, general document retrieval retains its previous behavior;
+it does not establish a normative edition. Existing indexes are readable and
+are not relabelled automatically. Re-upload/re-ingest with verified metadata
+to make an ambiguous source eligible for rules queries.
+
 Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
 unknown domain · 3 index not ready · 4 missing API key.
 

@@ -491,3 +491,27 @@ p95 latency under concurrent load, or short-query quality complaints persist —
 35ms saved is ~1% of a 3-7s RAG pipeline today, while +1GB image/RAM is paid
 on every deploy (see web-architecture cost reasoning).
 
+## 6. Explicit rulesets (P02.M03.S01.T01)
+
+Context: an adapter supports a domain, not necessarily one edition of every
+book in it. A source name or language cannot prove its rules edition.
+
+Decision: an optional frozen `RulesetRef` names system, edition,
+content_revision and rules_pack_version separately. Ingestion accepts only
+explicit source values; unknown stays None. Rules queries require a selected
+edition. Before language planning and ranking, retrieval derives an immutable
+view of the pinned exact-store build. Vector and BM25 use that same view;
+the lexical cache adds the selection to its key. Notebook and source masks
+still apply normally. Empty selected evidence refuses without an LLM call.
+
+Alternative rejected: filtering only the top-k hits or only sourcebook names.
+Another edition could occupy every slot, and one source id can contain rows
+with different editions. The mixed-edition top-1 fixture proves pre-filtering
+recovers the eligible row even when the forbidden row ranks higher.
+
+Impact: additive API/CLI options, independent citation/document provenance,
+and re-indexing when explicit ruleset metadata changes on a re-upload. General
+retrieval and existing indexes retain their prior behavior. Comparison is an
+explicit retrieval permission, not the later structured comparison-answer
+feature. No D&D edition enum is hard-coded into the domain-agnostic core.
+

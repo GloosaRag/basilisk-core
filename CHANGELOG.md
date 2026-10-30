@@ -7,6 +7,14 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Explicit ruleset selection (P02.M03.S01.T01): frozen `RulesetRef` with
+  independent system, edition, publication revision and executable rules
+  pack version. Source metadata is never inferred from adapter defaults,
+  titles or language. Rules queries filter one pinned index build before
+  vector/BM25 ranking and translation fan-out; scoped BM25 caches cannot
+  leak another edition. Compare mode is explicit; unknown editions stay
+  excluded. Empty selections refuse without generation. CLI flags and
+  additive citation/document provenance expose the same metadata.
 - Keep the proven default (P02.M01.S02.T03).
   - `BASILISK_INGEST_PROFILE=baseline` (the default) ignores any
     experimental ingest option with a warning (Docling, another chunk
