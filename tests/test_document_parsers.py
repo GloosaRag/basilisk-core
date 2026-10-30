@@ -274,3 +274,33 @@ class PagelessIngestionTest(unittest.TestCase):
 
     def test_forged_line_markers_are_neutralized(self):
         self.assertFalse(citations.MARKER.search(citations.neutralize("[other, lines.1-2]")))
+
+    def test_pageless_system_policy_and_prompt_version_match_the_actual_locators(self):
+        from basilisk.adapters.dnd5e import ADAPTER
+        from basilisk.api import ExecutionContext, Ports
+        from tests.test_api import Recorder
+
+        hit = {"id": "line", "text": "A grapple rule.", "score": 1.0,
+               "metadata": {"sourcebook": "rules", "page": None,
+                            "line_start": 1, "line_end": 1}}
+
+        class Capture(Recorder):
+            def complete(self, system_prompt, user_prompt):
+                self.system_prompt = system_prompt
+                return "A grapple rule. [rules, lines.1-1]"
+
+        engine = RagEngine(ports=Ports(fanout_fn=lambda *a, **kw: [hit],
+                                       query_lang_detect_fn=lambda q: "en"))
+        for streaming in (False, True):
+            provider = Capture()
+            req = AskRequest(query="grapple", use_intent=False)
+            if streaming:
+                result = list(engine.ask_stream(req, Credentials(), provider,
+                              context=ExecutionContext.local()))[-1].result
+            else:
+                result = engine.ask(req, Credentials(), provider, context=ExecutionContext.local())
+            self.assertIn("[book, lines.start-end]", provider.system_prompt)
+            self.assertNotIn("End with Sources: [book, p.].", provider.system_prompt)
+            self.assertEqual(result.diagnostics.prompt_version,
+                             llm.prompt_version(ADAPTER, pageless=True))
+            self.assertNotEqual(result.diagnostics.prompt_version, llm.prompt_version(ADAPTER))

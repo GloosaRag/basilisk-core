@@ -56,6 +56,7 @@ from .llm import (
     pack_context,
     prompt_version,
     refusal,
+    uses_line_locators,
 )
 from .parsers import (
     DocumentFormat,
@@ -1221,7 +1222,7 @@ class RagEngine:
         pure pack_context over the same hits and budget)."""
         pack = pack_context(res.hits, context_budget(provider))
         adapter = resolve_adapter(domain_filter(opts.system))
-        return {"prompt_version": prompt_version(adapter),
+        return {"prompt_version": prompt_version(adapter, pageless=uses_line_locators(pack.used)),
                 "used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}
 
 

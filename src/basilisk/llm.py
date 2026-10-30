@@ -59,11 +59,15 @@ NOT_FOUND = {
 }
 
 
-def build_system_prompt(adapter: DomainAdapter) -> str:
+def build_system_prompt(adapter: DomainAdapter, *, pageless: bool = False) -> str:
     """Answer system prompt = adapter role + the grounding policy's core
     rules + adapter style. Pure."""
     rules = (_CORE_RULES if adapter.grounding is GroundingPolicy.LOOSE
              else _STANDARD_RULES)
+    if pageless:
+        rules = rules.replace("End with Sources: [book, p.].",
+            "End with Sources using the exact supplied markers. For documents "
+            "without pages, cite [book, lines.start-end]; never invent pages.")
     return f"{adapter.answer_role}\n{rules}{adapter.answer_style}{_LANGUAGE_RULE}"
 
 
@@ -79,11 +83,11 @@ def refusal(answer_lang: object) -> str:
     return NOT_FOUND.get(str(answer_lang or "").lower(), NOT_FOUND["en"])
 
 
-def prompt_version(adapter: DomainAdapter) -> str:
+def prompt_version(adapter: DomainAdapter, *, pageless: bool = False) -> str:
     """Identifies the exact system prompt an answer used (diagnostics,
     C10.2): adapter id@version + a hash of the rendered text, so a
     wording change shows up even when nobody bumps a version. Pure."""
-    digest = hashlib.sha256(build_system_prompt(adapter).encode()).hexdigest()
+    digest = hashlib.sha256(build_system_prompt(adapter, pageless=pageless).encode()).hexdigest()
     return f"{adapter.id}@{adapter.version}:{digest[:10]}"
 
 
@@ -450,6 +454,12 @@ def context_budget(provider: object) -> int | None:
     return getattr(provider, "context_tokens", None)
 
 
+def uses_line_locators(contexts: list[dict]) -> bool:
+    """Whether the packed context needs a pageless citation policy. Pure."""
+    return any((c.get("metadata") or {}).get("page") is None and
+               (c.get("metadata") or {}).get("line_start") is not None for c in contexts)
+
+
 def build_answer_prompts(query: str, contexts: list[dict],
                          list_all: bool = False,
                          adapter: DomainAdapter | None = None,
@@ -476,7 +486,8 @@ def build_answer_prompts(query: str, contexts: list[dict],
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query, answer_lang)}{extra}")
-    if any((c.get("metadata") or {}).get("line_start") is not None for c in pack.used):
+    pageless = uses_line_locators(pack.used)
+    if pageless:
         user_prompt += (" Cite pageless documents using their provided lines markers; "
                         "never invent pages.")
     if ruleset is not None:
@@ -490,7 +501,7 @@ def build_answer_prompts(query: str, contexts: list[dict],
     if recent(history):
         user_prompt = (f"{_HISTORY_HEADER}\n"
                        f"{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}")
-    return build_system_prompt(adapter), user_prompt
+    return build_system_prompt(adapter, pageless=pageless), user_prompt
 
 
 _HISTORY_HEADER = ("CONVERSATION SO FAR (earlier turns, only to understand what "
