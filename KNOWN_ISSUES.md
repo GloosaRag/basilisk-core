@@ -140,3 +140,12 @@ from commits and docs keep pointing at the right entry.
     `Settings` objects themselves are independent and frozen. A server that
     needs two data dirs runs two processes. (P01.M01.S01.T03)
 
+17. **Domain unit labels are heuristic (P02.M01.S02.T02).** The adapter's
+    patterns label PyMuPDF blocks.
+    - A line the PDF cuts out of a paragraph can still pass as a heading
+      (mostly table fragments); it then names the `section_path` section
+      until the next heading.
+    - A chunk spanning two units takes the label of the unit holding most of
+      its text, so a short spell inside a neighbour's chunk has no chunk
+      labelled with its own name.
+    - Metadata only: labels never change ranking.

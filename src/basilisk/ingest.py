@@ -25,7 +25,7 @@ from pathlib import Path
 import pymupdf
 
 from . import cancel
-from .domain import DomainAdapter, TextProfile, resolve_adapter
+from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
 
 log = logging.getLogger(__name__)
 
@@ -330,7 +330,8 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
                 profile: TextProfile | None = None,
                 section_path: list[str] | None = None,
                 edition: str | None = None,
-                parser_version: str = PARSER_VERSION) -> list[dict]:
+                parser_version: str = PARSER_VERSION,
+                block_labels: list[BlockLabel] | None = None) -> list[dict]:
     """Schema-3 fields for each chunk of one page (text unchanged from
     chunk_text). Offsets are into the heading-glued page text; bbox lists
     the rects of the blocks the chunk overlaps, in PDF points on the
@@ -341,9 +342,18 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
     spans = block_spans(glued, blocks)
     pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
     section = list(section_path or [])
+    labels = ({id(b): lab for b, lab in zip(blocks, block_labels, strict=True)}
+              if block_labels is not None else {})
     out = []
     for piece, start in zip(pieces, piece_offsets(glued, pieces), strict=True):
         end = start + len(piece)
+        # The block holding most of the chunk names it (P02.M01.S02.T02):
+        # not the overlap carried in from the unit before, nor the section
+        # heading a unit starts under.
+        main = max(((min(s1, end) - max(s0, start), b) for s0, s1, b in spans
+                    if s0 < end and s1 > start), key=lambda x: x[0],
+                   default=(0, None))[1]
+        path, unit_type = labels.get(id(main), (section, None))
         out.append({
             "text": piece,
             "schema": CHUNK_SCHEMA,
@@ -355,7 +365,8 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
             "char_start": start,
             "char_end": end,
             "bbox": [list(b.bbox) for s0, s1, b in spans if s0 < end and s1 > start],
-            "section_path": list(section),
+            "section_path": list(path),
+            "unit_type": unit_type,
             "bbox_convention": BBOX_CONVENTION,
             "source_version": doc_sha256,
             "parser_version": parser_version,
@@ -540,6 +551,7 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                         if parser == "docling" else (None, PARSER_VERSION))
 
     chunks: list[dict] = []
+    units = UnitState()
     for n in range(len(doc)):
         cancel.check("ingest")
         page = doc.load_page(n)
@@ -547,6 +559,9 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                                       adapter.text_profile)
         if docling is not None:  # the printed number still comes from PyMuPDF
             blocks = docling.get(n, [])
+        labels, units = block_units([b.text for b in blocks],
+                                    adapter.unit_patterns, adapter.unit_lines,
+                                    adapter.text_profile, units)
         text = "\n\n".join(b.text for b in blocks)
         if len(text) < 100:
             continue
@@ -556,7 +571,7 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                 page_index=page.number, label=page_label(page, printed),
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                 profile=adapter.text_profile, edition=adapter.edition,
-                parser_version=version):
+                parser_version=version, block_labels=labels):
             chunks.append({**fields, "system": system,
                            "sourcebook": sourcebook,
                            "page": page.number, "page_type": page_type})
@@ -661,6 +676,93 @@ def heuristic_matter(get_text, n_pages: int,
     return out
 
 
+def _is_heading(text: str, profile: TextProfile) -> bool:
+    """A short line that does not end like an entry and is no bullet: a
+    heading, by the domain's profile. Pure."""
+    # bool(text) first: text[-1] below must never see an empty string,
+    # whatever upstream filtering does in the future.
+    return (bool(text) and len(text) < profile.heading_max_chars
+            and not text.startswith(tuple(profile.bullets))
+            and text[-1] not in profile.entry_end)
+
+
+# ---------------------------------------------------------- domain units
+@dataclass(frozen=True)
+class UnitState:
+    """What a page's first block inherits (P02.M01.S02.T02): the last
+    section heading, and a unit (kind, title) still open from the page
+    before — a spell runs on across a page break."""
+
+    section: str | None = None
+    unit: tuple[str, str] | None = None
+
+
+# A block's metadata: section_path (section, then the unit's title) and
+# the unit's kind (None outside a unit).
+BlockLabel = tuple[list[str], str | None]
+
+
+def _label(section: str | None, unit: tuple[str, str] | None) -> BlockLabel:
+    path = [section] if section else []
+    return ([*path, unit[1]], unit[0]) if unit else (path, None)
+
+
+def _unit_start(texts: list[str], i: int,
+                compiled: list[tuple[UnitPattern, re.Pattern[str],
+                                     re.Pattern[str] | None]]
+                ) -> tuple[str, str, bool] | None:
+    """(kind, title, title_before) of the unit block i starts, or None.
+    Pure."""
+    for pattern, head, then in compiled:
+        m = head.fullmatch(texts[i])
+        if not m:
+            continue
+        if then is not None and i + 1 < len(texts) and not then.match(texts[i + 1]):
+            continue
+        if pattern.title_before:
+            if i == 0:  # the name is on the page before: not recognised
+                continue
+            return pattern.kind, texts[i - 1].strip(), True
+        return pattern.kind, m.group("title").strip(), False
+    return None
+
+
+def block_units(texts: list[str], patterns: tuple[UnitPattern, ...],
+                unit_lines: str | None, profile: TextProfile | None,
+                state: UnitState) -> tuple[list[BlockLabel], UnitState]:
+    """Label each block of a page with its section and unit (P02.M01.S02.
+    T02), and the state the next page starts from. Pure.
+
+    A block that starts a unit (an adapter pattern) opens it; a heading
+    closes it and becomes the section — unless the heading is one of the
+    unit's own short lines (`unit_lines`: a stat block's "Senses ...").
+    Labels are metadata only: the chunk text is never changed (section
+    breadcrumbs in the text were killed, ARCHITECTURE.md §4)."""
+    prof = profile or _DEFAULT_PROFILE
+    lines = re.compile(unit_lines) if unit_lines else None
+    compiled = [(p, re.compile(p.head), re.compile(p.then) if p.then else None)
+                for p in patterns]
+    section, unit = state.section, state.unit
+    before = section  # the section a heading replaced: a monster's name
+    labels: list[BlockLabel] = []
+    for i, text in enumerate(texts):
+        started = _unit_start(texts, i, compiled)
+        if started is not None:
+            kind, title, title_before = started
+            if title_before and labels and labels[-1] == _label(texts[i - 1], None):
+                section = before  # the name looked like a heading: undo it
+            unit = (kind, title)
+            if title_before:
+                labels[-1] = _label(section, unit)
+        elif (_is_heading(text, prof) and text[0].isupper() and ". " not in text
+              and not (unit and lines and lines.match(text))):
+            # Lower-case start or ". " inside: a line the PDF cut out of a
+            # paragraph ("sulfur) Duration: ..."), not a heading.
+            before, section, unit = section, text, None
+        labels.append(_label(section, unit))
+    return labels, UnitState(section, unit)
+
+
 def _glue_headings(page_text: str, profile: TextProfile | None = None) -> str:
     """Glue a heading to its whole entry (meta lines + body).
 
@@ -681,10 +783,7 @@ def _glue_headings(page_text: str, profile: TextProfile | None = None) -> str:
     paras = [p.strip() for p in page_text.split("\n\n") if p.strip()]
 
     def is_heading(p: str) -> bool:
-        # bool(p) first: p[-1] below must never see an empty string,
-        # whatever upstream filtering does in the future.
-        return (bool(p) and len(p) < prof.heading_max_chars
-                and not p.startswith(bullets) and p[-1] not in prof.entry_end)
+        return _is_heading(p, prof)
 
     glued = []
     i = 0

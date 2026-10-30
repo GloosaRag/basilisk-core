@@ -9,7 +9,12 @@ in every indexed chunk and in evals/golden_qa.json.
 
 from __future__ import annotations
 
-from basilisk.domain import DomainAdapter, GroundingPolicy, StopwordPolicy
+from basilisk.domain import (
+    DomainAdapter,
+    GroundingPolicy,
+    StopwordPolicy,
+    UnitPattern,
+)
 
 ADAPTER = DomainAdapter(
     id="dnd-5e",
@@ -55,6 +60,35 @@ ADAPTER = DomainAdapter(
                    "all rights reserved", "copyright", "isbn", "©",
                    "все права защищены", "усі права захищені"),
     grounding=GroundingPolicy.LOOSE,
+    # Domain units (P02.M01.S02.T02), as SRD 5.1 prints them (one PyMuPDF
+    # block each): "Daylight 3rd-level evocation" then "Casting Time:";
+    # "Aboleth" then "Large aberration, lawful evil" then "Armor Class";
+    # "Amulet of Health Wondrous item, rare (requires attunement)".
+    unit_patterns=(
+        UnitPattern(
+            kind="spell",
+            head=r"(?P<title>.+?) (?:\d+(?:st|nd|rd|th)-level [a-z]+"
+                 r"|[a-z]+ cantrip)(?: \(ritual\))?",
+            then=r"Casting Time:"),
+        UnitPattern(
+            kind="monster",
+            head=r"(?:Tiny|Small|Medium|Large|Huge|Gargantuan) [a-z][\w ()-]*"
+                 r", [a-z][\w -]*",
+            title_before=True,
+            then=r"Armor Class"),
+        UnitPattern(
+            kind="item",
+            head=r"(?P<title>.+?) (?:Wondrous item|Armor|Weapon|Ring|Rod"
+                 r"|Staff|Wand|Potion|Scroll)(?: \([^)]*\))?, (?:common"
+                 r"|uncommon|rare|very rare|legendary|artifact"
+                 r"|rarity varies)\b.*"),
+    ),
+    # Short lines inside a spell or stat block that are not headings.
+    unit_lines=(r"(?:Casting Time:|Components:|Range:|Duration:|Perception \d"
+                r"|Proficiency Bonus|Armor Class|Hit Points|Speed|STR DEX"
+                r"|\d+ \([+−-]\d+\)|Saving Throws|Skills|Damage "
+                r"|Condition Immunities|Senses|Languages|Challenge|Actions"
+                r"|Reactions|Legendary Actions|Lair Actions|Regional Effects)"),
     # What a client may let the user set for D&D (D1.6). An `edition`
     # setting arrives with SRD 5.2 (D1.3): chunks carry no edition yet,
     # and a setting that filters nothing would mislead.

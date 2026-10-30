@@ -7,6 +7,16 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Domain units (P02.M01.S02.T02).
+  - The D&D adapter recognises spells, monsters and magic items by how SRD
+    prints them (`UnitPattern`, `unit_patterns`, `unit_lines`); a heading
+    starts a section.
+  - Every chunk carries `section_path` (section, unit title) and the new
+    `unit_type` (also stored in the index rows). A spell split across
+    chunks keeps its title in each.
+  - Chunk text is unchanged (byte-identical on SRD 5.1): breadcrumbs in
+    the text stay killed (ARCHITECTURE.md §4).
+  - SRD 5.1 counts at block level: 295 spells, 238 items, 311 stat blocks.
 - Parser port (P02.M01.S02.T01).
   - `ingest_document(..., parser=)`, `parse_pdf(..., parser=)` and
     `basilisk ingest --parser pymupdf|docling`. PyMuPDF stays the default.

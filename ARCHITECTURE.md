@@ -344,6 +344,9 @@ goes to the LLM for humans to read).
   similarity margins that precise queries rely on. Code removed entirely
   (git history preserves it); primary objective (list recall)   unmoved.
   Revisit only with column-aware heading assignment, not before.
+  2026-10-30 (P02.M01.S02.T02): the section and unit title now travel as
+  chunk *metadata* (`section_path`, `unit_type`), never in the text; the
+  chunk text is byte-identical, so retrieval cannot move.
 - **Smaller chunks (measured 2026-10, kept 800/120).** In-memory A/B over
   identical pipeline (same cleaning/glue/encoder/stopwords/BM25/RRF/depth 50,
   `scratch/chunk_size_experiment.py`): 800/120 → 17/6 PASS/FAIL;

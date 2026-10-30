@@ -121,6 +121,31 @@ class TextProfile:
                 f"heading_max_chars must be >= 1, got {self.heading_max_chars}")
 
 
+@dataclass(frozen=True)
+class UnitPattern:
+    """How a domain unit (a spell, a monster, an item) starts on a page
+    (P02.M01.S02.T02): `head` matches one whole block. The unit's title is
+    the `title` group of that block, or — `title_before` — the block just
+    before it (a monster's name precedes its "Large aberration, ..." line).
+    `then`, if set, must match the start of the next block on the page
+    (confirmation; a unit at the page's end is taken without it)."""
+
+    kind: str
+    head: str
+    title_before: bool = False
+    then: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.kind.strip():
+            raise ValueError("a unit pattern needs a kind")
+        head = re.compile(self.head)
+        if not self.title_before and "title" not in head.groupindex:
+            raise ValueError(f"unit pattern {self.kind!r}: head needs a "
+                             f"(?P<title>...) group or title_before=True")
+        if self.then is not None:
+            re.compile(self.then)
+
+
 @dataclass(frozen=True, eq=False)
 class DomainAdapter:
     """One domain (D&D, law, ...): values the core reads, never code paths."""
@@ -155,6 +180,11 @@ class DomainAdapter:
     grounding: GroundingPolicy = GroundingPolicy.LOOSE
     # Rules edition the domain's books follow (e.g. "2014"); None = unknown.
     edition: str | None = None
+    # Domain units (P02.M01.S02.T02): where a unit starts, and the short
+    # lines inside one that are not section headings (a stat block's
+    # "Senses ..." line). Metadata only; chunk text never changes.
+    unit_patterns: tuple[UnitPattern, ...] = ()
+    unit_lines: str | None = None
 
     def __post_init__(self) -> None:
         if not _ID_RE.match(self.id or ""):
@@ -191,6 +221,9 @@ class DomainAdapter:
             raise ValueError(f"refuse_intents must be within "
                              f"{sorted(_REFUSABLE)}, got {sorted(refuse)}")
         set_(self, "refuse_intents", refuse)
+        set_(self, "unit_patterns", tuple(self.unit_patterns))
+        if self.unit_lines is not None:
+            re.compile(self.unit_lines)
         models = dict(self.translation_models)
         for pair, model_id in models.items():
             if (not isinstance(pair, tuple) or len(pair) != 2

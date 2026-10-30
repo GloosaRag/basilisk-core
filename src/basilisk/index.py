@@ -242,7 +242,7 @@ def _chunk_doc_id(chunk: dict, index: int) -> str:
 _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
                    "char_end", "bbox", "title", "section_path",
                    "bbox_convention", "source_version", "parser_version",
-                   "chunker_version", "edition")
+                   "chunker_version", "edition", "unit_type")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
