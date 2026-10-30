@@ -21,7 +21,7 @@ from . import cancel
 
 DocumentFormat = Literal["pdf", "docx", "html", "txt", "md"]
 FORMATS = ("pdf", "docx", "html", "txt", "md")
-_VERSIONS = {"docx": "docx-xml-1", "html": "html-text-1",
+_VERSIONS = {"docx": "docx-xml-2", "html": "html-text-1",
              "txt": "utf8-text-1", "md": "markdown-lines-1"}
 TEXT_CHUNKER_VERSION = "parsed-chars-800-120-v1"
 
@@ -256,6 +256,19 @@ def _paragraph(node: ElementTree.Element) -> str:
     return "".join(parts)
 
 
+def _is_list_paragraph(node: ElementTree.Element) -> bool:
+    """Recognize declared list structure; never guess actual Word labels."""
+    numbering = node.find(f"{_W}pPr/{_W}numPr")
+    if numbering is not None:
+        num_id = numbering.find(_W + "numId")
+        # OOXML numId=0 explicitly removes numbering, even on a list style.
+        return num_id is None or num_id.get(_W + "val") != "0"
+    style = node.find(f"{_W}pPr/{_W}pStyle")
+    return bool(style is not None and re.fullmatch(
+        r"List(?:Paragraph|Bullet[1-9]?|Number[1-9]?)",
+        style.get(_W + "val", ""), re.IGNORECASE))
+
+
 def _cell_text(cell: ElementTree.Element, builder: _Builder) -> str:
     """Preserve cell order, including nested table text; report flattening."""
     parts = []
@@ -298,6 +311,17 @@ def _docx(data: bytes, limits: ParserLimits) -> ParsedDocument:
             if not any(n.get("PartName") == "/word/document.xml" and
                        n.get("ContentType") == main_type for n in types):
                 raise DocumentParseError("archive is not a DOCX document")
+            # These parts may supply numbering inherited through custom
+            # paragraph/heading styles. We do not resolve their labels or
+            # inheritance; make that loss explicit even without direct numPr.
+            for part, suffix, warning in (
+                    ("word/numbering.xml", "numbering+xml",
+                     "DOCX_NUMBERING_DEFINITIONS_UNRESOLVED"),
+                    ("word/styles.xml", "styles+xml",
+                     "DOCX_STYLE_INHERITANCE_UNRESOLVED")):
+                if part in archive.namelist() or any(
+                        n.get("ContentType", "").endswith(suffix) for n in types):
+                    builder.warnings.append(warning)
             del types
             root = _xml(bounded_read("word/document.xml"), limits)
             if any(e.filename.startswith(("word/media/", "word/embeddings/")) for e in entries):
@@ -308,6 +332,10 @@ def _docx(data: bytes, limits: ParserLimits) -> ParsedDocument:
     body = root.find(_W + "body")
     if root.tag != _W + "document" or body is None:
         raise DocumentParseError("DOCX has no document body")
+    # Numbering/style inheritance and generated labels are not resolved.
+    # Include lists in cells: their text survives, but labels still may not.
+    if any(_is_list_paragraph(p) for p in body.iter(_W + "p")):
+        builder.warnings.append("DOCX_LIST_LABELS_UNRESOLVED")
     headings: dict[int, str] = {}
     table = 0
     for number, node in enumerate(body):
@@ -321,7 +349,8 @@ def _docx(data: bytes, limits: ParserLimits) -> ParsedDocument:
                 level = int(match.group(1))
                 headings = {n: h for n, h in headings.items() if n < level}
                 headings[level] = text
-            builder.add(text, kind="heading" if match else "paragraph",
+            kind = "heading" if match else "list" if _is_list_paragraph(node) else "paragraph"
+            builder.add(text, kind=kind,
                         section_path=tuple(headings[n] for n in sorted(headings)),
                         locator=f"docx:body:{number}")
         elif node.tag == _W + "tbl":

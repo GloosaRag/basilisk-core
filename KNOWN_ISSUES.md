@@ -174,7 +174,13 @@ from commits and docs keep pointing at the right entry.
     and table rows/cells. Nested tables are flattened in order with an
     explicit warning; merged cells and unsupported structures are reported.
     Embedded images/objects are not OCRed or executed. Strict-namespace OOXML,
-    headers/footers and custom style inheritance are not resolved.
+    headers/footers and full custom style inheritance are not resolved.
+    Direct numbering/known list styles retain list kind; numId=0 disables it.
+    Generated list labels remain unresolved with an explicit warning. Ignored
+    numbering/style parts also produce conservative warnings, including for
+    potentially inherited custom-style or heading numbering (docx-xml-2).
+    Core re-ingest rebuilds older parser manifests once; existing backend
+    READY Sources are not automatically requeued or migrated by a parser pin.
     HTML yields plain text, not HTML safe for arbitrary innerHTML rendering;
     dropped active content and flattened/incomplete tables produce warnings.
     TXT/Markdown require UTF-8 (an optional BOM is removed); offsets refer to

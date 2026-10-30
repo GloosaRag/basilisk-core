@@ -6,6 +6,8 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+## [0.7.0-rc.3] — 2026-10-30
+
 ### Added
 - Explicit scoped source-authority resolution (P02.M03.S01.T03): verified
   metadata stays separate from document content; exact edition/scope/rule
@@ -13,6 +15,13 @@ pins them. Release flow: `docs/branching.md`.
   exceptions/errata and base rules resolve deterministically or return
   CONFLICT/UNKNOWN. Public facade checks every evidence chunk and preserves
   tenant/source filters, cancellation, deadlines and evidence budgets.
+
+### Fixed
+- DOCX numbered paragraphs retain list structure and report unresolved labels;
+  ignored numbering/style parts warn about potentially inherited numbering.
+  Parser version docx-xml-2 invalidates old core ingestion manifests without
+  changing source text. Multilingual fixture coverage lives in server
+  P02.M02.S01.T03; READY server Sources need an explicit re-index to migrate.
 
 ## [0.7.0-rc.2] — 2026-10-30
 
