@@ -127,7 +127,7 @@ class DeadlineExceededError(BasiliskError):
 
 
 class UnsupportedDocumentError(BasiliskError, ValueError):
-    """Not a format ingest reads (PDF only), damaged or encrypted."""
+    """Unsupported declared format, damaged, encrypted or unsafe input."""
 
     code = "UNSUPPORTED_FORMAT"
 
