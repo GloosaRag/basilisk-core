@@ -9,12 +9,15 @@ the `docling` extra does.
 
 from __future__ import annotations
 
+import tempfile
 import unittest
 from dataclasses import dataclass, field
+from pathlib import Path
 from unittest import mock
 
-from basilisk import docling_parser
+from basilisk import docling_parser, settings
 from basilisk.ingest import PARSER_VERSION, ingest_document
+from basilisk.settings import Settings
 from tests.test_ingest_document import pdf_bytes
 
 BODY = ("Grappling. When you want to grab a creature or wrestle with it, "
@@ -120,6 +123,16 @@ class DoclingMappingTest(unittest.TestCase):
 
 
 class ParserChoiceTest(unittest.TestCase):
+    def setUp(self):
+        # Docling is an experimental option (P02.M01.S02.T03): the
+        # baseline profile would ignore it.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ctx = settings.override(Settings(data_dir=Path(tmp.name),
+                                         ingest_profile="experimental"))
+        ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+
     def test_pymupdf_is_the_default_and_unchanged(self):
         result = ingest_document(pdf_bytes([BODY]), domain=None, doc_id="book")
         self.assertEqual(result.parser_version, PARSER_VERSION)

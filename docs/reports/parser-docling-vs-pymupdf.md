@@ -7,7 +7,7 @@ Measured 2026-10-30 on SRD 5.1 (`data/raw/SRD_CC_v5.1.pdf`, 403 pages, a two-col
 - **Same for both:** cleaning, chunking (800/120), encoder (multilingual-e5-small) and retrieval pipeline.
 - **Isolation:** each arm was indexed in its own `BASILISK_DATA_DIR`; the working index was not touched.
 
-**Decision:** PyMuPDF stays the default. Docling is an opt-in parser behind the port (`--parser docling`, the `docling` extra), for books where PyMuPDF measurably fails. It is not used for SRD.
+**Decision:** PyMuPDF stays the default. Docling is an opt-in parser behind the port (`--parser docling`, the `docling` extra, `BASILISK_INGEST_PROFILE=experimental`), for books where PyMuPDF measurably fails. It is not used for SRD.
 
 ## Results
 
@@ -75,7 +75,7 @@ Only per book, after a golden A/B on that book, where PyMuPDF loses structure. C
 ```
 uv sync --extra docling
 BASILISK_DATA_DIR=/tmp/ab/pymupdf uv run basilisk ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51 --parser pymupdf
-BASILISK_DATA_DIR=/tmp/ab/docling uv run basilisk ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51 --parser docling
+BASILISK_INGEST_PROFILE=experimental BASILISK_DATA_DIR=/tmp/ab/docling uv run basilisk ingest data/raw/SRD_CC_v5.1.pdf --source-id srd51 --parser docling
 BASILISK_DATA_DIR=/tmp/ab/<parser> uv run basilisk index /tmp/ab/<parser>/processed/srd51.jsonl
 BASILISK_DATA_DIR=/tmp/ab/<parser> uv run python evals/run.py --compare-anyway
 uv run python scripts/parser_compare.py /tmp/ab/pymupdf/processed/srd51.jsonl /tmp/ab/docling/processed/srd51.jsonl --names pymupdf docling

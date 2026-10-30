@@ -465,6 +465,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
 
     adapter = resolve_adapter(system)  # unknown domain fails before I/O
     _check_parser(parser)
+    parser, chunk_size, chunk_overlap = _profiled(parser, chunk_size,
+                                                  chunk_overlap)
     doc = pymupdf.open(path)
     try:
         try:
@@ -490,6 +492,24 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
 def _check_parser(parser: str) -> None:
     if parser not in PARSERS:
         raise ValueError(f"unknown parser {parser!r}; known: {PARSERS}")
+
+
+def _profiled(parser: str, chunk_size: int, chunk_overlap: int
+              ) -> tuple[str, int, int]:
+    """The options the ingest profile allows (P02.M01.S02.T03): under
+    `baseline` (the default) an experimental parser or chunk size is
+    ignored with a warning — one flag returns ingest to the proven
+    PyMuPDF 800/120 until a structural profile passes its eval."""
+    from .settings import get_settings
+
+    proven = (DEFAULT_PARSER, CHUNK_SIZE, CHUNK_OVERLAP)
+    asked = (parser, chunk_size, chunk_overlap)
+    if asked == proven or get_settings().ingest_profile != "baseline":
+        return asked
+    log.warning("baseline ingest profile: parser=%s chunk=%d/%d ignored, "
+                "using %s %d/%d (BASILISK_INGEST_PROFILE=experimental allows "
+                "it)", *asked, *proven)
+    return proven
 
 
 @dataclass(frozen=True)
@@ -913,6 +933,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     """
     adapter = resolve_adapter(domain)
     _check_parser(parser)
+    parser, _, _ = _profiled(parser, CHUNK_SIZE, CHUNK_OVERLAP)
     if not _SOURCE_ID_RE.match(doc_id):
         raise ValueError(f"doc_id must match {_SOURCE_ID_RE.pattern}, "
                          f"got {doc_id!r}")

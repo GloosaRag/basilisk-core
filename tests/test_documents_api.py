@@ -140,6 +140,19 @@ class DocumentsApiTest(unittest.TestCase):
         self.assertEqual(stages, [])
         self.assertEqual(len(self.eng.list_documents(context=in_notebook("nb-1"))), 1)
 
+    def test_re_upload_after_a_chunker_change_rebuilds_it(self):
+        """P02.M01.S02.T03: same bytes, another manifest -> rebuilt in
+        place, one document, the new version recorded."""
+        first, _ = self.upload()
+        with mock.patch.object(ingest, "chunker_version",
+                               return_value="recursive-v9"):
+            again, stages = self.upload()
+        self.assertTrue(again.created)
+        self.assertEqual(again.doc_id, first.doc_id)
+        self.assertEqual(stages, ["parsing", "embedding", "ready"])
+        (doc,) = self.eng.list_documents(context=in_notebook("nb-1"))
+        self.assertEqual(doc.chunker_version, "recursive-v9")
+
     def test_same_bytes_in_two_notebooks_are_two_documents(self):
         a, _ = self.upload(notebook="nb-1")
         b, _ = self.upload(notebook="nb-2")

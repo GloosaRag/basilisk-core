@@ -25,6 +25,9 @@ Env vars (all optional):
                           request (default 2000); later targets get the raw query;
                           0 = no limit
   BASILISK_TORCH_THREADS    torch intra-op threads; unset or 0 -> torch default
+  BASILISK_INGEST_PROFILE   baseline (default: PyMuPDF, 800/120) | experimental
+                          (lets Docling and other chunk sizes through); one
+                          switch back to the proven default (P02.M01.S02.T03)
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_EMBEDDING_MODEL = "intfloat/multilingual-e5-small"
+INGEST_PROFILES = ("baseline", "experimental")
 
 _TRUE = frozenset({"1", "true", "yes", "on"})
 _FALSE = frozenset({"0", "false", "no", "off"})
@@ -81,6 +85,7 @@ class Settings:
     translate_int8: bool = False  # opt-in: platform-dependent output
     translate_budget_ms: int = 2000  # 0: no budget
     torch_threads: int | None = None  # None: torch decides
+    ingest_profile: str = "baseline"  # INGEST_PROFILES
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
@@ -90,6 +95,9 @@ class Settings:
             value = getattr(self, name)
             if value is not None and value < 1:
                 raise ValueError(f"{name} must be >= 1 or None, got {value}")
+        if self.ingest_profile not in INGEST_PROFILES:
+            raise ValueError(f"ingest_profile must be one of {INGEST_PROFILES}, "
+                             f"got {self.ingest_profile!r}")
         if self.translate_budget_ms < 0:
             raise ValueError(
                 f"translate_budget_ms must be >= 0, got {self.translate_budget_ms}")
@@ -146,6 +154,8 @@ class Settings:
                 env.get("BASILISK_TRANSLATE_BUDGET_MS"), 2000) or 0,
             torch_threads=_env_int("BASILISK_TORCH_THREADS",
                                    env.get("BASILISK_TORCH_THREADS"), None) or None,
+            ingest_profile=(env.get("BASILISK_INGEST_PROFILE", "").strip().lower()
+                            or "baseline"),
         )
 
 

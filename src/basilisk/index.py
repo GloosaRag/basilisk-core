@@ -602,6 +602,19 @@ def _same_bytes(documents: dict[str, dict], notebook: str | None,
     return None
 
 
+def _same_manifest(entry: Mapping[str, Any],
+                   info: Mapping[str, Any] | None) -> bool:
+    """Whether a stored document was made the way `info` describes: the
+    same parser and chunker versions (P02.M01.S02.T03). A version missing
+    on either side counts as the same — documents stored before
+    provenance are not re-indexed en masse. Pure."""
+    for key in ("parser_version", "chunker_version"):
+        old, new = entry.get(key), (info or {}).get(key)
+        if old is not None and new is not None and old != new:
+            return False
+    return True
+
+
 def _rows_of(live, doc_id: str, notebook: str | None) -> list[int]:
     """Row positions of one document in a loaded build."""
     return [i for i, r in enumerate(live.rows)
@@ -637,9 +650,12 @@ def add_document(chunks: list[dict], *, notebook: str | None,
                  info: Mapping[str, Any] | None = None) -> IndexedDocument:
     """Index one document's chunks into the live index as a new build.
 
-    Idempotent by content: the same bytes (doc_sha256) in the same
-    notebook return the existing document with created=False and write
-    nothing. A doc id must be unique in the whole index (its language
+    Idempotent by content and manifest: the same bytes (doc_sha256) in
+    the same notebook, made by the same parser and chunker versions, return
+    the existing document with created=False and write nothing; made by
+    other versions, the document is rebuilt in place — its old rows go and
+    the new ones come in the same build switch (P02.M01.S02.T03). A doc id
+    must be unique in the whole index (its language
     and citations are keyed by it). `info` (title, domain, pages,
     warnings) is stored with the document for list_documents(). Only this document is encoded; a
     failure before the switch leaves the previous build serving.
@@ -651,7 +667,8 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     manifest, _ = _read_manifest_only(settings)
     known = _same_bytes(manifest.get("documents", {}), notebook, sha) \
         if manifest else None
-    if known is not None:  # cheap check before the slow encoding
+    if known is not None and _same_manifest(manifest["documents"][known], info):
+        # cheap check before the slow encoding
         return _document(known, manifest["documents"][known], created=False)
     if manifest and manifest.get("model") != settings.embedding_model:
         raise IndexFormatError(
@@ -666,9 +683,17 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         known = _same_bytes(documents, notebook, sha)
-        if known is not None:  # another writer added it meanwhile
+        if known is not None and _same_manifest(documents[known], info):
+            # another writer added it meanwhile
             return _document(known, documents[known], created=False)
-        old_rows = live.rows if live is not None else []
+        keep = list(range(len(live.rows))) if live is not None else []
+        languages = dict(manifest.get("languages", {})) if manifest else {}
+        if known is not None and live is not None:  # rebuilt: old rows go
+            drop = set(_rows_of(live, known, notebook))
+            keep = [i for i in keep if i not in drop]
+            del documents[known]
+            languages.pop(known, None)
+        old_rows = [live.rows[i] for i in keep] if live is not None else []
         if doc_id in documents or any(
                 r.metadata.get("sourcebook") == doc_id for r in old_rows):
             raise ValueError(f"add_document: doc id {doc_id!r} is already "
@@ -683,13 +708,14 @@ def add_document(chunks: list[dict], *, notebook: str | None,
                       for k, v in (info or {}).items()
                       if k in _DOCUMENT_INFO_KEYS})
         documents[doc_id] = entry
-        all_vectors = (np.vstack([live.vectors, vectors]) if live is not None
-                       else vectors)
+        all_vectors = (np.vstack([live.vectors[keep].reshape(len(keep), live.dim),
+                                  vectors]) if live is not None else vectors)
         _activate_build(
             settings, [*old_rows, *rows], all_vectors,
             list(manifest.get("books", [])) if manifest else [],
-            {**(manifest.get("languages", {}) if manifest else {}), doc_id: lang},
-            source="add-document", documents=documents)
+            {**languages, doc_id: lang},
+            source="replace-document" if known else "add-document",
+            documents=documents)
     try:  # after the switch: a model problem never affects the index
         ensure_translation_packs({doc_id: lang})
     except Exception as exc:

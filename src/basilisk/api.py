@@ -522,6 +522,17 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
                       output_tokens=u.output_tokens)
 
 
+def _current_manifest(doc: Any) -> bool:
+    """Whether a stored document was made by today's default parser and
+    chunker (a version unknown on an old document counts as current)."""
+    from .ingest import CHUNK_OVERLAP, CHUNK_SIZE, PARSER_VERSION, chunker_version
+
+    current = (PARSER_VERSION, chunker_version(CHUNK_SIZE, CHUNK_OVERLAP))
+    stored = (getattr(doc, "parser_version", None),
+              getattr(doc, "chunker_version", None))
+    return all(old is None or old == new for old, new in zip(stored, current, strict=True))
+
+
 def _doc_id(notebook: str, sha256: str) -> str:
     """Upload doc id: the same bytes in the same notebook keep one id; in
     another notebook they get another (ids are unique index-wide). Pure."""
@@ -923,7 +934,9 @@ class RagEngine:
         sha = hashlib.sha256(content).hexdigest()
         with _ingest_errors():
             for known in index.list_documents(req.notebook):
-                if known.sha256 == sha:
+                # The same bytes made by today's parser and chunker: no
+                # work. Other versions re-index it in place (P02.M01.S02.T03).
+                if known.sha256 == sha and _current_manifest(known):
                     return _document_info(known)
         report = progress or (lambda stage: None)
         report("parsing")

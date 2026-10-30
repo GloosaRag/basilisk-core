@@ -47,7 +47,7 @@ Books are **not** in the repo (copyright). For the D&D adapter, get them yoursel
 # 2. Models (encoder + MarianMT pairs) — once per machine; queries never download
 uv run basilisk models pull
 # 3. PDF -> JSONL chunks
-uv run basilisk ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter] [--parser docling: needs `uv sync --extra docling`, ~8 GB RAM; see docs/reports/parser-docling-vs-pymupdf.md]
+uv run basilisk ingest data/raw/YourBook.pdf --source-id yourbook   # [--domain dnd-5e] [--jev-matter] [--parser docling: needs `uv sync --extra docling`, BASILISK_INGEST_PROFILE=experimental, ~8 GB RAM; see docs/reports/parser-docling-vs-pymupdf.md]
 # 4. JSONL -> embeddings -> index build (few minutes); an index from <0.4: `basilisk index --migrate`
 uv run basilisk index data/processed/yourbook.jsonl
 # 5. Ask

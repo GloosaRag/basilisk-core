@@ -7,6 +7,16 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Keep the proven default (P02.M01.S02.T03).
+  - `BASILISK_INGEST_PROFILE=baseline` (the default) ignores any
+    experimental ingest option with a warning (Docling, another chunk
+    size) and returns ingest to PyMuPDF 800/120; `experimental` lets
+    them through.
+  - The same bytes in the same notebook are not re-indexed while their
+    parser and chunker versions match today's. When the versions differ,
+    the document is rebuilt in place in one build switch
+    (`add_document`, `RagEngine.ingest`); documents stored before
+    provenance are kept.
 - Domain units (P02.M01.S02.T02).
   - The D&D adapter recognises spells, monsters and magic items by how SRD
     prints them (`UnitPattern`, `unit_patterns`, `unit_lines`); a heading
