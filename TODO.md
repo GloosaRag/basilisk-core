@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M02.S01.T01 (server #52): common ParsedDocument and
+  PDF/DOCX/HTML/TXT/MD adapters; core format opt-in, exact pageless offsets
+  and ordinary/streamed line citations. Backend upload integration follows
+  separately in P02.M02.S01.T02.
 - `DONE` | P02.M03.S01.T01: explicit RulesetRef, source metadata, edition
   pre-filtering for vector/hybrid/per-book/fan-out, isolated lexical caches,
   explicit comparison and no-generation refusal for empty rules evidence.

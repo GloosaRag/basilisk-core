@@ -515,3 +515,34 @@ retrieval and existing indexes retain their prior behavior. Comparison is an
 explicit retrieval permission, not the later structured comparison-answer
 feature. No D&D edition enum is hard-coded into the domain-agnostic core.
 
+## 7. Explicit document parser contract (P02.M02.S01.T01)
+
+Context: PDF ingestion is measured and must remain unchanged, while new
+formats need structural locators without fabricated PDF pages.
+
+Decision: `basilisk.api.parse_document` dispatches explicit-format bytes to
+PDF/DOCX/HTML/TXT/MD adapters returning the same immutable ParsedDocument.
+Blocks identify exact slices of its text and carry section paths, real page
+geometry when applicable, or line/element locators otherwise. PDF extraction
+reuses the existing cleaning, layout and domain-unit helpers. The proven PDF
+ingest/chunk path remains the default; new formats are explicitly opted into
+through core IngestRequest.format.
+
+Pageless ingest splits blocks with inherited structure and preserves offsets
+against the parsed text. Index rows keep null page/page_label/bbox values;
+the shared prompt/citation resolver uses `[source, lines.start-end]` for both
+ordinary and streamed answers. Parser/format/chunker versions participate in
+re-upload idempotency. No second document registry or retrieval pipeline is
+introduced.
+
+Safety: no URL fetching, ZIP extraction, external XML entities or execution
+of active markup. Source/expanded bytes, text, blocks, XML nodes and markup
+depth/events are bounded; cancellation is checked during parsing. Complex
+structure is kept or explicitly reported as lossy. Process-level isolation
+and HTTP MIME/capability integration remain backend responsibilities (T02).
+
+Verification: fresh SRD 5.1 ingestion produced a byte-identical 2643-row JSONL
+after this change; the existing PDF index and retrieval baseline were not
+modified. New-format tests use real in-memory documents and exercise the
+same facade, index and citation pipeline.
+

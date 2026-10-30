@@ -912,7 +912,7 @@ class IngestResult:
     doc_id: str
     sha256: str
     title: str
-    pages: int
+    pages: int | None
     chunks: list[dict]
     # Codes for the UI: PARTLY_SCANNED (some pages are scans/OCR layers),
     # FEW_TEXT_PAGES (most pages had too little text to index).
@@ -924,14 +924,80 @@ class IngestResult:
     edition: str | None = None
     content_revision: str | None = None
     rules_pack_version: str | None = None
+    format: str = "pdf"
+
+
+def _ingest_pageless(data: bytes, *, format, domain: str, doc_id: str,
+                      title: str | None, ruleset: RulesetRef | None) -> IngestResult:
+    """Chunks of a normalized parsed document, with real line locators."""
+    from array import array
+    from bisect import bisect_right
+
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+    from .parsers import (
+        TEXT_CHUNKER_VERSION,
+        DocumentParseError,
+        EmptyParseError,
+        parse_document,
+    )
+
+    if ruleset is not None and ruleset.system != domain:
+        raise ValueError("ruleset system must match the source domain")
+    try:
+        parsed = parse_document(data, format=format, domain=domain)
+    except EmptyParseError as exc:
+        raise EmptyDocumentError(str(exc)) from None
+    except DocumentParseError as exc:
+        raise UnsupportedFormatError(str(exc)) from None
+    ref = ruleset or RulesetRef(system=domain)
+    sha = hashlib.sha256(data).hexdigest()
+    label = (title or "").strip() or doc_id
+    splitter = RecursiveCharacterTextSplitter(chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP, add_start_index=True, strip_whitespace=False)
+    chunks = []
+    # One prefix scan: avoid counting all preceding lines again for every chunk.
+    line_starts = array("Q")
+    offset = 0
+    for line in parsed.text.splitlines(keepends=True):
+        line_starts.append(offset)
+        offset += len(line)
+    for block in parsed.blocks:
+        cancel.check("ingest")
+        for piece in splitter.create_documents([block.text]):
+            start = block.char_start + int(piece.metadata["start_index"])
+            end = start + len(piece.page_content)
+            if start < block.char_start or parsed.text[start:end] != piece.page_content:
+                raise UnsupportedFormatError("parser chunk offsets could not be preserved")
+            digest = hashlib.sha256(
+                f"{sha}\x1f{start}\x1f{piece.page_content}".encode()).hexdigest()[:12]
+            chunks.append({"schema": CHUNK_SCHEMA, "text": piece.page_content,
+                "system": domain, "sourcebook": doc_id, "doc_id": doc_id,
+                "doc_sha256": sha, "source_version": sha, "title": label,
+                "chunk_id": f"{doc_id}-l{start}-{digest}", "page": None,
+                "page_index": None, "page_label": None, "bbox": [],
+                "bbox_convention": None, "page_type": "Content",
+                "char_start": start, "char_end": end,
+                "section_path": list(block.section_path),
+                "line_start": bisect_right(line_starts, start),
+                "line_end": bisect_right(line_starts, max(start, end - 1)),
+                "locator": block.locator, "format": format,
+                "parser_version": parsed.parser_version,
+                "chunker_version": TEXT_CHUNKER_VERSION, **ref.model_dump()})
+    return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=None,
+        chunks=chunks, warnings=parsed.warnings, source_version=sha,
+        parser_version=parsed.parser_version, chunker_version=TEXT_CHUNKER_VERSION,
+        edition=ref.edition, content_revision=ref.content_revision,
+        rules_pack_version=ref.rules_pack_version, format=format)
 
 
 def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     doc_id: str, title: str | None = None,
                     allow_scanned: bool = False,
                     parser: str = DEFAULT_PARSER,
-                    ruleset: RulesetRef | None = None) -> IngestResult:
-    """Parse one uploaded document into schema-3 chunks — no global paths,
+                    ruleset: RulesetRef | None = None,
+                    format: str = "pdf") -> IngestResult:
+    """Parse one explicit-format upload into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
     The format is judged by the bytes, never the file name. sha256 is of
@@ -945,11 +1011,16 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     """
     adapter = resolve_adapter(domain)
     _check_parser(parser)
+    if format != "pdf" and parser != DEFAULT_PARSER:
+        raise ValueError("parser selection is supported only for PDF input")
     parser, _, _ = _profiled(parser, CHUNK_SIZE, CHUNK_OVERLAP)
     if not _SOURCE_ID_RE.match(doc_id):
         raise ValueError(f"doc_id must match {_SOURCE_ID_RE.pattern}, "
                          f"got {doc_id!r}")
     data = source if isinstance(source, bytes) else Path(source).read_bytes()
+    if format != "pdf":
+        return _ingest_pageless(data, format=format, domain=adapter.id, doc_id=doc_id,
+                                title=title, ruleset=ruleset)
     if _PDF_MAGIC not in data[:_PDF_MAGIC_WINDOW]:
         raise UnsupportedFormatError("not a PDF (only PDF is supported)")
     sha = hashlib.sha256(data).hexdigest()

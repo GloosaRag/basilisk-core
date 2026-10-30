@@ -162,3 +162,18 @@ from commits and docs keep pointing at the right entry.
     If two retrieved editions/revisions share the same source/page marker,
     citation resolution marks it invalid rather than attributing it to the
     first version. Unique version-aware comparison markers remain future work.
+
+19. **Parser fidelity is bounded and format-specific (P02.M02.S01.T01).**
+    DOCX parses the main UTF-8 WordprocessingML body and preserves headings
+    and table rows/cells. Nested tables are flattened in order with an
+    explicit warning; merged cells and unsupported structures are reported.
+    Embedded images/objects are not OCRed or executed. Strict-namespace OOXML,
+    headers/footers and custom style inheritance are not resolved.
+    HTML yields plain text, not HTML safe for arbitrary innerHTML rendering;
+    dropped active content and flattened/incomplete tables produce warnings.
+    TXT/Markdown require UTF-8 (an optional BOM is removed); offsets refer to
+    decoded text. Unsupported encodings are errors, not silent replacements.
+    Pageless citations use line ranges; several chunks on one very long line
+    share that line locator, like several PDF chunks sharing one page.
+    Backend upload integration and worker limits for new formats are handled
+    in P02.M02.S01.T02; these APIs alone do not expose an HTTP upload path.

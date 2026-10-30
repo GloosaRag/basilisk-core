@@ -399,6 +399,8 @@ def _tag(c: dict) -> str:
     meta = c.get("metadata", {}) or {}
     src = meta.get("sourcebook", c.get("sourcebook", "?"))
     page = meta.get("page", c.get("page", "?"))
+    if page is None and meta.get("line_start") is not None:
+        return f"[{src}, lines.{meta['line_start']}-{meta['line_end']}]"
     return f"[{src}, p.{page}]"
 
 
@@ -474,6 +476,9 @@ def build_answer_prompts(query: str, contexts: list[dict],
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query, answer_lang)}{extra}")
+    if any((c.get("metadata") or {}).get("line_start") is not None for c in pack.used):
+        user_prompt += (" Cite pageless documents using their provided lines markers; "
+                        "never invent pages.")
     if ruleset is not None:
         mode = ("Compare the known editions explicitly. Attribute each rule to its edition; "
                 "do not blend incompatible editions. If a citation marker identifies "

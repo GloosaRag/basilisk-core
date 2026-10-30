@@ -7,6 +7,12 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Shared parser contract for PDF, DOCX, HTML, TXT and Markdown
+  (P02.M02.S01.T01): immutable ParsedDocument blocks with exact offsets,
+  structural locators and warnings; bounded archive/XML/HTML processing,
+  active-content removal and strict UTF-8. Explicit-format core ingestion
+  indexes pageless documents with real line citations in ordinary and
+  streamed answers; default PDF parsing and chunking remain unchanged.
 - Explicit ruleset selection (P02.M03.S01.T01): frozen `RulesetRef` with
   independent system, edition, publication revision and executable rules
   pack version. Source metadata is never inferred from adapter defaults,

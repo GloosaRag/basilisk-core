@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # What a passage header looks like in the CONTEXT and in answers.
-MARKER = re.compile(r"\[([^\[\],\n]{1,80}),\s*p\.?\s*(\d{1,5})\]")
+MARKER = re.compile(r"\[([^\[\],\n]{1,80}),\s*(?:p\.?\s*(\d{1,5})|"
+                    r"lines?\.?\s*(\d{1,8})(?:\s*[-–]\s*(\d{1,8}))?)\]")
 SEPARATOR_LINE = re.compile(r"^\s*-{3,}\s*$", re.MULTILINE)
 QUOTE_CHARS = 200
 
@@ -34,7 +35,7 @@ class Citation:
     chunk_id: str | None
     source_id: str
     title: str  # display name of the source (the id until books get titles)
-    page_label: str
+    page_label: str | None
     section: str | None
     quote: str  # the passage's opening, for hover / verification
     bbox: list[list[float]] | None
@@ -52,6 +53,9 @@ class Citation:
     rules_pack_version: str | None = None
     bbox_convention: str | None = None
     acl_scope: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    locator: str | None = None
 
 
 def neutralize(text: str) -> str:
@@ -62,7 +66,8 @@ def neutralize(text: str) -> str:
     following text to another source. Brackets become parentheses and
     separator lines become spaced dashes; ordinary text is untouched.
     """
-    text = MARKER.sub(lambda m: f"({m.group(1)}, p. {m.group(2)})", text)
+    text = MARKER.sub(lambda m: (f"({m.group(1)}, p. {m.group(2)})" if m.group(2)
+                      else f"({m.group(1)}, lines. {m.group(3)}-{m.group(4) or m.group(3)})"), text)
     return SEPARATOR_LINE.sub("- - -", text)
 
 
@@ -75,9 +80,14 @@ def _key(hit: dict[str, Any]) -> tuple[str, str] | None:
     meta = hit.get("metadata") or {}
     source = meta.get("sourcebook", hit.get("sourcebook"))
     page = meta.get("page", hit.get("page"))
-    if source is None or page is None:
+    if source is None:
         return None
-    return str(source).strip().lower(), str(page)
+    if page is not None:
+        return str(source).strip().lower(), str(page)
+    start, end = meta.get("line_start"), meta.get("line_end")
+    if not isinstance(start, int) or not isinstance(end, int) or start < 1 or end < start:
+        return None
+    return str(source).strip().lower(), f"lines:{start}-{end}"
 
 
 def _version_identity(passage: dict[str, Any]) -> tuple[Any, ...]:
@@ -107,7 +117,9 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
     seen: set[tuple[str, str]] = set()  # one citation per passage page
     for m in MARKER.finditer(answer):
         marker = m.group(0)
-        key = (m.group(1).strip().lower(), m.group(2))
+        position = (m.group(2) if m.group(2) is not None else
+                    f"lines:{int(m.group(3))}-{int(m.group(4) or m.group(3))}")
+        key = (m.group(1).strip().lower(), position)
         if key in seen:
             continue
         seen.add(key)
@@ -127,7 +139,8 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             source_id=str(meta.get("sourcebook", m.group(1).strip())),
             title=str(meta.get("title") or meta.get("sourcebook")
                       or m.group(1).strip()),
-            page_label=str(meta.get("page_label") or m.group(2)),
+            page_label=(str(meta.get("page_label") or m.group(2))
+                        if page is not None else None),
             section=meta.get("section"),
             quote=_quote(str(hit.get("text") or "")),
             bbox=[list(map(float, b)) for b in bbox] if bbox else None,
@@ -142,7 +155,8 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             content_revision=meta.get("content_revision"),
             rules_pack_version=meta.get("rules_pack_version"),
             bbox_convention=meta.get("bbox_convention"),
-            acl_scope=meta.get("acl_scope")))
+            acl_scope=meta.get("acl_scope"), line_start=meta.get("line_start"),
+            line_end=meta.get("line_end"), locator=meta.get("locator")))
     return found, invalid
 
 

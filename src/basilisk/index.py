@@ -243,7 +243,8 @@ _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
                    "char_end", "bbox", "title", "section_path",
                    "bbox_convention", "source_version", "parser_version",
                    "chunker_version", "edition", "unit_type",
-                   "content_revision", "rules_pack_version")
+                   "content_revision", "rules_pack_version", "line_start",
+                   "line_end", "locator", "format")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -555,12 +556,13 @@ class IndexedDocument:
     edition: str | None = None
     content_revision: str | None = None
     rules_pack_version: str | None = None
+    format: str = "pdf"
 
 
 # Manifest fields a caller may attach to a document (add_document info).
 _DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings",
                        "source_version", "parser_version", "chunker_version",
-                       "edition", "content_revision", "rules_pack_version")
+                       "edition", "content_revision", "rules_pack_version", "format")
 
 
 def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
@@ -576,7 +578,8 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            chunker_version=entry.get("chunker_version"),
                            edition=entry.get("edition"),
                            content_revision=entry.get("content_revision"),
-                           rules_pack_version=entry.get("rules_pack_version"))
+                           rules_pack_version=entry.get("rules_pack_version"),
+                           format=entry.get("format", "pdf"))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
@@ -617,7 +620,7 @@ def _same_manifest(entry: Mapping[str, Any],
         old, new = entry.get(key), (info or {}).get(key)
         if old is not None and new is not None and old != new:
             return False
-    for key in ("domain", "edition", "content_revision", "rules_pack_version"):
+    for key in ("domain", "edition", "content_revision", "rules_pack_version", "format"):
         if key in (info or {}) and entry.get(key) != (info or {})[key]:
             return False
     return True

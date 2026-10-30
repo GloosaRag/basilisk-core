@@ -4,7 +4,7 @@ Local multilingual **RAG core engine** with domain adaptations on top. The core 
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline working (web app: `basilisk-server` + `basilisk-client`). Retrieval core is measured and stable (41 eval queries, 178 unit tests, zero-regression harness).
+Status: core pipeline working (web app: `basilisk-server` + `basilisk-client`). Retrieval core is measured with 41 eval queries, a unit regression suite and a zero-regression harness.
 
 ## Why a core, not another chatbot
 
@@ -92,6 +92,39 @@ it does not establish a normative edition. Existing indexes are readable and
 are not relabelled automatically. Re-upload/re-ingest with verified metadata
 to make an ambiguous source eligible for rules queries.
 
+### Document parsers
+
+The core API supports explicit `pdf`, `docx`, `html`, `txt` and `md` formats:
+
+```python
+from basilisk.api import IngestRequest, parse_document
+
+parsed = parse_document(content, format="docx")
+document = engine.ingest(
+    IngestRequest(notebook=notebook_id, format="docx"),
+    content,
+    context=authorized_context,
+)
+```
+
+Every parser returns a frozen `ParsedDocument` with blocks, exact character
+offsets, structural locators, parser version and warnings. Offsets address
+`ParsedDocument.text`: TXT/Markdown retain decoded UTF-8 text including CRLF;
+DOCX/HTML/PDF expose normalized text. DOCX headings and table cells survive;
+HTML becomes plain text with active content removed and no fetched links.
+Pageless documents use one-based line markers such as `[source, lines.2-4]`
+and null page labels, including streaming citations.
+
+`ParserLimits` bounds source bytes, archive expansion, text, block counts,
+XML nodes and markup depth/events. DOCX uses stored/deflated ZIP members and
+UTF-8 OOXML; DTD/entities and unsupported compression are rejected. Complex
+or flattened structure is reported in warnings. PDF ingestion continues to
+use the proven PyMuPDF 800/120 path by default.
+
+These are core parser capabilities (P02.M02.S01.T01). Exposing the formats in
+the backend upload, Source.type and UI capabilities is the next task,
+P02.M02.S01.T02; the deployed server's pinned core is not changed here.
+
 Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
 unknown domain · 3 index not ready · 4 missing API key.
 
@@ -104,7 +137,7 @@ Web: this repo is the core only. The web app lives in separate repos —
 - `evals/run.py` — $0 retrieval harness: needles hit/rank + SAME/BETTER/REGRESSION vs `evals/baseline.json`.
 - CI `eval` workflow runs that harness on every change to `src/`, `evals/` or the lock: official SRD 5.1 (hash-checked) → `basilisk models pull` → ingest → index → scoped + all. A REGRESSION or a changed index fingerprint fails it.
 - `scripts/eval_lang_gap.py`, `scripts/eval_translation.py` — language-gap diagnostics.
-- `uv run python -m unittest discover -s tests` — **342 tests**, must stay green. Rule: fix nothing silently — report failures first.
+- `uv run python -m unittest discover -s tests` — full regression suite, must stay green. Verification counts are recorded in `docs/verification/`.
 
 ## Project layout
 

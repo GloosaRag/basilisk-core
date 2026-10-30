@@ -57,6 +57,16 @@ from .llm import (
     prompt_version,
     refusal,
 )
+from .parsers import (
+    DocumentFormat,
+    DocumentParseError,
+    EmptyParseError,
+    ParsedBlock,
+    ParsedDocument,
+    ParseLimitError,
+    ParserLimits,
+    parse_document,
+)
 from .pipeline import (
     QueryOptions,
     Retrieval,
@@ -247,6 +257,9 @@ class Hit(_Model):
     edition: str | None = None
     content_revision: str | None = None
     rules_pack_version: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    locator: str | None = None
     score: float
 
 
@@ -304,7 +317,7 @@ class Citation(_Model):
     chunk_id: str | None
     source_id: str
     title: str
-    page_label: str
+    page_label: str | None
     section: str | None = None
     quote: str
     bbox: list[list[float]] | None = None
@@ -321,6 +334,9 @@ class Citation(_Model):
     rules_pack_version: str | None = None
     bbox_convention: str | None = None
     acl_scope: str | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+    locator: str | None = None
 
 
 class AskResult(SearchResult):
@@ -407,6 +423,7 @@ class IngestRequest(_Model):
     title: str | None = Field(default=None, max_length=255)  # e.g. file name
     allow_scanned: bool = False
     ruleset: RulesetRef | None = None
+    format: DocumentFormat = "pdf"
 
 
 class DocumentInfo(_Model):
@@ -432,6 +449,7 @@ class DocumentInfo(_Model):
     edition: str | None = None
     content_revision: str | None = None
     rules_pack_version: str | None = None
+    format: DocumentFormat = "pdf"
     acl_scope: str | None = None
 
 
@@ -520,7 +538,8 @@ def _citation(c: citations.Citation) -> Citation:
                     content_revision=c.content_revision,
                     rules_pack_version=c.rules_pack_version,
                     bbox_convention=c.bbox_convention,
-                    acl_scope=c.acl_scope)
+                    acl_scope=c.acl_scope, line_start=c.line_start,
+                    line_end=c.line_end, locator=c.locator)
 
 
 def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
@@ -550,12 +569,15 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
                       output_tokens=u.output_tokens)
 
 
-def _current_manifest(doc: Any, ruleset: RulesetRef | None = None) -> bool:
+def _current_manifest(doc: Any, ruleset: RulesetRef | None = None,
+                      format: DocumentFormat = "pdf") -> bool:
     """Whether a stored document was made by today's default parser and
     chunker (a version unknown on an old document counts as current)."""
     from .ingest import CHUNK_OVERLAP, CHUNK_SIZE, PARSER_VERSION, chunker_version
+    from .parsers import TEXT_CHUNKER_VERSION, parser_version
 
-    current = (PARSER_VERSION, chunker_version(CHUNK_SIZE, CHUNK_OVERLAP))
+    current = ((PARSER_VERSION, chunker_version(CHUNK_SIZE, CHUNK_OVERLAP))
+               if format == "pdf" else (parser_version(format), TEXT_CHUNKER_VERSION))
     stored = (getattr(doc, "parser_version", None),
               getattr(doc, "chunker_version", None))
     if ruleset is not None and any(getattr(doc, key, None) != value
@@ -583,6 +605,7 @@ def _document_info(d: Any) -> DocumentInfo:
         edition=getattr(d, "edition", None),
         content_revision=getattr(d, "content_revision", None),
         rules_pack_version=getattr(d, "rules_pack_version", None),
+        format=getattr(d, "format", "pdf"),
         acl_scope=("library" if d.notebook is None
                    else f"notebook:{d.notebook}"))
 
@@ -715,6 +738,8 @@ def _hit(h: dict[str, Any]) -> Hit:
                system=meta.get("system"), edition=meta.get("edition"),
                content_revision=meta.get("content_revision"),
                rules_pack_version=meta.get("rules_pack_version"),
+               line_start=meta.get("line_start"), line_end=meta.get("line_end"),
+               locator=meta.get("locator"),
                score=float(h.get("score") or 0.0))
 
 
@@ -977,7 +1002,8 @@ class RagEngine:
                 # The same bytes made by today's parser and chunker: no
                 # work. Other versions re-index it in place (P02.M01.S02.T03).
                 if known.sha256 == sha and known.domain == domain \
-                        and _current_manifest(known, req.ruleset):
+                        and known.format == req.format \
+                        and _current_manifest(known, req.ruleset, req.format):
                     return _document_info(known)
         report = progress or (lambda stage: None)
         report("parsing")
@@ -986,7 +1012,7 @@ class RagEngine:
                                      doc_id=_doc_id(req.notebook, sha),
                                      title=req.title,
                                      allow_scanned=req.allow_scanned,
-                                     ruleset=req.ruleset)
+                                     ruleset=req.ruleset, format=req.format)
         report("embedding")
         with _ingest_errors(), cancel_scope(cancel):
             check_cancel("index")
@@ -999,7 +1025,8 @@ class RagEngine:
                       "chunker_version": parsed.chunker_version,
                       "edition": parsed.edition,
                       "content_revision": parsed.content_revision,
-                      "rules_pack_version": parsed.rules_pack_version})
+                      "rules_pack_version": parsed.rules_pack_version,
+                      "format": parsed.format})
         report("ready")
         return _document_info(doc)
 
@@ -1212,10 +1239,13 @@ __all__ = [
     "Credentials",
     "DeadlineExceededError",
     "Diagnostics",
+    "DocumentFormat",
     "DocumentInfo",
     "DocumentNotFoundError",
+    "DocumentParseError",
     "DomainInfo",
     "EmptyDocumentError",
+    "EmptyParseError",
     "ExecutionBudget",
     "ExecutionContext",
     "HistoryTurn",
@@ -1225,6 +1255,10 @@ __all__ = [
     "IngestRequest",
     "IngestStage",
     "MissingCredentialsError",
+    "ParseLimitError",
+    "ParsedBlock",
+    "ParsedDocument",
+    "ParserLimits",
     "Ports",
     "ProviderError",
     "RagEngine",
@@ -1245,4 +1279,5 @@ __all__ = [
     "UnknownDomainError",
     "UnsupportedDocumentError",
     "WarmupReport",
+    "parse_document",
 ]
