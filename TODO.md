@@ -191,8 +191,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
   metadata before they participate in rules mode.
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
   Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
-- `TODO` | Term glossary per adapter for translation (KNOWN_ISSUES #12,
-  TZ D1.4: >= 300 reviewed uk/ru/en terms)
+- `DONE` | P02.M03.S01.T02: immutable versioned per-adapter glossary,
+  protected MT, lexical expansion and public term lookup; golden terminology
+  seed uk/ru/en. Expanded vocabulary (legacy D1.4: >=300 reviewed terms)
+  remains a separate content-review backlog, not a claim about this seed.
 - `TODO` | Needs the maintainer's OK (re-index / baseline): C4.8 document
   stream chunking, C4.10 e5 `passage:` A/B, D1.3 SRD 5.2 + editions,
   D1.5 golden set v2, int8 golden run on x86

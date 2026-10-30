@@ -16,6 +16,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
+from basilisk.glossary import Glossary
+
 # Core-owned taxonomies: the pipeline branches on these labels, so an
 # adapter must describe every one of them and may not invent new ones.
 INTENT_LABELS = ("list_all", "factual", "procedural", "out_of_scope",
@@ -185,6 +187,7 @@ class DomainAdapter:
     # "Senses ..." line). Metadata only; chunk text never changes.
     unit_patterns: tuple[UnitPattern, ...] = ()
     unit_lines: str | None = None
+    glossary: Glossary | None = None
 
     def __post_init__(self) -> None:
         if not _ID_RE.match(self.id or ""):

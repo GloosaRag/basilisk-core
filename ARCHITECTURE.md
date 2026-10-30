@@ -546,3 +546,23 @@ after this change; the existing PDF index and retrieval baseline were not
 modified. New-format tests use real in-memory documents and exercise the
 same facade, index and citation pipeline.
 
+### P02.M03.S01.T02 — Versioned domain terminology
+
+Context: general MT paraphrases domain names, and script-based carry_terms
+cannot recover a canonical name the user never supplied. Decision: immutable
+Glossary/GlossaryTerm values belong to DomainAdapter. Longest, whole-phrase
+matching protects separate named entities; MT sees only surrounding prose,
+then target labels are restored. Lexical expansion appends canonical labels
+without modifying corpus text, vectors, raw gate input or answer questions.
+The standard service's translation cache includes glossary version and a
+content fingerprint; BM25 corpus caches remain independent of query aliases.
+Explicit injected Translators retain their existing terminology ownership.
+
+An automatic synonym model was rejected: it can conflate specific spells.
+The adapter seed is four concepts, not a claim of complete reviewed terms.
+TermInfo provides vocabulary and source references without generating rules.
+Existing downstream consumers get optional DomainInfo metadata; corpus calls
+retain their authorization scope. Budget and cancellation checks apply between
+MT segments. Measured SRD golden: PASS25/FAIL14, SAME36/BETTER3/REGRESSION0
+(previous PASS24/FAIL15, SAME37/BETTER2/REGRESSION0), baseline unchanged.
+

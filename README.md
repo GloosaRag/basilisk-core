@@ -28,6 +28,12 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
 - **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50). Since 0.4 the index is a versioned snapshot (`vectors.npy` + chunk rows) served from memory: ~2 ms p50 / 5 ms p95 per search at 10k chunks, vs 123 / 155 ms for the old Chroma read at 2.6k. Builds switch atomically; a failed build leaves the previous one serving.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
+- **Versioned domain vocabulary.** The standard translator protects known
+  term names around MT; lexical queries keep the original plus canonical
+  aliases. `RagEngine.explain_term(term, domain=...)` returns public labels
+  and source references. `list_domains()` reports `glossary_version`.
+  The D&D seed covers Fireball, Delayed Blast Fireball, advantage and grapple
+  in uk/ru/en; RU/UK labels are search aliases, not official translations.
 - **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§5. Don't retry blindly.
 
 ## Quickstart (first answer in ~10 minutes)

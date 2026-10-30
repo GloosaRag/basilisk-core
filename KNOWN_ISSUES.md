@@ -102,8 +102,14 @@ from commits and docs keep pointing at the right entry.
     (`Як працює захоплення (grapple)?`), `carry_terms()` re-attaches it
     to the translation — the SRD Grappling page returns to the top-3 (was:
     Services / Profession / Legal pages). Without such a hint the
-    paraphrase still misses. Planned: per-adapter term glossary applied
-    before/after translation, measured with `scripts/eval_lang_gap.py`.
+    paraphrase can still miss outside the small glossary seed. Since
+    P02.M03.S01.T02, the standard translator protects known names around MT
+    and expands lexical queries using versioned adapter vocabulary. Four
+    concepts are covered; this is not a complete or officially translated
+    rulebook dictionary. Injected Translators own their terminology policy.
+    Term lookup explains vocabulary/source identity, not mechanical rules
+    across editions. The current SRD-only corpus cannot measure the old
+    RU-handbook cleric recall gap.
 
 13. **Matter scan: rules by default, Jev only on request (2026-10-25).**
     A rule-based scan (`heuristic_page_type`) tags boundary pages

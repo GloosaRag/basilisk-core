@@ -9,6 +9,7 @@ in every indexed chunk and in evals/golden_qa.json.
 
 from __future__ import annotations
 
+from basilisk.adapters.dnd5e_glossary import GLOSSARY
 from basilisk.domain import (
     DomainAdapter,
     GroundingPolicy,
@@ -22,6 +23,7 @@ ADAPTER = DomainAdapter(
            "ru": "Правила D&D 5e"},
     version="1",
     query_languages=("uk", "ru", "en"),
+    glossary=GLOSSARY,
     answer_role="You are a Dungeon Master's assistant.",
     answer_style=(
         "Keep game terms (e.g. Fireball, Advantage) in English, adding a "

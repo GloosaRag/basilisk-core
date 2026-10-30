@@ -27,6 +27,7 @@ import numpy as np
 from . import cancel, diagnostics
 from ._cache import KeyedCache
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
+from .glossary import Glossary
 from .index import UNKNOWN_LANG
 from .rulesets import RulesetRef
 from .settings import get_settings
@@ -113,6 +114,9 @@ def _retrieval_text(query: str, system: str | None, path: str) -> str:
     """
     adapters = ([resolve_adapter(system)] if system is not None
                 else list_adapters())
+    if path == "lexical" and system is not None and adapters[0].glossary:
+        glossary = adapters[0].glossary
+        query = glossary.expand(query, glossary.lexical_language)
     if not adapters or not all(getattr(a.stopwords, path) for a in adapters):
         return query
     return _content_words(query, _keep_words(system))
@@ -520,7 +524,8 @@ def carry_terms(query: str, translated: str) -> str:
 
 def query_variants(query: str, query_lang: str, target_langs: list[str],
                    translator: Translator, budget_ms: int = 0,
-                   clock: Callable[[], float] = time.monotonic) -> list[str]:
+                   clock: Callable[[], float] = time.monotonic, *,
+                   glossary: Glossary | None = None) -> list[str]:
     """One retrieval text per target lang, same order as target_langs. Pure
     given translator and clock (stub both in tests); notes the searched
     texts and raw fallbacks into the request's trace, if one is active.
@@ -534,6 +539,13 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
     making the request wait for another model.
     """
     deadline = clock() + budget_ms / 1000 if budget_ms > 0 else None
+
+    def translate_prose(text: str, src: str, tgt: str) -> str:
+        cancel.check("translate")
+        if deadline is not None and clock() >= deadline:
+            raise TimeoutError("translation budget spent")
+        return translator.translate(text, src, tgt)
+
     texts, skipped = [], []
     with diagnostics.stage("translate"):
         for lang in target_langs:
@@ -543,14 +555,24 @@ def query_variants(query: str, query_lang: str, target_langs: list[str],
                 skipped.append(lang)
                 continue
             try:
-                texts.append(translator.translate(query, query_lang, lang))
+                texts.append(glossary.translate(query, query_lang, lang,
+                                                 translate_prose)
+                             if glossary else translator.translate(
+                                 query, query_lang, lang))
+            except cancel.OperationCancelled:
+                raise
             except Exception:
                 texts.append(query)
+                if lang != query_lang:
+                    diagnostics.degrade("translate")
     if skipped:
         log.warning("translation budget of %d ms spent; raw query for: %s",
                     budget_ms, ", ".join(skipped))
     out = [carry_terms(query, t) if t and t != query else query
            for t in texts]
+    if glossary:
+        out = [glossary.expand(t, lang)
+               for lang, t in zip(target_langs, out, strict=True)]
     for lang, text in zip(target_langs, out, strict=True):
         diagnostics.note_query(lang, text)
         if lang != query_lang and text == query:
@@ -611,9 +633,15 @@ def fanout_search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
                             **flt.narrow(books).kwargs())
     groups = books_by_language(books, lang_map, query_lang)
     targets = list(groups)
-    tr = translator or create_translator()
+    # An injected Translator owns its terminology policy, as before. Only
+    # the standard service uses the adapter glossary implicitly.
+    glossary = (resolve_adapter(system).glossary
+                if system is not None and translator is None else None)
+    tr = translator or create_translator(
+        glossary_key=glossary.cache_key if glossary else None)
     texts = query_variants(query, query_lang, targets, tr,
-                           budget_ms=get_settings().translate_budget_ms)
+                           budget_ms=get_settings().translate_budget_ms,
+                           glossary=glossary)
     if all(t == query for t in texts):
         return _call_search(search_fn, query, store=store, k=k,
                             **flt.narrow(books).kwargs())

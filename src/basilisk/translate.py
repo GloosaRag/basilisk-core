@@ -89,7 +89,7 @@ _failed_lock = threading.Lock()
 
 # Translations of the same (text, src, tgt, beams, int8): regenerate and
 # retries of one question translate once. Only "translated" results.
-_results: KeyedCache[tuple[str, str, str, int | None, bool],
+_results: KeyedCache[tuple,
                      TranslationResult] = KeyedCache(maxsize=1024)
 _cache_stats = {"hits": 0, "misses": 0}
 
@@ -250,7 +250,8 @@ TranslateFn = Callable[[str, str, str], str]
 
 
 def translate_result(text: str, src: str, tgt: str,
-                     backend: TranslateFn | None = None) -> TranslationResult:
+                     backend: TranslateFn | None = None, *,
+                     glossary_key: str | None = None) -> TranslationResult:
     """translate() with its outcome. Never raises; on any non-"translated"
     status the text is the original (the multilingual encoder still
     retrieves on it)."""
@@ -278,7 +279,7 @@ def translate_result(text: str, src: str, tgt: str,
     tokenizer, model = cache
     settings = get_settings()
     key = (text, src_code, tgt_code, settings.translate_beams,
-           settings.translate_int8)
+           settings.translate_int8, glossary_key)
     hit = _results.get(key)
     _cache_stats["hits" if hit is not None else "misses"] += 1
     if hit is not None:
@@ -387,7 +388,8 @@ class Translator(Protocol):
     def translate(self, text: str, src: str, tgt: str) -> str: ...
 
 
-def create_translator(backend: TranslateFn | None = None) -> Translator:
+def create_translator(backend: TranslateFn | None = None, *,
+                      glossary_key: str | None = None) -> Translator:
     """Build the Translator interface.
 
     Default uses the module-level translate() which employs direct MarianMT
@@ -402,6 +404,17 @@ def create_translator(backend: TranslateFn | None = None) -> Translator:
             self._backend = backend
 
         def translate(self, text: str, src: str, tgt: str) -> str:
-            return translate(text, src, tgt, backend=self._backend)
+            result = translate_result(text, src, tgt, backend=self._backend,
+                                      glossary_key=glossary_key)
+            if glossary_key and src != tgt and result.status not in {
+                    "translated", "unchanged"}:
+                from . import diagnostics
+
+                diagnostics.degrade("translate")
+                # The segmented glossary caller must fall back to the
+                # complete original query, not assemble partially replaced
+                # prose after a model failure.
+                raise ValueError("glossary translation unavailable")
+            return result.text
 
     return _MarianMTTranslator(backend)

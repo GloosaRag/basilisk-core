@@ -411,6 +411,15 @@ class DomainInfo(_Model):
     # notice per UI language (D1.6); {} when the domain declares none.
     settings_schema: dict[str, Any] = Field(default_factory=dict)
     disclaimer: dict[str, str] = Field(default_factory=dict)
+    glossary_version: str | None = None
+
+
+class TermInfo(_Model):
+    id: str
+    labels: dict[str, str]
+    description: str
+    source: str
+    glossary_version: str
 
 
 class IngestRequest(_Model):
@@ -759,8 +768,18 @@ class RagEngine:
                            query_languages=list(a.query_languages),
                            grounding=a.grounding.value,
                            settings_schema=_plain(a.settings_schema),
-                           disclaimer=dict(a.disclaimer))
+                           disclaimer=dict(a.disclaimer),
+                           glossary_version=a.glossary.version if a.glossary else None)
                 for a in list_adapters()]
+
+    def explain_term(self, term: str, *, domain: str | None = None) -> TermInfo | None:
+        """Public domain vocabulary only; no corpus read or generated rules."""
+        glossary = resolve_adapter(domain).glossary
+        entry = glossary.explain(term) if glossary else None
+        return (TermInfo(id=entry.id, labels=entry.labels,
+                         description=entry.description, source=entry.source,
+                         glossary_version=glossary.version)
+                if glossary and entry else None)
 
     def status(self) -> Status:
         s = get_settings()
@@ -1275,6 +1294,7 @@ __all__ = [
     "StreamEvent",
     "StreamMeta",
     "StreamToken",
+    "TermInfo",
     "TokenUsage",
     "TraceContext",
     "UnknownDomainError",
