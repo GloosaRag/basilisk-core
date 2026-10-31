@@ -18,7 +18,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote
@@ -79,6 +79,15 @@ from .parsers import (
     ParseLimitError,
     ParserLimits,
     parse_document,
+)
+from .passage_gate import (
+    GateCapabilities,
+    GatePolicy,
+    GateResult,
+    JevPassageGate,
+    LocalThresholdGate,
+    NoOpPassageGate,
+    PassageGate,
 )
 from .pipeline import (
     QueryOptions,
@@ -602,6 +611,8 @@ class Ports:
     access_authorizer: Callable[[AccessRequest, ExecutionContext], bool] | None = None
     evidence_policy_provider: Callable[[ExecutionContext], EvidenceFilter] | None = None
     source_metadata_provider: Callable[[str, ExecutionContext], SourceMetadata] | None = None
+    passage_gate: PassageGate | None = None
+    gate_policy: GatePolicy = field(default_factory=GatePolicy)
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -1277,7 +1288,7 @@ class RagEngine:
             history=_turns(req), search_query=search_query,
             ruleset=req.ruleset, compare_editions=req.compare_editions,
             evidence_filters=self._filters(context, req.evidence_filter),
-            workspace=context.workspace)
+            workspace=context.workspace, passage_gate=p.passage_gate, gate_policy=p.gate_policy)
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
@@ -1966,7 +1977,8 @@ class RagEngine:
                    provider: LLMProvider | None = None) -> bool:
         evidence = (res.hits if provider is None else
                     pack_context(res.hits, context_budget(provider)).used)
-        return ((opts.ruleset is not None or opts.evidence_filters) and not evidence) or abstains(
+        return ((opts.ruleset is not None or opts.evidence_filters
+                 or opts.gate_policy.require_verification) and not evidence) or abstains(
             res.hits, resolve_adapter(domain_filter(opts.system)))
 
     @staticmethod
@@ -2012,17 +2024,24 @@ __all__ = [
     "EvidencePolicyError",
     "ExecutionBudget",
     "ExecutionContext",
+    "GateCapabilities",
+    "GatePolicy",
+    "GateResult",
     "HistoryTurn",
     "Hit",
     "IndexNotReadyError",
     "IngestError",
     "IngestRequest",
     "IngestStage",
+    "JevPassageGate",
+    "LocalThresholdGate",
     "MissingCredentialsError",
+    "NoOpPassageGate",
     "ParseLimitError",
     "ParsedBlock",
     "ParsedDocument",
     "ParserLimits",
+    "PassageGate",
     "Ports",
     "ProviderError",
     "PublicCorpusConflictError",

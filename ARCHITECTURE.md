@@ -818,3 +818,42 @@ must share the final post-stage boundary; no new ranking model is shipped by
 this task. This is preparatory implementation allowed on stable core contracts;
 P02.GATE still depends on backend tasks and is not declared passed here.
 
+### P03.M01.S01.T02 — PassageGate port (preparation)
+
+Context: existing Jev implements calibrated routes, per-passage errors and a
+20-second stage deadline. Alternative selectors need the same fail-safe and
+authorization boundary without moving intent/domain policy into retrieval.
+Decision: PassageGate.judge receives raw query and copied authorized candidates;
+GateCapabilities distinguishes semantic verification from relevance selection.
+JevPassageGate delegates to existing decide.gate/kept/status with unchanged
+thresholds, model and records. Legacy callbacks are wrapped; an explicit port
+takes precedence. NoOp reports off; explicit scorer/threshold selection reports
+degraded, never verification success. Neither satisfies an enabled STRICT gate.
+
+GatePolicy controls timeout (default20s, finite, at most120s) and optional trusted
+require_verification. The latter cannot be disabled in a request and refuses
+even for LOOSE generation when missing/off/failed. Existing optional gate-off
+behavior stays off; mandatory local STRICT screening remains independent.
+STANDARD failures preserve original pre-stage evidence, STRICT enabled gate
+failures refuse. Intent vocabulary stays in DomainAdapter.
+
+Adapters run with copied ContextVars and isolated hit copies in at most four
+worker slots without a pending queue. Parent cancellation propagates instead
+of becoming a fallback; child stage timeout degrades. Timed-out work retains
+capacity until completion, so repeated outages do not create unlimited workers.
+Late results/mutations are discarded; the canonical post-stage boundary still
+checks evidence identity/scope. Hard cancellation of native work is not claimed.
+Jev registers its inner provider futures in that permit group, so its existing
+shutdown(wait=False) cannot free capacity while descendants still run. Four
+retained groups bound default inner worker pools to16; existing _JEV_SLOTS also
+limits actual client calls to8. The inner deadline leaves min50ms/20% for partial
+record assembly before the outer watchdog. Fast judged passages survive a
+partial timeout; timed-out passages retain error records and are excluded.
+Direct decide.gate callers outside a port group keep the existing deadline.
+
+Alternatives rejected: treating a no-op as verified, interpreting arbitrary
+vector/BM25 scores on one default scale, unbounded background timeout threads,
+or weakening local screening when Jev is unavailable. Existing response/context
+wire contracts and backend pin stay unchanged. This is stable-contract core
+preparation; downstream issue closure still requires the phase/order decision.
+

@@ -7,6 +7,11 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- PassageGate port wrapping the existing Jev judge; explicit no-op/local
+  threshold adapters, bounded deadlines/concurrency and trusted verification
+  requirements (P03.M01.S01.T02 preparation). Optional failure preserves raw
+  evidence for STANDARD; missing required verification refuses. Local relevance
+  and disabled checks never report semantic verification success.
 - Conjunctive evidence constraints for visibility, exact source versions,
   ruleset and explicit applicability date (P03.M01.S01.T01 preparation).
   Trusted policy intersects requests before ranking/source planning and after

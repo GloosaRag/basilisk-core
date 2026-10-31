@@ -114,6 +114,7 @@ files = [
     "src/basilisk/corpora.py",
     "src/basilisk/lifecycle.py",
     "src/basilisk/evidence.py",
+    "src/basilisk/passage_gate.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

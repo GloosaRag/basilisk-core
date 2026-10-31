@@ -180,6 +180,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S01.T02: PassageGate port, existing Jev wrapper,
+  explicit no-op/local threshold adapters and bounded timeout/capability policy.
+  Preparation only; #18 and global P02.GATE remain open.
 - `REVIEW` | P03.M01.S01.T01: core implementation of conjunctive visibility,
   version, edition and date filters; pre-ranking views/cache identities and
   post-stage guards. Formal closure awaits the global P02.GATE (backend work

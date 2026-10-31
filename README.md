@@ -180,6 +180,39 @@ P03.M01.S01.T01 is prepared against stable core contracts. Formal verification
 status still depends on the global P02 gate, including its remaining backend
 tasks; this core implementation does not declare that phase gate passed.
 
+### Passage selection ports
+
+`Ports.passage_gate` accepts a `PassageGate`; default `None` wraps the existing
+Jev judge and thresholds through `JevPassageGate`. Existing `gate_fn`/`kept_fn`
+fixtures remain supported. An explicit port takes precedence over these legacy
+callbacks. All adapters receive the raw query and scoped/screened candidates.
+Intent taxonomy stays in `DomainAdapter`. Local screening is always enabled.
+
+`NoOpPassageGate` preserves candidates and reports `off`. `LocalThresholdGate`
+requires an explicit scorer and finite threshold; scores are not comparable
+across vector/BM25 models. It reports `degraded`, never a completed semantic
+verification. Failed scores are unjudged. Neither adapter satisfies an enabled
+STRICT verification gate. Jev failures preserve original evidence for STANDARD
+and refuse for STRICT; partial errors keep only judged, included passages.
+
+`GatePolicy(timeout_s=20, require_verification=False)` is trusted service
+configuration. Its deadline is bounded by request cancellation/deadline. A
+maximum of four adapter calls run per process with no pending queue; exhausted
+capacity degrades immediately. Late work keeps its slot until it ends and its
+output is discarded. Jev inner provider futures retain the same slot even
+after the adapter returns; a bounded assembly window preserves partial judged
+results before the watchdog. Direct legacy Jev calls keep their old behavior.
+No hard interruption of a native/provider call is claimed. Adapter workers
+inherit request context and get isolated candidate copies.
+
+Setting `require_verification=True` refuses when the request disables the gate,
+the selected adapter lacks verification capability or verification fails,
+including ordinary/streamed generation in a LOOSE domain. Without that service
+policy, the existing optional gate may be off, including in STRICT domains;
+its status stays `off`, while mandatory STRICT local screening still runs.
+No HTTP configuration fields, result wire fields or backend pin are changed.
+This P03 implementation remains preparation while the global phase gate is open.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

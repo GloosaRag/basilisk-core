@@ -42,6 +42,7 @@ from .evidence import (
 )
 from .followup import Turn, recent, standalone_query
 from .llm import LLMProvider, Usage, answer, answer_stream, context_budget, pack_context, refusal
+from .passage_gate import GatePolicy, JevPassageGate, PassageGate, invoke
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 from .rulesets import RulesetRef
 from .screening import screen_hits
@@ -101,6 +102,8 @@ class QueryOptions:
     compare_editions: bool = False
     evidence_filters: tuple[EvidenceFilter, ...] = ()
     workspace: str | None = None
+    passage_gate: PassageGate | None = None
+    gate_policy: GatePolicy = field(default_factory=GatePolicy)
 
 
 @dataclass(frozen=True)
@@ -246,7 +249,9 @@ def run_gate(query: str, hits: list[dict], *, use_gate: bool = False,
              kept_fn: Callable | None = None,
              jev_api_key: str | None = None,
              sink: Any | None = None,
-             fail_closed: bool = False) -> GateOutcome:
+             fail_closed: bool = False,
+             passage_gate: PassageGate | None = None,
+             policy: GatePolicy | None = None) -> GateOutcome:
     """Jev gate before generation, with its status (TZ C8.1).
 
     Unjudged passages (route "error") never reach the prompt. When nothing
@@ -254,28 +259,31 @@ def run_gate(query: str, hits: list[dict], *, use_gate: bool = False,
     hits, today's default) or, for STRICT grounding, fail closed (no
     passages -> "Not found"). Never raises.
     """
+    policy = policy or GatePolicy()
     if not use_gate:
-        return GateOutcome(hits, None, "off")
+        return GateOutcome([] if policy.require_verification else hits, None, "off")
+    required = fail_closed or policy.require_verification
     try:
-        from .decide import gate, gate_status, kept
-
-        gated = (gate_fn(query, hits) if gate_fn
-                 else gate(query, hits, api_key=jev_api_key,
-                           **_sink_kw(sink)))
-        status = gate_status(gated)
+        port = passage_gate or JevPassageGate(gate_fn, kept_fn, jev_api_key, sink)
+        if required and not port.capabilities.verifies_evidence:
+            return GateOutcome([], None, "off")
+        outcome = invoke(port, query, hits, policy)
+        status, gated = outcome.status, outcome.records
+        if status == "ok" and not port.capabilities.verifies_evidence:
+            status = "degraded"
     except OperationCancelled:
         raise
     except Exception as e:
         log.warning("[jev gate failed (%s)]", type(e).__name__)
         status, gated = "failed", None
-    if gated is None or status == "failed":
+    if status == "failed":
         log.warning("[jev gate: nothing judged; %s]",
-                    "no passages (fail closed)" if fail_closed
+                    "no passages (fail closed)" if required
                     else "using ungated hits")
-        return GateOutcome([] if fail_closed else hits, None, "failed")
-    kept_n = len([r for r in gated if r["route"] == "include"])
-    log.info("[jev gate: %d/%d kept, %s]", kept_n, len(gated), status)
-    return GateOutcome((kept_fn or kept)(gated), gated, status)
+        return GateOutcome([] if required else hits, None, "failed")
+    if required and status == "off":
+        return GateOutcome([], None, "off")
+    return GateOutcome(outcome.hits, gated, status)
 
 
 def apply_gate(query: str, hits: list[dict], *, use_gate: bool = False,
@@ -382,7 +390,8 @@ def _retrieve_filtered(query: str, opts: QueryOptions) -> Retrieval:
         gated = run_gate(query, hits, use_gate=opts.use_gate,
                          gate_fn=opts.gate_fn, kept_fn=opts.kept_fn,
                          jev_api_key=jev_key, sink=opts.decision_sink,
-                         fail_closed=adapter.grounding is GroundingPolicy.STRICT)
+                         fail_closed=adapter.grounding is GroundingPolicy.STRICT,
+                         passage_gate=opts.passage_gate, policy=opts.gate_policy)
     if gated.status in ("degraded", "failed"):
         diagnostics.degrade("gate")
     safe = scoped(retain_candidates(gated.hits, canonical))
@@ -404,7 +413,8 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     prompt. Split from run_query so callers can tell retrieval errors from
     provider errors (basilisk.api) without re-composing the pipeline."""
     hits = filter_hits(res.hits, opts.evidence_filters)
-    if (opts.ruleset is not None or opts.evidence_filters) and not pack_context(
+    if (opts.ruleset is not None or opts.evidence_filters
+            or opts.gate_policy.require_verification) and not pack_context(
             hits, context_budget(provider)).used:
         return refusal(opts.answer_lang or res.query_lang)
     return answer(query, hits, provider, list_all=res.list_all,
@@ -419,7 +429,8 @@ def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
                     ) -> Iterator[str]:
     """generate() as provider chunks (same prompt, same domain)."""
     hits = filter_hits(res.hits, opts.evidence_filters)
-    if (opts.ruleset is not None or opts.evidence_filters) and not pack_context(
+    if (opts.ruleset is not None or opts.evidence_filters
+            or opts.gate_policy.require_verification) and not pack_context(
             hits, context_budget(provider)).used:
         return iter((refusal(opts.answer_lang or res.query_lang),))
     return answer_stream(query, hits, provider, list_all=res.list_all,

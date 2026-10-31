@@ -22,6 +22,7 @@ from ._cache import KeyedCache
 from .credentials import require_key
 from .decisions import DecisionSink, emit
 from .domain import DomainAdapter, resolve_adapter
+from .passage_gate import provider_deadline_s, track_provider_future
 
 log = logging.getLogger(__name__)
 
@@ -174,11 +175,18 @@ def gate(query: str, hits: list[dict], model: str = JEV_MODEL,
     client = _shared_client(api_key)
     questions = gate_questions()
     pool = ThreadPoolExecutor(max_workers=max_workers)
-    futures = [pool.submit(_gate_one, client, questions, query, h, model, sink)
-               for h in hits]
-    _wait_for(futures, deadline_s, pool)
-    done = {f for f in futures if f.done()}
-    pool.shutdown(wait=False, cancel_futures=True)
+    futures = []
+    try:
+        for hit in hits:
+            future = pool.submit(_gate_one, client, questions, query, hit, model, sink)
+            track_provider_future(future)
+            futures.append(future)
+        _wait_for(futures, provider_deadline_s(deadline_s), pool)
+        done = {f for f in futures if f.done()}
+    finally:
+        # Partial submit failure must also cancel queued work and retain
+        # tracked running futures; no lost pool or premature permit release.
+        pool.shutdown(wait=False, cancel_futures=True)
     out = []
     for h, f in zip(hits, futures, strict=True):
         exc = f.exception() if f in done else TimeoutError("gate deadline")

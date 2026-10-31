@@ -111,6 +111,17 @@ from commits and docs keep pointing at the right entry.
    Reranker implementation remains a later task; the shared post-stage filter
    provides its required evidence boundary. Global P02.GATE is still pending.
 
+   PassageGate (P03 preparation): local threshold selection is not semantic
+   evidence/security verification; no-op is explicitly off. Optional Jev remains
+   optional for existing consumers, even with STRICT local screening. Services
+   requiring semantic verification must set GatePolicy.require_verification;
+   requests cannot override it. Adapter capability claims are trusted service
+   integration, not a model/document assertion. Timed-out native work may finish
+   but cannot return output, and retains its bounded slot until it exits.
+   Extremely short stage budgets can hit the outer watchdog before partial
+   Jev records are assembled; STANDARD then reports failed and uses its
+   documented raw-evidence fallback, while required/STRICT verification denies.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side
