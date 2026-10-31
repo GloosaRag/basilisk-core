@@ -108,8 +108,8 @@ from commits and docs keep pointing at the right entry.
    public metadata changes need a new immutable publication version. The
    source metadata/policy ports are trusted service integration, not new HTTP
    upload flags. Mandatory policy failure never falls back to all sources.
-   Reranker implementation remains a later task; the shared post-stage filter
-   provides its required evidence boundary. Global P02.GATE is still pending.
+   Rerank uses the same prefiltered canonical candidate boundary and stays
+   opt-in. Global P02.GATE is still pending.
 
    PassageGate (P03 preparation): local threshold selection is not semantic
    evidence/security verification; no-op is explicitly off. Optional Jev remains
@@ -128,6 +128,16 @@ from commits and docs keep pointing at the right entry.
    still omit one side; the prompt reports incomplete comparison and citation
    resolution accepts only the excerpts actually packed. Hosted answer quality
    and semantic-judge calibration require their later measured baselines.
+
+   Local reranking requires a reviewed pinned snapshot and POSIX process
+   groups. CPU/safetensors/no-remote-code/offline execution runs in a disposable
+   worker; its20ms RSS watchdog may overshoot between samples, so a deployment
+   requiring a strict allocation ceiling must also use an OS/container limit.
+   Cold process/model loading is included in measured latency and intentionally
+   not hidden by an unbounded warm model cache. The evaluated mMARCO candidate
+   stays off by default; private inference text is not sent to a hosted API.
+   Arbitrary trusted RerankProvider implementations must honor the policy;
+   capability/usage claims are not derived from document content.
 
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and

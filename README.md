@@ -232,6 +232,37 @@ the same packed set. No new result/context wire fields are added. Language
 fanout splitting, round-robin, exact/BM25 RRF and the raw downstream query are
 unchanged. Core acceptance follows the owner's recorded ordering exception.
 
+### Optional reranking
+
+`Ports.rerank_provider` and immutable `RerankPolicy` enable reranking explicitly;
+the default is off. Only the scoped/screened top-N prefix reaches the provider
+as text pairs. Providers return scores, never replacement text/source ids.
+The pipeline stably reorders that canonical prefix, preserves its tail and
+passes the raw downstream query to the gate/generator. Errors/timeouts/invalid
+scores return the original order with `diagnostics.degraded=["rerank"]`.
+Parent cancellation propagates. One running adapter slot has no pending queue;
+late work retains capacity until it ends. Candidate width is not expanded.
+The public API rechecks current source access before rerank dispatch and again
+before the following gate; revocation is never swallowed as scorer degradation.
+
+Policy caps N (default20), pair/total tokens (512/8192), time (10s) and model
+memory (1.5GiB). Query/model-input copies have character bounds; the original
+passages and gate/generator query remain intact. Exact tokenizer truncation and
+token counting run in the local model worker. `CrossEncoderReranker` requires
+a reviewed local snapshot, CPU, safetensors and disabled remote code/network.
+It uses a disposable POSIX process group with a sampled RSS watchdog (20ms),
+bounded private IPC and sanitized errors. Timeout/cancellation/excess memory
+kills the owned group and reaps the worker leader; no BYOK environment is
+inherited. Sampled RSS can
+overshoot between polls; strict deployment allocation ceilings require an OS
+or container limit. Other trusted providers must honor the policy contract.
+
+The measured pinned mMARCO candidate improves recall/ranking on the eligible
+golden slice but adds substantial cold-process latency and RAM. It remains
+**disabled by default**; see [the comparison](docs/verification/P03.M01.S02.T01-rerank.md).
+No inference downloads or hosted rerank charges occur automatically. Backend
+HTTP configuration, result/context DTOs and dependency pin are unchanged.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

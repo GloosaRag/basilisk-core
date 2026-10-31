@@ -1,0 +1,653 @@
+{
+  "summary": {
+    "entries": 33,
+    "model_id": "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1@1427fd652930e4ba29e8149678df786c240d8825",
+    "top_n": 16,
+    "metric_k": 5,
+    "baseline_recall": 0.5420875420875421,
+    "rerank_recall": 0.6161616161616161,
+    "baseline_ndcg": 0.4150795218394258,
+    "rerank_ndcg": 0.504161933573781,
+    "baseline_p95_ms": 1043.0112079484388,
+    "rerank_extra_p95_ms": 6201.995916024316,
+    "rerank_total_p95_ms": 8318.002375017386,
+    "peak_parent_rss_bytes": 1416773632,
+    "peak_extra_child_rss_bytes": 1031127040,
+    "provider_cost_usd": 0.0,
+    "applied": 25,
+    "default_enabled": false,
+    "method": "same scoped hybrid/RRF top20 once; rerank first16; metrics@5; cold worker per query",
+    "limits": "candidate-conditioned binary nDCG; needle recall; excludes abstain cases; CPU infra cost unpriced",
+    "empty_candidates": 8,
+    "failures": 0
+  },
+  "rows": [
+    {
+      "id": "g001",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "baseline_ms": 4167.81583300326,
+      "rerank_ms": 4927.009332983289,
+      "applied": true,
+      "peak_child_rss": 1020035072,
+      "tokens": 3159,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g002",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.5
+      },
+      "baseline_ms": 1043.0112079484388,
+      "rerank_ms": 4838.100874971133,
+      "applied": true,
+      "peak_child_rss": 1022296064,
+      "tokens": 2480,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g003",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.3903800499921017
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.5585075862632192
+      },
+      "baseline_ms": 46.462500002235174,
+      "rerank_ms": 5512.408167007379,
+      "applied": true,
+      "peak_child_rss": 1024917504,
+      "tokens": 2354,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g004",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.6309297535714575
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 74.92058398202062,
+      "rerank_ms": 6201.995916024316,
+      "applied": true,
+      "peak_child_rss": 1022017536,
+      "tokens": 1581,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g005",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.3065735963827292
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.6509209298071326
+      },
+      "baseline_ms": 100.9738749708049,
+      "rerank_ms": 8217.028500046581,
+      "applied": true,
+      "peak_child_rss": 1029455872,
+      "tokens": 2356,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g008",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.2222222222222222,
+        "ndcg": 0.7039180890341347
+      },
+      "rerank": {
+        "recall": 0.3333333333333333,
+        "ndcg": 0.7039180890341347
+      },
+      "baseline_ms": 309.0424579568207,
+      "rerank_ms": 5319.720084022265,
+      "applied": true,
+      "peak_child_rss": 1023066112,
+      "tokens": 1984,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g009",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.7653606369886217
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 54.52058301307261,
+      "rerank_ms": 5000.13649999164,
+      "applied": true,
+      "peak_child_rss": 1021263872,
+      "tokens": 2649,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g010",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "baseline_ms": 189.76504204329103,
+      "rerank_ms": 4758.952166012023,
+      "applied": true,
+      "peak_child_rss": 1012482048,
+      "tokens": 719,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g011",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.23463936301137822
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.46927872602275644
+      },
+      "baseline_ms": 249.9919580295682,
+      "rerank_ms": 5089.355207979679,
+      "applied": true,
+      "peak_child_rss": 1020313600,
+      "tokens": 2027,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g012",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 11.013750045094639,
+      "rerank_ms": 0.04766596248373389,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g013",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 9.658291994128376,
+      "rerank_ms": 0.001166015863418579,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g014",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 9.205540991388261,
+      "rerank_ms": 0.0013750395737588406,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g017",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "baseline_ms": 46.92383302608505,
+      "rerank_ms": 5294.4236669573,
+      "applied": true,
+      "peak_child_rss": 1031127040,
+      "tokens": 2772,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g018",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.6309297535714575
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 52.19650000799447,
+      "rerank_ms": 5188.53104201844,
+      "applied": true,
+      "peak_child_rss": 1022033920,
+      "tokens": 2628,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g019",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.6131471927654584
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 45.6266250112094,
+      "rerank_ms": 5113.108332967386,
+      "applied": true,
+      "peak_child_rss": 1023033344,
+      "tokens": 2311,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g020",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.5855700749881525
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.5413996682199069
+      },
+      "baseline_ms": 49.7172920149751,
+      "rerank_ms": 5330.4730000090785,
+      "applied": true,
+      "peak_child_rss": 1020837888,
+      "tokens": 2434,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g021",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.3333333333333333,
+        "ndcg": 0.34519134224686937
+      },
+      "rerank": {
+        "recall": 0.3333333333333333,
+        "ndcg": 0.830419897363192
+      },
+      "baseline_ms": 93.60920800827444,
+      "rerank_ms": 5047.704209049698,
+      "applied": true,
+      "peak_child_rss": 1023754240,
+      "tokens": 2102,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g023",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.23719771276929622
+      },
+      "baseline_ms": 43.718624976463616,
+      "rerank_ms": 5014.29941697279,
+      "applied": true,
+      "peak_child_rss": 1025998848,
+      "tokens": 2771,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g024",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 10.508625011425465,
+      "rerank_ms": 0.053540978115051985,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g025",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 8.85704200481996,
+      "rerank_ms": 0.0010420335456728935,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g026",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 8.904916991014034,
+      "rerank_ms": 0.0011249794624745846,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g028",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.5
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.5
+      },
+      "baseline_ms": 248.04404197493568,
+      "rerank_ms": 5229.471041995566,
+      "applied": true,
+      "peak_child_rss": 1020772352,
+      "tokens": 1931,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g029",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 0.6309297535714575
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 142.4427920137532,
+      "rerank_ms": 5734.742833999917,
+      "applied": true,
+      "peak_child_rss": 1019789312,
+      "tokens": 1477,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g030",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 58.20241599576548,
+      "rerank_ms": 5464.132374967448,
+      "applied": true,
+      "peak_child_rss": 1024884736,
+      "tokens": 2136,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g031",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 56.58129102084786,
+      "rerank_ms": 5110.552457976155,
+      "applied": true,
+      "peak_child_rss": 1018101760,
+      "tokens": 2080,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g032",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 48.27650001971051,
+      "rerank_ms": 4883.804625016637,
+      "applied": true,
+      "peak_child_rss": 1019805696,
+      "tokens": 1899,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g033",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 10.13312500435859,
+      "rerank_ms": 0.05608296487480402,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g034",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 45.865457970649004,
+      "rerank_ms": 5165.482165990397,
+      "applied": true,
+      "peak_child_rss": 1025671168,
+      "tokens": 2591,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g035",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "baseline_ms": 44.45204202784225,
+      "rerank_ms": 4933.57987498166,
+      "applied": true,
+      "peak_child_rss": 1020035072,
+      "tokens": 2196,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g036",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.3333333333333333,
+        "ndcg": 0.36005461457723403
+      },
+      "rerank": {
+        "recall": 0.6666666666666666,
+        "ndcg": 0.5147714448836774
+      },
+      "baseline_ms": 45.454833016265184,
+      "rerank_ms": 5195.122457982507,
+      "applied": true,
+      "peak_child_rss": 1021526016,
+      "tokens": 2357,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g037",
+      "lang": "ru",
+      "candidates": 0,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "rerank": {
+        "recall": 0.0,
+        "ndcg": 0
+      },
+      "baseline_ms": 11.819250008556992,
+      "rerank_ms": 0.024540990125387907,
+      "applied": false,
+      "peak_child_rss": 0,
+      "tokens": 0,
+      "provider_cost_usd": 0
+    },
+    {
+      "id": "g038",
+      "lang": "uk",
+      "candidates": 20,
+      "baseline": {
+        "recall": 0.0,
+        "ndcg": 0.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.5
+      },
+      "baseline_ms": 200.00679203076288,
+      "rerank_ms": 5204.603457998019,
+      "applied": true,
+      "peak_child_rss": 1018249216,
+      "tokens": 1738,
+      "provider_cost_usd": 0.0
+    },
+    {
+      "id": "g039",
+      "lang": "en",
+      "candidates": 20,
+      "baseline": {
+        "recall": 1.0,
+        "ndcg": 1.0
+      },
+      "rerank": {
+        "recall": 1.0,
+        "ndcg": 0.6309297535714575
+      },
+      "baseline_ms": 46.34512501070276,
+      "rerank_ms": 4952.520666993223,
+      "applied": true,
+      "peak_child_rss": 1014808576,
+      "tokens": 1389,
+      "provider_cost_usd": 0.0
+    }
+  ]
+}

@@ -43,6 +43,7 @@ from .evidence import (
 from .followup import Turn, recent, standalone_query
 from .llm import LLMProvider, Usage, answer, answer_stream, context_budget, pack_context, refusal
 from .passage_gate import GatePolicy, JevPassageGate, PassageGate, invoke
+from .rerank import RerankPolicy, RerankProvider, rerank
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 from .rulesets import RulesetRef
 from .screening import screen_hits
@@ -104,6 +105,9 @@ class QueryOptions:
     workspace: str | None = None
     passage_gate: PassageGate | None = None
     gate_policy: GatePolicy = field(default_factory=GatePolicy)
+    rerank_provider: RerankProvider | None = None
+    rerank_policy: RerankPolicy = field(default_factory=RerankPolicy)
+    rerank_guard: Callable[[list[dict[str, Any]]], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -385,6 +389,13 @@ def _retrieve_filtered(query: str, opts: QueryOptions) -> Retrieval:
     # STRICT never forwards flagged evidence to either judge or generator.
     strict = adapter.grounding is GroundingPolicy.STRICT
     hits = screen_hits(hits, strict=strict)
+    if opts.rerank_provider is not None:
+        if opts.rerank_guard is not None:
+            opts.rerank_guard(hits)
+        with diagnostics.stage("rerank"):
+            hits = rerank(query, hits, opts.rerank_provider, opts.rerank_policy)
+        if opts.rerank_guard is not None:
+            opts.rerank_guard(hits)
     canonical = deepcopy(hits)
     cancel.check("gate")
     with diagnostics.stage("gate"):

@@ -901,3 +901,43 @@ passed or authorize production promotion. Each core task still needs actual
 tests, evals, independent review and evidence; the existing Actions-billing
 local-gate exception remains separately recorded.
 
+### P03.M01.S02.T01 — Measured opt-in reranking
+
+Context: exact/RRF ranking is the stable baseline. A CrossEncoder may improve
+ordering but consumes per-pair CPU, tokens and model memory. Decision: a
+RerankProvider receives bounded immutable text pairs after corpus/evidence/
+STRICT filtering and returns scores only. Stable sorting reorders the canonical
+prefix, never source text/ids/metadata; ties/tail retain order. Existing candidate
+width/fanout/gate budgets stay unchanged. Rerank failure preserves the original
+ranking and marks diagnostics; parent cancellation stays typed. No result/
+context wire field or backend pin changes. The stage is off unless a trusted
+service explicitly supplies the provider.
+The facade installs a live evidence guard around dispatch/result so access
+loss during retrieval/scoring stops before the next provider/gate. Access
+errors propagate outside optional-stage fallback. Source text IPC uses UTF-8,
+avoiding artificial ASCII-escape inflation for Cyrillic inputs.
+
+One bounded adapter slot/no queue limits late native work. RerankPolicy caps
+N, pair/total tokens, time and model RSS. CrossEncoderReranker runs a reviewed
+local safetensors snapshot on CPU in a disposable POSIX process group, with
+remote code/network disabled and no BYOK environment. Tokenizer truncation/
+counting enforces512 pair/8192 total defaults; private unlinked IPC has input/
+output size limits. A20ms parent RSS watchdog includes descendants and kills
+the owned group on excess/timeout/cancellation, then reaps it. Final child peak
+RSS is also checked. Sampling may temporarily overshoot; strict deployment
+allocation ceilings remain an OS/container boundary, not a Python promise.
+
+Measured candidate mMARCO@1427fd652930e4ba29e8149678df786c240d8825: 33 eligible
+golden entries, shared scoped hybrid top20, rerank first16, metrics@5. Needle
+recall0.5421→0.6162; candidate-conditioned nDCG0.4151→0.5042. Total p95 increases
+1.043s→8.318s; extra child peak1,031,127,040bytes; hosted provider charges$0.
+Eight entries have empty candidates under existing corpus scope,25 run model
+inference. These are a measured retrieval slice, not universal answer quality.
+Model stays off by default because of added latency/RAM. No baseline is edited.
+
+Alternatives rejected: silently enabling a model from generic benchmark claims,
+unbounded persistent model caches, a thread-only memory timeout, score-scale
+mixing, changing corpus filters during ranking, or sending private text to a
+hosted scorer by default. Cold process/load costs are included honestly; future
+warm-worker optimization needs its own bounded lifecycle and measurements.
+

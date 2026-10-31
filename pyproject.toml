@@ -27,6 +27,7 @@ dependencies = [
     "typesafe-sdk>=0.7.4,<0.8",  # 0.x: minor releases may break the API
     "stopwordsiso>=0.7.1",
     "pydantic>=2.10,<3",  # public DTOs of basilisk.api (JSON Schema for the server)
+    "psutil>=7.2,<8",
 ]
 
 [project.optional-dependencies]
@@ -58,6 +59,7 @@ package = true
 dev = [
     "mypy==2.4.0",
     "ruff==0.17.0",
+    "types-psutil>=7.2.2.20260906",
 ]
 
 [tool.ruff]
@@ -115,6 +117,8 @@ files = [
     "src/basilisk/lifecycle.py",
     "src/basilisk/evidence.py",
     "src/basilisk/passage_gate.py",
+    "src/basilisk/rerank.py",
+    "src/basilisk/rerank_worker.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

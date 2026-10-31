@@ -97,6 +97,13 @@ from .pipeline import (
     retrieve,
     search_text,
 )
+from .rerank import (
+    CrossEncoderReranker,
+    RerankPolicy,
+    RerankProvider,
+    RerankRequest,
+    RerankScores,
+)
 from .retrieve import open_index
 from .rulesets import RulesetRef
 from .screening import ScreeningSignal, inspect_hit, screen_hits
@@ -613,6 +620,8 @@ class Ports:
     source_metadata_provider: Callable[[str, ExecutionContext], SourceMetadata] | None = None
     passage_gate: PassageGate | None = None
     gate_policy: GatePolicy = field(default_factory=GatePolicy)
+    rerank_provider: RerankProvider | None = None
+    rerank_policy: RerankPolicy = field(default_factory=RerankPolicy)
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -1288,7 +1297,9 @@ class RagEngine:
             history=_turns(req), search_query=search_query,
             ruleset=req.ruleset, compare_editions=req.compare_editions,
             evidence_filters=self._filters(context, req.evidence_filter),
-            workspace=context.workspace, passage_gate=p.passage_gate, gate_policy=p.gate_policy)
+            workspace=context.workspace, passage_gate=p.passage_gate, gate_policy=p.gate_policy,
+            rerank_provider=p.rerank_provider, rerank_policy=p.rerank_policy,
+            rerank_guard=lambda hits: self._check_access(context, "read", hits=hits))
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
@@ -2012,6 +2023,7 @@ __all__ = [
     "Citation",
     "CitationLookupRequest",
     "Credentials",
+    "CrossEncoderReranker",
     "DeadlineExceededError",
     "Diagnostics",
     "DocumentFormat",
@@ -2050,6 +2062,10 @@ __all__ = [
     "PublicCorpusSpec",
     "PublicLicense",
     "RagEngine",
+    "RerankPolicy",
+    "RerankProvider",
+    "RerankRequest",
+    "RerankScores",
     "RetrievalError",
     "ReviewDeniedError",
     "RulesetRef",

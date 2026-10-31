@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S02.T01: opt-in bounded RerankProvider/CrossEncoder worker
+  after scoped exact/RRF retrieval, measured needle recall/nDCG, p95, RAM/cost.
+  Candidate remains off by default due cold-worker latency; core-only order
+  follows the owner's recorded exception, backend/global phase stays separate.
 - `DONE` | P03.M01.S01.T03: preserve conflict-track evidence in a separate
   prompt block with shared scope/canonical guards, balanced whole-passage
   budget/citation packing. Fanout/RRF/negative-query invariants retained.

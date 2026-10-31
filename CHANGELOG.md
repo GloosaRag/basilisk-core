@@ -7,6 +7,11 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Opt-in bounded RerankProvider and disposable CPU CrossEncoder worker
+  (P03.M01.S02.T01). Scores only reorder canonical scoped candidates; limits
+  cover N/tokens/time/RSS, failures retain original order with degradation.
+  A measured mMARCO candidate improves the evaluated recall/nDCG slice but
+  remains disabled by default because of cold-worker latency/RAM overhead.
 - Scoped conflicting-evidence track in generation prompts, with balanced
   context packing and real citation resolution for both ordinary/conflict
   passages (P03.M01.S01.T03). False-premise/negative raw queries,
