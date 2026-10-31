@@ -300,3 +300,11 @@ from commits and docs keep pointing at the right entry.
     changing global data roots while operations are active is unsupported.
     CPU inference is now explicit. Earlier replay timings are not a CPU
     baseline. RSS includes constructor/build/cache allocations, not capacity.
+
+23. **Generated retrieval context is disabled (P03.M03.S02.T02).**
+    The local topic-only shadow increases aggregate PASS25->27 but worsens
+    g005/g018 first rank and g036 recall12/12->7/12. Three metric regressions
+    block production enabling. Raw citation text stays canonical and generated
+    context is not evidence. One SRD corpus/small local generator, absent RU
+    handbook, sequential cache effects and cooperative offline generation
+    limits do not establish broader quality, hosted parity or production SLO.

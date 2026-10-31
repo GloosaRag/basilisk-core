@@ -180,6 +180,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S02.T02: separate generated context, exact source/scope/
+  version binding, raw-only citation view; actual local2643-chunk experiment
+  PASS25->27 but SAME31/BETTER7/REGRESSION3. Keep production disabled;
+  prompt/budgets/privacy and comparison retained, no serving pointer created.
+
 - `DONE` | P03.M03.S02.T01: explicit validated embedding protocol/revision,
   revision-keyed CPU encoder, guarded incremental/replay/reader identities.
   Actual2643-row e5-base shadow gains1PASS but loses UK recall and costs3x

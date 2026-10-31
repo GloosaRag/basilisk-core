@@ -1121,3 +1121,28 @@ golden scoped/all remains zero regressions. CPU encode device is now explicit;
 older replay timings predate that guarantee and are not a CPU baseline.
 No API DTO, one-pipeline entry point, backend pin or release changed. Numeric
 evidence and reproducible commands: docs/reports/embedding-shadow.{md,json}.
+
+### P03.M03.S02.T02 — Separate generated context; no production activation
+
+Context: historical layout-derived breadcrumbs mislabeled adjacent entries and
+compressed vector margins. The new experiment generates a topic from the raw
+chunk alone, without heading/neighbor propagation, and preserves raw citations.
+Versioned generated context binds exact ID/text/metadata/scope/version/access
+epoch plus pinned local model identity and token use. Invalid/stale records
+fall back to raw. Citation views strip generated context; actual golden hits
+are checked against raw text/full metadata. A BM25 experiment seam changes
+only tokenizer input of the filtered pool; shared fusion/pipeline stays intact.
+
+Actual local pinned flan-t5-small generated2643 contexts in128.974s and E5
+re-encoded in43.380s. PASS25->27, mean recall0.59596->0.67761, but SAME31/
+BETTER7/REGRESSION3: g005/g018 first ranks worsen and g036 recall12/12->7/12.
+Decision: retain the experiment and numeric report, keep production disabled.
+No production importer/enable switch or activatable shadow pointer exists.
+Aggregate gain does not overrule evidence-completeness regressions.
+
+Alternatives: mandatory context prefix or automatic enable after aggregate
+PASS would hide per-case loss and repeat the earlier mistake. Neither is
+adopted. Source-data hashes remain unchanged; context/vectors stay private
+outside repo, hosted$0, offline generation bounds/limits are explicit. RU
+corpus quality and timing/capacity remain unqualified. See
+docs/reports/contextual-shadow.{md,json} for protocol, numbers and disposition.

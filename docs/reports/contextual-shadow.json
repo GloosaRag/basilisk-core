@@ -1,0 +1,1379 @@
+{
+  "task": "P03.M03.S02.T02",
+  "prompt_version": "contextual-v1",
+  "model": "google/flan-t5-small",
+  "revision": "0fc9ddf78a1e988dac52e2dac162b0ede4fd74ab",
+  "rows": 2643,
+  "generation_s": 128.9741019590292,
+  "reencode_s": 43.380418958025984,
+  "input_tokens": 482990,
+  "output_tokens": 16069,
+  "input_truncated_rows": 0,
+  "empty_invalid_fallbacks": 0,
+  "budgets": {
+    "max_chunks": 3000,
+    "input_tokens_per_chunk": 512,
+    "new_tokens_per_chunk": 48,
+    "deadline_s": 900,
+    "batch_size": 8,
+    "local_cpu_threads": 2,
+    "batch_soft_max_time_s": 30
+  },
+  "baseline": {
+    "counts": {
+      "PASS": 25,
+      "SKIP": 2,
+      "FAIL": 14
+    },
+    "recall": 0.5959595959595959,
+    "languages": {
+      "en": {
+        "counts": {
+          "PASS": 12,
+          "FAIL": 3
+        },
+        "recall": 0.8015873015873016
+      },
+      "ru": {
+        "counts": {
+          "FAIL": 8,
+          "SKIP": 1
+        },
+        "recall": 0.0
+      },
+      "uk": {
+        "counts": {
+          "PASS": 11,
+          "SKIP": 1,
+          "FAIL": 3
+        },
+        "recall": 0.7676767676767676
+      },
+      "unknown": {
+        "counts": {
+          "PASS": 2
+        },
+        "recall": null
+      }
+    },
+    "single_pass_p95_ms": 262.6551669673063
+  },
+  "candidate": {
+    "counts": {
+      "PASS": 27,
+      "SKIP": 2,
+      "FAIL": 12
+    },
+    "recall": 0.6776094276094277,
+    "languages": {
+      "en": {
+        "counts": {
+          "PASS": 13,
+          "FAIL": 2
+        },
+        "recall": 0.9146825396825397
+      },
+      "ru": {
+        "counts": {
+          "FAIL": 8,
+          "SKIP": 1
+        },
+        "recall": 0.0
+      },
+      "uk": {
+        "counts": {
+          "PASS": 12,
+          "SKIP": 1,
+          "FAIL": 2
+        },
+        "recall": 0.8686868686868687
+      },
+      "unknown": {
+        "counts": {
+          "PASS": 2
+        },
+        "recall": null
+      }
+    },
+    "single_pass_p95_ms": 132.05750001361594
+  },
+  "directions": {
+    "SAME": 31,
+    "REGRESSION": 3,
+    "BETTER": 7
+  },
+  "cases": [
+    {
+      "baseline": {
+        "id": "g001",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 171.13866697764024
+      },
+      "candidate": {
+        "id": "g001",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 145.61679103644565
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g002",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 934.8867920343764
+      },
+      "candidate": {
+        "id": "g002",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 35.64316697884351
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g003",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 40.5675420188345
+      },
+      "candidate": {
+        "id": "g003",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 147.343999997247
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g004",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 24.969458987470716
+      },
+      "candidate": {
+        "id": "g004",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 25.246041011996567
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g005",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 32.37254201667383
+      },
+      "candidate": {
+        "id": "g005",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 4,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.2,
+          "ndcg": 0.3869
+        },
+        "latency_ms": 47.109583974815905
+      },
+      "direction": "REGRESSION"
+    },
+    {
+      "baseline": {
+        "id": "g006",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 204.68904200242832
+      },
+      "candidate": {
+        "id": "g006",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 25.922375032678246
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g007",
+        "lang": "uk",
+        "verdict": "SKIP",
+        "metrics": {},
+        "latency_ms": 176.74558301223442
+      },
+      "candidate": {
+        "id": "g007",
+        "lang": "uk",
+        "verdict": "SKIP",
+        "metrics": {},
+        "latency_ms": 35.764875006861985
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g008",
+        "lang": "uk",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.4444444444444444,
+          "first_rank": 1,
+          "junk": 1,
+          "min_recall_ok": false,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.3557
+        },
+        "latency_ms": 167.56529099075124
+      },
+      "candidate": {
+        "id": "g008",
+        "lang": "uk",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.5555555555555556,
+          "first_rank": 1,
+          "junk": 1,
+          "min_recall_ok": false,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.4183
+        },
+        "latency_ms": 27.693541022017598
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g009",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "min_recall_ok": true,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.8562
+        },
+        "latency_ms": 21.13845804706216
+      },
+      "candidate": {
+        "id": "g009",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "min_recall_ok": true,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.9871
+        },
+        "latency_ms": 26.35920897591859
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g010",
+        "lang": "uk",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 174.85216597560793
+      },
+      "candidate": {
+        "id": "g010",
+        "lang": "uk",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 25.944375025574118
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g011",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 260.94545802334324
+      },
+      "candidate": {
+        "id": "g011",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 34.268290968611836
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g012",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.384458011481911
+      },
+      "candidate": {
+        "id": "g012",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.429499972611666
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g013",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.027957974467427
+      },
+      "candidate": {
+        "id": "g013",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 15.959707961883396
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g014",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.016541007440537
+      },
+      "candidate": {
+        "id": "g014",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.668625018093735
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g015",
+        "lang": null,
+        "verdict": "PASS",
+        "metrics": {
+          "completed": true
+        },
+        "latency_ms": 22.582250006962568
+      },
+      "candidate": {
+        "id": "g015",
+        "lang": null,
+        "verdict": "PASS",
+        "metrics": {
+          "completed": true
+        },
+        "latency_ms": 39.17120798723772
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g016",
+        "lang": null,
+        "verdict": "PASS",
+        "metrics": {
+          "completed": true
+        },
+        "latency_ms": 10.844624950550497
+      },
+      "candidate": {
+        "id": "g016",
+        "lang": null,
+        "verdict": "PASS",
+        "metrics": {
+          "completed": true
+        },
+        "latency_ms": 15.457083994988352
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g017",
+        "lang": "en",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "sources_ok": false,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 29.887291020713747
+      },
+      "candidate": {
+        "id": "g017",
+        "lang": "en",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 4,
+          "junk": 0,
+          "sources_ok": false,
+          "rr": 0.2,
+          "ndcg": 0.3869
+        },
+        "latency_ms": 28.995374974329025
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g018",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 33.8976249913685
+      },
+      "candidate": {
+        "id": "g018",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 25.12029104400426
+      },
+      "direction": "REGRESSION"
+    },
+    {
+      "baseline": {
+        "id": "g019",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 35.414042009506375
+      },
+      "candidate": {
+        "id": "g019",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 42.27499995613471
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g020",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.5
+        },
+        "latency_ms": 35.48366704490036
+      },
+      "candidate": {
+        "id": "g020",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.4307
+        },
+        "latency_ms": 32.758458983153105
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g021",
+        "lang": "en",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.2222222222222222,
+          "first_rank": 4,
+          "junk": 0,
+          "min_recall_ok": false,
+          "wrong_book": 0.0,
+          "rr": 0.2,
+          "ndcg": 0.1511
+        },
+        "latency_ms": 35.60883301543072
+      },
+      "candidate": {
+        "id": "g021",
+        "lang": "en",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.2222222222222222,
+          "first_rank": 1,
+          "junk": 0,
+          "min_recall_ok": false,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.2392
+        },
+        "latency_ms": 20.31150000402704
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g022",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 28.876374999526888
+      },
+      "candidate": {
+        "id": "g022",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 132.05750001361594
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g023",
+        "lang": "en",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 34.35054200235754
+      },
+      "candidate": {
+        "id": "g023",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 26.256083976477385
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g024",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 11.994124972261488
+      },
+      "candidate": {
+        "id": "g024",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.395624976605177
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g025",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 13.408958970103413
+      },
+      "candidate": {
+        "id": "g025",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.044541046023369
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g026",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "min_recall_ok": false,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.084500023163855
+      },
+      "candidate": {
+        "id": "g026",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "min_recall_ok": false,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.008917026221752
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g027",
+        "lang": "ru",
+        "verdict": "SKIP",
+        "metrics": {},
+        "latency_ms": 777.9706250294112
+      },
+      "candidate": {
+        "id": "g027",
+        "lang": "ru",
+        "verdict": "SKIP",
+        "metrics": {},
+        "latency_ms": 24.898207979276776
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g028",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 2,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.3333,
+          "ndcg": 0.5
+        },
+        "latency_ms": 262.6551669673063
+      },
+      "candidate": {
+        "id": "g028",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 26.790166972205043
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g029",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 123.1549580115825
+      },
+      "candidate": {
+        "id": "g029",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.6309
+        },
+        "latency_ms": 31.11487498972565
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g030",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 25.528500031214207
+      },
+      "candidate": {
+        "id": "g030",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 34.92062498116866
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g031",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 24.82450002571568
+      },
+      "candidate": {
+        "id": "g031",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 47.24787501618266
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g032",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 39.91991700604558
+      },
+      "candidate": {
+        "id": "g032",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 40.03595799440518
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g033",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.397917019668967
+      },
+      "candidate": {
+        "id": "g033",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.443917020689696
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g034",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 26.390417013317347
+      },
+      "candidate": {
+        "id": "g034",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 28.74541701748967
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g035",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 6,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.1429,
+          "ndcg": 0.6036
+        },
+        "latency_ms": 40.02850002143532
+      },
+      "candidate": {
+        "id": "g035",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 4,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.2,
+          "ndcg": 1.2285
+        },
+        "latency_ms": 43.03166700992733
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g036",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 1,
+          "junk": 0,
+          "min_recall_ok": true,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.4179
+        },
+        "latency_ms": 33.88237504987046
+      },
+      "candidate": {
+        "id": "g036",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": false,
+          "recall": 0.5833333333333334,
+          "first_rank": 1,
+          "junk": 0,
+          "min_recall_ok": true,
+          "wrong_book": 0.0,
+          "rr": 0.5,
+          "ndcg": 0.367
+        },
+        "latency_ms": 20.82866698037833
+      },
+      "direction": "REGRESSION"
+    },
+    {
+      "baseline": {
+        "id": "g037",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "min_recall_ok": false,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.42770903930068
+      },
+      "candidate": {
+        "id": "g037",
+        "lang": "ru",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "min_recall_ok": false,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 9.45345900254324
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g038",
+        "lang": "uk",
+        "verdict": "FAIL",
+        "metrics": {
+          "hit": false,
+          "recall": 0.0,
+          "first_rank": null,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.0,
+          "ndcg": 0.0
+        },
+        "latency_ms": 216.27208299469203
+      },
+      "candidate": {
+        "id": "g038",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 3,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 0.25,
+          "ndcg": 0.4307
+        },
+        "latency_ms": 39.252292015589774
+      },
+      "direction": "BETTER"
+    },
+    {
+      "baseline": {
+        "id": "g039",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 25.817374989856035
+      },
+      "candidate": {
+        "id": "g039",
+        "lang": "en",
+        "verdict": "PASS",
+        "metrics": {
+          "hit": true,
+          "recall": 1.0,
+          "first_rank": 0,
+          "junk": 0,
+          "wrong_book": 0.0,
+          "rr": 1.0,
+          "ndcg": 1.0
+        },
+        "latency_ms": 27.86000003106892
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g040",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 204.39441700000316
+      },
+      "candidate": {
+        "id": "g040",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 34.79937504744157
+      },
+      "direction": "SAME"
+    },
+    {
+      "baseline": {
+        "id": "g041",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 163.8610410154797
+      },
+      "candidate": {
+        "id": "g041",
+        "lang": "uk",
+        "verdict": "PASS",
+        "metrics": {
+          "absent_ok": true
+        },
+        "latency_ms": 32.30220900150016
+      },
+      "direction": "SAME"
+    }
+  ],
+  "raw_citations_verified": true,
+  "primary_untouched": true,
+  "primary_hashes": {
+    "pointer": "0b4de4ffdffbb43c7c63b4d471d54b63ff300d8b07708104520c5f7ca545a2d2",
+    "vectors": "7df968ca50653cc9f8b6021a50c3214228bbb81caf8caa76cffcc1ec659d69e6",
+    "chunks": "7a4483f26087a3d62641408d304ed590e25b3392add724c45fddad516437a3cd",
+    "ledger": null,
+    "catalog": null
+  },
+  "hosted_cost_usd": 0,
+  "production_enabled": false,
+  "limits": [
+    "One EN SRD corpus with multilingual queries; RU handbook absent",
+    "No neighbouring headings or generated context enters raw citations",
+    "Generated ranking text is untrusted; output is not factual authority",
+    "Generation/deadline max_time is cooperative, not hard worker termination",
+    "No hosted provider, serving pointer, rollout or steady-state SLO",
+    "Single-pass p95 has translation/model cache order effects; not a latency improvement claim",
+    "Original experiment predates two path-only guards; actual output was outside repo and no local model alias existed; focused tests verify final guards",
+    "No generated context, raw chunks or vectors committed; numeric evidence only"
+  ],
+  "decision": "keep production disabled: 3 existing comparison-metric regressions",
+  "host": "Apple M1 Max32GiB, macOS ARM64; CPU2threads",
+  "artifact_hashes": {
+    "context-rows.jsonl": "ef48d4fd040eb9ae0aad75a1c053a3b60b5739e5a29ba617f3773d5355dadbc5",
+    "vectors.npy": "554692d7fa39c8d7dcee265ffcac6cabf283a6c16abf66c292c839b366d35d0c"
+  }
+}
