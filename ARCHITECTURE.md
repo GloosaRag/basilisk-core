@@ -1092,3 +1092,32 @@ complete old/new snapshots, pinned readers remain stable, rollback/forward and
 cross-process writer serialization pass while readers serve. This is one local
 POSIX filesystem, not deployed HTTP, independent hosts, power-loss or offsite
 RPO proof. Runbook and docs/reports/index-replay.json record scope and limits.
+
+### P03.M03.S02.T01 — Explicit embedding profiles and isolated shadow
+
+Context: a model name/dimension does not distinguish tokenizer protocol or
+same-dimension checkpoint revisions. Incremental reuse and reader caches could
+otherwise compare vectors from different spaces. Immutable optional Hub revision
+and a validated explicit model/dim/tokenizer/backend/normalization/query-prefix
+profile now bind writers, readers and query loading. Captured operation settings
+also determine published revision; views preserve identity and caches partition
+by revision. Deletion keeps surviving vector identity; a full revision switch
+re-encodes retained documents. Unknown legacy identity is never retroactively
+pinned, and unknown-revision Chroma imports cannot claim a pin.
+
+Decision: keep the current e5-small after a real isolated2643-row e5-base768
+shadow (pinned d128750597153bb5987e10b1c3493a34e5a4502a). Golden25PASS ->26,
+EN recall0.80159 ->0.92857, UK0.76768 ->0.74747; warm raw CPU encode p95
+10.85 ->33.00ms, vector bytes double. No Pareto gain or agreed budget justifies
+a forced migration. Historical document codec stays unchanged, RU reference
+book is absent. Model-card passage-prefix optimization is a separate experiment.
+
+Alternative: automatic in-place migration risks mixing identities and losing
+rollback. Instead, qualify a separate data root, retain the primary and switch
+process configuration only under quiescence/restart. Actual fresh-process core
+API primary/shadow/primary readback passes without re-upload; current same-model
+snapshot activation deliberately refuses cross-profile replacement. Primary
+golden scoped/all remains zero regressions. CPU encode device is now explicit;
+older replay timings predate that guarantee and are not a CPU baseline.
+No API DTO, one-pipeline entry point, backend pin or release changed. Numeric
+evidence and reproducible commands: docs/reports/embedding-shadow.{md,json}.

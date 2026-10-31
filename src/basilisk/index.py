@@ -25,6 +25,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ import numpy as np
 from . import cancel, lifecycle
 from ._cache import KeyedCache
 from .corpora import PublicCorpusSpec
+from .embedding import EmbeddingSpec, encoder_runtime, encoder_scope, validate_manifest_embedding
 from .settings import get_settings
 from .snapshots import PROTECTED, base_manifest, seal_manifest, verify_files
 from .store import (
@@ -84,7 +86,7 @@ def load_chunks(jsonl_path: str | Path) -> list[dict]:
 
 # model_name -> (encode_docs, encode_queries); single flight per model so
 # concurrent cold requests load the weights once.
-_ENCODERS: KeyedCache[str, tuple] = KeyedCache()
+_ENCODERS: KeyedCache[tuple[str, str | None], tuple] = KeyedCache()
 
 
 def sample_book_chunks(chunks: list[dict],
@@ -176,29 +178,45 @@ def load_encoder(model_name: str | None = None):
     Cached per process: model weights load once (~20s), not per query.
     Default model: Settings.embedding_model.
     """
-    model_name = model_name or get_settings().embedding_model
-    return _ENCODERS.get_or_create(model_name, lambda: _build_encoder(model_name))
+    bound = encoder_runtime()
+    settings = bound or get_settings()
+    if bound is not None and model_name is not None and model_name != bound.embedding_model:
+        raise IndexFormatError("encoder conflicts with the pinned retrieval profile")
+    model_name = model_name or settings.embedding_model
+    revision = settings.embedding_revision if model_name == settings.embedding_model else None
+    def build():
+        return _build_encoder(model_name, revision) if revision else _build_encoder(model_name)
+    return _ENCODERS.get_or_create((model_name, revision), build)
 
 
-def _build_encoder(model_name: str) -> tuple:
+def _build_encoder(model_name: str, revision: str | None = None) -> tuple:
     """Load one encoder (slow: model weights). Called once per model."""
     from sentence_transformers import SentenceTransformer
 
     # Offline-first (Settings.hf_offline): a missing model fails loudly
     # instead of silently downloading or hanging on rate limits. Passed per
     # call — the library never flips HF_HUB_OFFLINE for the whole process.
-    m = SentenceTransformer(model_name,
-                            local_files_only=get_settings().hf_offline)
+    config = encoder_runtime() or get_settings()
+    if config.torch_threads is not None:
+        import torch
+
+        torch.set_num_threads(config.torch_threads)
+    kwargs: dict[str, Any] = {"local_files_only": config.hf_offline}
+    if revision is not None:
+        if Path(model_name).exists():
+            raise IndexFormatError("a pinned Hub model cannot resolve to a local model directory")
+        kwargs["revision"] = revision
+    m = SentenceTransformer(model_name, **kwargs)
 
     def encode_docs(texts):
         return m.encode(texts, batch_size=32, show_progress_bar=True,
-                        normalize_embeddings=True)
+                        normalize_embeddings=True, device="cpu")
 
     # Query side: no progress bar — a tqdm bar per request floods the
     # server's stderr and costs time on the hot path.
     def encode_query_texts(texts):
         return m.encode(texts, batch_size=32, show_progress_bar=False,
-                        normalize_embeddings=True)
+                        normalize_embeddings=True, device="cpu")
 
     if "e5" in model_name.lower():
         return (encode_docs, lambda texts: encode_query_texts(
@@ -297,7 +315,7 @@ def _corpus_revision(rows: Sequence[Row]) -> str:
     return h.hexdigest()
 
 
-def _manifest_config(model: str, dim: int) -> dict[str, Any]:
+def _manifest_config(model: str, dim: int, revision: str | None = None) -> dict[str, Any]:
     """Parser/chunker/embedding config the manifest id is derived from. Pure.
 
     Lazy import: index is on the query path, so it must not pull in ingest's
@@ -318,11 +336,8 @@ def _manifest_config(model: str, dim: int) -> dict[str, Any]:
                    "bbox_convention": BBOX_CONVENTION},
         "chunker": {"version": chunker_version(CHUNK_SIZE, CHUNK_OVERLAP),
                     "size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
-        "embedding": {"model": model, "dim": dim, "tokenizer": model,
-                      "backend": "sentence-transformers",
-                      "normalization": "l2",
-                      "query_prefix": (E5_QUERY_PREFIX
-                                       if "e5" in model.lower() else "")},
+        "embedding": EmbeddingSpec.for_model(model, dim, revision).model_dump(
+            mode="json", exclude_none=True),
         "chunk_schema": CHUNK_SCHEMA,
     }
 
@@ -337,7 +352,8 @@ def _index_manifest_id(config: Mapping[str, Any]) -> str:
 def _manifest(build_id: str, books: list[str], model: str, dim: int,
               count: int, languages: dict[str, str], source: str,
               documents: dict[str, dict] | None = None,
-              rows: Sequence[Row] | None = None) -> dict:
+              rows: Sequence[Row] | None = None,
+              embedding_revision: str | None = None) -> dict:
     """Index manifest, format 2 (store.MANIFEST_FORMAT). Pure.
 
     books / model / count keep their v1 meaning: the eval harness
@@ -350,7 +366,7 @@ def _manifest(build_id: str, books: list[str], model: str, dim: int,
     from .domain import list_adapters
 
     row_list = list(rows or [])
-    config = _manifest_config(model, dim)
+    config = _manifest_config(model, dim, embedding_revision)
     public_corpora = {d: e["public_spec"] for d, e in (documents or {}).items()
                       if e.get("public_spec") is not None}
     return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
@@ -375,7 +391,9 @@ def _manifest(build_id: str, books: list[str], model: str, dim: int,
 def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
                     languages: dict[str, str], source: str,
                     documents: dict[str, dict] | None = None,
-                    allow_empty: bool = False) -> str:
+                    allow_empty: bool = False,
+                    provenance: Mapping[str, Any] | None = None,
+                    embedding_source: Mapping[str, Any] | None = None) -> str:
     """Write a new build, check it loads, then switch the manifest to it
     atomically; the previous build stays until the switch (TZ C5.4).
     allow_empty: removing the last document leaves a valid empty index.
@@ -402,7 +420,26 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
     # names, not the in-memory list that was written.
     manifest = _manifest(
         build_id, books, settings.embedding_model, check.dim, len(check.rows),
-        languages, source, documents, rows=check.rows)
+        languages, source, documents, rows=check.rows,
+        embedding_revision=settings.embedding_revision)
+    if provenance is not None:
+        for field in ("parser", "chunker", "chunk_schema", "manifest_schema"):
+            if field in provenance:
+                manifest[field] = deepcopy(provenance[field])
+            else:
+                manifest.pop(field, None)
+    if embedding_source is not None:
+        validate_manifest_embedding(embedding_source)
+        if embedding_source.get("dim", check.dim) != check.dim:
+            raise IndexFormatError("retained vector dimension differs from original identity")
+        manifest["model"] = embedding_source["model"]
+        if embedding_source.get("embedding") is None:
+            manifest.pop("embedding", None)  # Unknown legacy protocol stays unknown.
+        else:
+            manifest["embedding"] = deepcopy(embedding_source["embedding"])
+    if provenance is not None or embedding_source is not None:
+        manifest["index_manifest_id"] = _index_manifest_id({key: manifest.get(key) for key in
+            ("manifest_schema", "parser", "chunker", "embedding", "chunk_schema")})
     if (settings.index_dir / PROTECTED).exists():
         manifest = base_manifest(seal_manifest(settings.index_dir, manifest, check))
     activate(settings.meta_path, manifest)
@@ -431,7 +468,8 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
     # documents over and the switch happen inside it.
     # Multilingual encoder: UA query and EN chunk land in the same
     # neighborhood of the vector space, so no translation is needed.
-    encode_docs, _ = load_encoder(settings.embedding_model)
+    with encoder_scope(settings):
+        encode_docs, _ = load_encoder(settings.embedding_model)
     rows: list[Row] = []
     all_embs = []
     seen_ids: set[str] = set()
@@ -683,7 +721,16 @@ def _carry_documents(live, documents: dict[str, dict], manifest: dict,
     if dup:
         raise ValueError(f"build_index: chunk ids {dup[:3]} exist in both "
                          "the books and the added documents")
-    if manifest.get("model") == settings.embedding_model:
+    try:
+        protocol = validate_manifest_embedding(manifest)
+        same_revision = (protocol.revision if protocol is not None else None) \
+            == settings.embedding_revision
+        reusable = manifest.get("model") == settings.embedding_model and same_revision
+    except IndexFormatError:
+        # A full rebuild can recover legacy embedding metadata from source
+        # text, but must never reuse an ambiguous vector space.
+        reusable = False
+    if reusable:
         vectors = live.vectors[idx]
     else:
         vectors = _unit_rows(np.asarray(encode_docs([r.text for r in rows])))
@@ -742,6 +789,13 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         _validate_chunk(c, doc_id, n)
     settings = get_settings()
     manifest, _ = _read_manifest_only(settings)
+    if manifest and manifest.get("model") != settings.embedding_model:
+        raise IndexFormatError(
+            f"index built with {manifest.get('model')!r}, settings use "
+            f"{settings.embedding_model!r}: rebuild before adding documents")
+    if manifest is not None:
+        validate_manifest_embedding(manifest, expected_model=settings.embedding_model,
+                                    expected_revision=settings.embedding_revision)
     immutable(manifest.get("documents", {}) if manifest else {})
     metadata_revision(manifest.get("documents", {}) if manifest else {})
     known = _same_bytes(manifest.get("documents", {}), notebook, sha, workspace, namespace) \
@@ -750,11 +804,8 @@ def add_document(chunks: list[dict], *, notebook: str | None,
             and manifest["documents"][known].get("access_revision", 0) == expected_revision:
         # cheap check before the slow encoding
         return _document(known, manifest["documents"][known], created=False)
-    if manifest and manifest.get("model") != settings.embedding_model:
-        raise IndexFormatError(
-            f"index built with {manifest.get('model')!r}, settings use "
-            f"{settings.embedding_model!r}: rebuild before adding documents")
-    encode_docs, _ = load_encoder(settings.embedding_model)
+    with encoder_scope(settings):
+        encode_docs, _ = load_encoder(settings.embedding_model)
     lang = detect_book_language(chunks)
     vectors = _unit_rows(np.asarray(encode_docs([c["text"] for c in chunks])))
     cancel.check("index")
@@ -773,6 +824,9 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         cancel.check("index")
         check_revision()
         manifest, live = _read_live(settings)
+        if manifest is not None:
+            validate_manifest_embedding(manifest, expected_model=settings.embedding_model,
+                                        expected_revision=settings.embedding_revision)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         immutable(documents)
         metadata_revision(documents)
@@ -865,7 +919,8 @@ def remove_document(doc_id: str, *, notebook: str | None,
             settings, [live.rows[i] for i in keep],
             live.vectors[keep].reshape(len(keep), live.dim),
             list(manifest.get("books", [])), languages,
-            source="remove-document", documents=documents, allow_empty=True)
+            source="remove-document", documents=documents, allow_empty=True,
+            provenance=manifest, embedding_source=manifest)
     return True
 
 
@@ -890,15 +945,18 @@ def migrate_from_chroma() -> str:
     their ids (the BM25 side always used that order). Needs `chromadb`
     (`uv sync --extra migrate`); nothing changes until the final switch.
     """
-    import chromadb
-
     settings = get_settings()
+    if settings.embedding_revision is not None:
+        raise IndexFormatError("legacy Chroma vectors cannot verify a pinned revision; rebuild")
     legacy = read_manifest(settings.meta_path)
     if legacy.get("format") == MANIFEST_FORMAT:
         raise ValueError("index is already format 2; nothing to migrate")
-    if legacy.get("model") not in (None, settings.embedding_model):
+    if legacy.get("model") != settings.embedding_model:
         raise ValueError(f"legacy index model {legacy.get('model')!r} != "
                          f"settings {settings.embedding_model!r}")
+    validate_manifest_embedding(legacy, expected_model=settings.embedding_model)
+    import chromadb
+
     from .retrieve import resolve_book_path
 
     collection = chromadb.PersistentClient(
@@ -929,10 +987,13 @@ def migrate_from_chroma() -> str:
     if stored:
         raise ValueError(f"migrate: {len(stored)} Chroma rows have no JSONL "
                          "chunk (index and books disagree) — rebuild instead")
-    return _activate_build(settings, rows, _unit_rows(np.asarray(vectors)),
-                           list(legacy.get("books", [])),
-                           dict(legacy.get("languages", {})),
-                           source="migrate-chroma")
+    with _write_lock(settings.index_dir):
+        if read_manifest(settings.meta_path) != legacy:
+            raise IndexFormatError("legacy index changed before migration publication")
+        return _activate_build(settings, rows, _unit_rows(np.asarray(vectors)),
+                               list(legacy.get("books", [])),
+                               dict(legacy.get("languages", {})),
+                               source="migrate-chroma")
 
 
 def pairs_for_book_lang(book_lang: str) -> list[tuple[str, str]]:

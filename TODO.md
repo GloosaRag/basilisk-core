@@ -180,6 +180,12 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S02.T01: explicit validated embedding protocol/revision,
+  revision-keyed CPU encoder, guarded incremental/replay/reader identities.
+  Actual2643-row e5-base shadow gains1PASS but loses UK recall and costs3x
+  encode p95; retain e5-small. Fresh-process API primary/shadow/primary
+  readback proves retained-profile rollback without book upload.
+
 - `DONE` | P03.M03.S01.T03: explicit protected-mode checkpoint, versioned
   chunk replay, same-effective-corpus cutover/rollback with expected-version
   fencing, checksums/source groups and required current ledger. Actual SRD

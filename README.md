@@ -28,6 +28,13 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
 - **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50). Since 0.4 the index is a versioned snapshot (`vectors.npy` + chunk rows) served from memory: ~2 ms p50 / 5 ms p95 per search at 10k chunks, vs 123 / 155 ms for the old Chroma read at 2.6k. Builds switch atomically; a failed build leaves the previous one serving.
 - **One selected vector backend.** The [measured backend comparison](docs/reports/vector-stores-exact.md) retains format2 ExactStore at the current scale ([ADR-0009](docs/adr/0009-vector-backend.md)). Qdrant and pgvector remain isolated candidates; no automatic migration or ANN. Local protected replay and multiprocess recovery are verified in P03.M03.S01.T03; independent-host/deployment qualification remains separate.
+- **Embedding profiles.** Manifest model/dimension/tokenizer/normalization and
+  optional `BASILISK_EMBEDDING_REVISION` bind indexing and queries. Wrong or
+  partial declared profiles fail closed; legacy unpinned indexes remain
+  supported. The [CPU shadow comparison](docs/reports/embedding-shadow.md)
+  retains e5-small. Use a separate data root and restart for a new profile;
+  retain the primary root for rollback without another upload. Do not change
+  global data roots while requests/writers are active.
 - **Exact adapter contracts.** The selected format2 backend keeps one existing upsert/delete writer and shared BM25/RRF path. Its internal scoped `count` agrees with dense/lexical filters; nested result metadata is copied so callers cannot mutate cached index/citation facts. No new HTTP endpoint or store is introduced.
 - **Explicit protected index recovery.** Local `index --checkpoint/--replay-build/--activate-build` preserve the live-pointer schema and add verified sidecars, retained checkpoints and current-ledger checks. Replay stages before a same-corpus atomic switch; [recovery runbook](docs/runbooks/index-recovery.md). Legacy behavior remains compatible until adoption.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.

@@ -121,6 +121,7 @@ class ExactStore:
                 f"{len(rows)} rows")
         self._version = build_id
         self._selection_key: tuple[object, ...] = ()
+        self._encoder_identity: tuple[str, str | None] | None = None
         self.vectors = np.ascontiguousarray(vectors, dtype=np.float32)
         self.rows = list(rows)
         meta = [r.metadata for r in self.rows]
@@ -133,6 +134,11 @@ class ExactStore:
     @property
     def version(self) -> str:
         return self._version
+
+    @property
+    def encoder_identity(self) -> tuple[str, str | None] | None:
+        """Manifest-bound model/revision; unlabelled injected stores stay legacy."""
+        return self._encoder_identity
 
     @property
     def selection_key(self) -> tuple[object, ...]:
@@ -152,6 +158,7 @@ class ExactStore:
                 workspace == "local" or row.metadata.get("public_namespace") is not None)]
         view = ExactStore(self.version, self.vectors[positions],
                           [self.rows[i] for i in positions])
+        view._encoder_identity = self._encoder_identity
         view._selection_key = (*self.selection_key, ("workspace", workspace))
         return view
 
@@ -167,6 +174,7 @@ class ExactStore:
                      if ruleset.matches(row.metadata, compare_editions=compare_editions)]
         view = ExactStore(self.version, self.vectors[positions],
                           [self.rows[i] for i in positions])
+        view._encoder_identity = self._encoder_identity
         view._selection_key = (*self.selection_key, (ruleset, compare_editions))
         return view
 
@@ -176,6 +184,7 @@ class ExactStore:
                      if all(f.matches(row.metadata) for f in filters)]
         view = ExactStore(self.version, self.vectors[positions],
                           [self.rows[i] for i in positions])
+        view._encoder_identity = self._encoder_identity
         view._selection_key = (*self.selection_key,
                                ("evidence", tuple(f.fingerprint() for f in filters)))
         return view
@@ -367,7 +376,8 @@ def read_manifest_cached(meta_path: Path) -> dict[str, Any]:
 
 
 def open_store(index_dir: Path, meta_path: Path,
-               expected_model: str | None = None) -> ExactStore:
+               expected_model: str | None = None,
+               expected_revision: str | None = None) -> ExactStore:
     """The live build, loaded once per process and per build id.
 
     Raises IndexFormatError when there is no index, an older format, or
@@ -385,6 +395,10 @@ def open_store(index_dir: Path, meta_path: Path,
             f"index built with {manifest.get('model')!r}, settings use "
             f"{expected_model!r}: rebuild the index or set "
             "BASILISK_EMBEDDING_MODEL to the index model")
+    from .embedding import validate_manifest_embedding
+
+    protocol = validate_manifest_embedding(manifest, expected_model=expected_model,
+                                           expected_revision=expected_revision)
     build_id = str(manifest["build"])
     key = f"{index_dir}::{build_id}"
     with _lock:
@@ -396,6 +410,12 @@ def open_store(index_dir: Path, meta_path: Path,
             store = load_build(index_dir, build_id)
             _loaded.clear()  # one live build per process
             _loaded[key] = store
+        model = manifest.get("model")
+        identity = ((model, protocol.revision if protocol is not None else None)
+                    if isinstance(model, str) else None)
+        if store._encoder_identity is not None and store._encoder_identity != identity:
+            raise IndexFormatError("cached build embedding identity changed without a new build")
+        store._encoder_identity = identity
     if store.dim != manifest.get("dim", store.dim):
         raise IndexFormatError(
             f"build {build_id}: dim {store.dim} != manifest "

@@ -289,3 +289,14 @@ from commits and docs keep pointing at the right entry.
     P03.M03.S01.T03. Independent-host/filesystem and production backup/SLO
     qualification remain separate. PostgreSQL18
     candidate results do not establish production PostgreSQL16 compatibility.
+
+22. **Embedding qualification is corpus/profile specific (P03.M03.S02.T01).**
+    The e5-base shadow improves EN but regresses one UK recall case and costs
+    roughly3x raw encode p95; default e5-small remains. RU handbook is absent,
+    so no RU quality claim. Historical document codec has no passage prefix;
+    optimized model-card codec was not tested. Legacy primary revision stays
+    unknown; a new pinned profile needs full re-encoding, never relabeling.
+    Rollback selects a retained data root with process restart/quiescence;
+    changing global data roots while operations are active is unsupported.
+    CPU inference is now explicit. Earlier replay timings are not a CPU
+    baseline. RSS includes constructor/build/cache allocations, not capacity.

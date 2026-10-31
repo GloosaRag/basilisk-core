@@ -56,7 +56,8 @@ def open_index() -> ExactStore:
     """
     settings = get_settings()
     store = open_store(settings.index_dir, settings.meta_path,
-                       expected_model=settings.embedding_model)
+                       expected_model=settings.embedding_model,
+                       expected_revision=settings.embedding_revision)
     workspace = current_workspace()
     state = lifecycle.read_state()
     if state["sources"]:
@@ -64,6 +65,7 @@ def open_index() -> ExactStore:
                      if lifecycle.visible(row.metadata, state)]
         view = ExactStore(store.version, store.vectors[positions],
                           [store.rows[i] for i in positions])
+        view._encoder_identity = store.encoder_identity
         view._selection_key = (*store.selection_key, ("access", state["revision"]))
         store = view
     if workspace is not None:
@@ -188,11 +190,19 @@ def search(query: str, k: int = 5, system: DomainRef = ONLY_DOMAIN,
     _validate_k(k)
     # Same encoder as build_index() via the shared switch in .index:
     # query must land in the same vector space, otherwise cosine is garbage.
+    from .embedding import encoder_scope
     from .index import load_encoder
 
+    runtime = get_settings()
     st = store or open_index()
-    _, encode_queries = load_encoder()
-    q_emb = encode_queries([_retrieval_text(query, system, "vector")])
+    identity = (runtime.embedding_model, runtime.embedding_revision)
+    if getattr(st, "encoder_identity", None) not in (None, identity):
+        from .store import IndexFormatError
+
+        raise IndexFormatError("store and query encoder profiles differ")
+    with encoder_scope(runtime):
+        _, encode_queries = load_encoder()
+        q_emb = encode_queries([_retrieval_text(query, system, "vector")])
     # Exact cosine over the filtered rows (ARCHITECTURE §4: ANN serving was
     # entry-sensitive). An empty book list matches nothing (honest empty),
     # never "no filter"; content_only is opt-in (measured mixed).

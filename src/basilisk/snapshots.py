@@ -17,6 +17,7 @@ from uuid import uuid4
 import numpy as np
 
 from . import cancel, lifecycle
+from .embedding import validate_manifest_embedding
 from .settings import get_settings
 from .store import (
     CHUNKS_FILE,
@@ -191,6 +192,8 @@ def _current(expected_build: str) -> dict[str, Any]:
     value = resolve_manifest(get_settings().index_dir, read_manifest(get_settings().meta_path))
     if _build(value.get("build")) != _build(expected_build):
         raise IndexFormatError("active index changed; inspect it before retrying")
+    validate_manifest_embedding(value, expected_model=get_settings().embedding_model,
+                                expected_revision=get_settings().embedding_revision)
     if value.get("model") != get_settings().embedding_model:
         raise IndexFormatError("snapshot model differs from the configured encoder")
     return value
@@ -204,6 +207,8 @@ def _archive(build: str) -> tuple[dict[str, Any], Path]:
     value = read_manifest(root / ARCHIVE)
     if value.get("build") != build or value.get("format") != 2 or value.get("build_files") is None:
         raise IndexFormatError("a sealed format2 snapshot is required")
+    validate_manifest_embedding(value, expected_model=get_settings().embedding_model,
+                                expected_revision=get_settings().embedding_revision)
     if value.get("model") != get_settings().embedding_model:
         raise IndexFormatError("snapshot model differs from the configured encoder")
     return value, root
@@ -348,6 +353,7 @@ def stage_replay(build: str, *, expected_build: str) -> str:
     The shared process/file writer lock is held through replay. Readers keep
     their immutable build; other writers wait rather than overwrite a corpus.
     """
+    from .embedding import encoder_scope
     from .index import _content_hash, _corpus_revision, _unit_rows, _write_lock, load_encoder
 
     settings = get_settings()
@@ -356,7 +362,8 @@ def stage_replay(build: str, *, expected_build: str) -> str:
         source, source_root = _archive(build)
         rows = _current_corpus(current, source, replay=True, root=source_root)
         if rows:
-            encode, _ = load_encoder(settings.embedding_model)
+            with encoder_scope(settings):
+                encode, _ = load_encoder(settings.embedding_model)
             vectors = _unit_rows(np.asarray(encode([row.text for row in rows]), dtype=np.float32))
         else:
             vectors = np.empty((0, int(source["dim"])), dtype=np.float32)

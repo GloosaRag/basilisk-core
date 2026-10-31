@@ -10,6 +10,7 @@ nothing here writes os.environ.
 Env vars (all optional):
   BASILISK_DATA_DIR         data root; default <cwd>/data, resolved absolute
   BASILISK_EMBEDDING_MODEL  encoder used for both indexing and queries
+  BASILISK_EMBEDDING_REVISION  optional immutable Hub commit, shared by both
   BASILISK_DECISION_LOG     1/0 — CLIs append Jev decisions to decisions.jsonl
                           (the library itself records nothing: decisions.py)
   BASILISK_DOMAIN           domain used when a caller names none (ADR-0002);
@@ -33,6 +34,7 @@ Env vars (all optional):
 from __future__ import annotations
 
 import os
+import re
 import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -86,11 +88,18 @@ class Settings:
     translate_budget_ms: int = 2000  # 0: no budget
     torch_threads: int | None = None  # None: torch decides
     ingest_profile: str = "baseline"  # INGEST_PROFILES
+    embedding_revision: str | None = None  # immutable HF model/tokenizer snapshot
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
             raise ValueError(
                 f"embedding_model must be non-empty, got {self.embedding_model!r}")
+        if self.embedding_revision is not None and not re.fullmatch(
+                r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.embedding_revision):
+            raise ValueError("embedding_revision must be an immutable lowercase commit hash")
+        if self.embedding_revision is not None and not re.fullmatch(
+                r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", self.embedding_model):
+            raise ValueError("pinned embedding revisions require a canonical Hub model id")
         for name in ("translate_beams", "torch_threads"):
             value = getattr(self, name)
             if value is not None and value < 1:
@@ -140,6 +149,7 @@ class Settings:
         return cls(
             data_dir=data_dir,
             embedding_model=model or DEFAULT_EMBEDDING_MODEL,
+            embedding_revision=env.get("BASILISK_EMBEDDING_REVISION", "").strip() or None,
             decision_log=_env_bool("BASILISK_DECISION_LOG",
                                    env.get("BASILISK_DECISION_LOG"), True),
             hf_offline=_env_bool("BASILISK_HF_OFFLINE",
