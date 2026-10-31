@@ -941,3 +941,39 @@ mixing, changing corpus filters during ranking, or sending private text to a
 hosted scorer by default. Cold process/load costs are included honestly; future
 warm-worker optimization needs its own bounded lifecycle and measurements.
 
+### P03.M01.S02.T02 — Finite query plans with shared budget
+
+Context: related-rule/compare questions may need several retrieval questions,
+but an unrestricted LLM loop could expand scope or spend a fresh budget on
+every retry. Decision: a separate prepare_decomposition/search_decomposed
+facade orchestrates the existing _retrieve/shared pipeline. Ordinary search/
+ask stays unchanged. Text-only SubqueryPlan forbids URLs, overrides, tools and
+nested plans; duplicates are removed. The trusted planner runs once, bounded
+by time, query characters and declared token budget; no default hosted planner.
+No planner means one original question.
+
+One total candidate allowance is min(policy limit, caller max_k), split across
+all questions. Each inherits corpus/workspace, sources, ruleset, evidence
+filters/content_only; k/gate width and child context are capped to its share.
+One absolute deadline covers planning/steps and does not restart on replay.
+Results retain separate raw subqueries, SearchResults and static error codes;
+execution status does not establish source authority or answer truth.
+
+Caller-held DecompositionState binds its engine owner, request/scope/budget/
+policy, gate/verifier capabilities and current domain grounding/prompt policies
+plus the index/access/evidence-policy fingerprint. Moving a handle to another
+engine is rejected, including one with stricter verification requirements.
+A lock rejects concurrent reuse. Reservations
+are made before each attempt; successes and failures are terminal. Same-state
+retry skips attempted slots, returns deep-copied results, and never re-plans or
+reserves twice. Parent cancellation propagates; a failed/interrupted step cannot
+silently rerun. Cached evidence is reauthorized, and snapshot/scope changes
+reject the handle before disclosure. No keys are stored or printed by repr.
+
+Alternatives rejected: an agent loop, planner-supplied source grants/URLs,
+fresh per-step max_k/deadlines, a global private-result cache or pretending an
+in-memory handle is durable across workers. The consuming service must own any
+durable atomic job ledger. A fresh handle is an explicit new operation/budget;
+core adds no DB/HTTP dependency. Strict invalidation on any index change is
+conservative but avoids serving stale editions/versions after replay.
+

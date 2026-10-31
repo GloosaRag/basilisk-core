@@ -180,6 +180,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S02.T02: finite related-query plan with one shared
+  candidate/text/token/deadline budget, inherited scope/edition/source filters,
+  per-subquery evidence and once-only in-process replay state. No agent loop.
 - `DONE` | P03.M01.S02.T01: opt-in bounded RerankProvider/CrossEncoder worker
   after scoped exact/RRF retrieval, measured needle recall/nDCG, p95, RAM/cost.
   Candidate remains off by default due cold-worker latency; core-only order

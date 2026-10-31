@@ -139,6 +139,15 @@ from commits and docs keep pointing at the right entry.
    Arbitrary trusted RerankProvider implementations must honor the policy;
    capability/usage claims are not derived from document content.
 
+   Decomposition replay is an explicit in-process handle, not a durable
+   distributed workflow. The caller must keep the handle; a fresh handle is
+   a new operation/budget. Completed and failed attempts are terminal, so replay
+   never silently recharges/re-executes an old slot. Source/index/policy changes
+   invalidate the handle conservatively, including unrelated index changes.
+   Durable cross-worker/job retry transactions belong to backend integration.
+   Planner token usage is a trusted adapter report; no hosted planner or free
+   tool/agent loop is implemented. Plans reject URLs; ordinary search is intact.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

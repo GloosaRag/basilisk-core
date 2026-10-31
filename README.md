@@ -263,6 +263,39 @@ golden slice but adds substantial cold-process latency and RAM. It remains
 No inference downloads or hosted rerank charges occur automatically. Backend
 HTTP configuration, result/context DTOs and dependency pin are unchanged.
 
+### Bounded related-query search
+
+`prepare_decomposition(search_request, context=...)` compiles a finite plan;
+`search_decomposed(request, credentials, context=..., state=handle)` executes it
+and returns a separate evidence set for each subquery. Ordinary search/ask is
+unchanged. Without `Ports.query_planner`, the plan is the original query only.
+A trusted planner receives one bounded text-only PlanRequest and must return
+SubqueryPlan: no source/edition overrides, URLs, tools or nested plans. It is
+called once per prepared handle, with bounded time/tokens/text and no pending
+planner queue. Output validation never grants access.
+
+`DecompositionPolicy` defaults to3 queries,15 total candidate reservations,
+4096 total query characters,1024 planner tokens and30 seconds. The caller's
+max_k/deadline can only narrow those limits. Shares sum to the one total budget;
+each subquery inherits the original corpus, sources, ruleset and evidence
+filter, with its k/gate width capped to its share. Results retain their raw
+subquery and individual SearchResult. Status describes execution completeness,
+not whether the documents establish a semantic answer.
+
+Keep the returned opaque in-process handle on the same engine for retries. Completed and failed
+step attempts are terminal; replay returns their outcomes without another
+planner/search call or duplicate reservation. A partial result exposes static
+error codes. Failed steps are not retried automatically; an explicitly new
+operation needs a new budget. The original deadline is not reset. Current ACL
+is checked even on cached evidence; changed scope/request/index/revocation/
+policy rejects old state. Gate/verifier and domain grounding changes invalidate
+replay too. Concurrent use is rejected and returned DTOs are
+deep copies. No keys are saved in the handle or shown in its repr.
+
+The handle is trusted service state, not an HTTP input or durable job payload.
+Cross-process/multi-worker resumption needs the consuming service's atomic job
+ledger; this core-only contract does not add a DB, HTTP route or agent loop.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

@@ -7,6 +7,10 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Explicit finite query decomposition with shared budgets and per-subquery
+  evidence (P03.M01.S02.T02). Text-only plans cannot change corpus/edition/source
+  grants or introduce URLs/tools. Same-handle retries reuse terminal steps and
+  reservations; current ACL/index/policy checks protect cached evidence.
 - Opt-in bounded RerankProvider and disposable CPU CrossEncoder worker
   (P03.M01.S02.T01). Scores only reorder canonical scoped candidates; limits
   cover N/tokens/time/RSS, failures retain original order with degradation.

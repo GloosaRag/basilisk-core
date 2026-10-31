@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from itertools import islice
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -46,6 +47,14 @@ from .context import (
 )
 from .corpora import PublicCorpusSpec, PublicLicense, workspace_scope
 from .credentials import ENV_NAMES, Credentials
+from .decompose import (
+    DecompositionPolicy,
+    DecompositionState,
+    PlanRequest,
+    QueryPlanner,
+    SubqueryPlan,
+    compile_plan,
+)
 from .domain import (
     ONLY_DOMAIN,
     DomainRef,
@@ -104,7 +113,7 @@ from .rerank import (
     RerankRequest,
     RerankScores,
 )
-from .retrieve import open_index
+from .retrieve import open_index, split_width
 from .rulesets import RulesetRef
 from .screening import ScreeningSignal, inspect_hit, screen_hits
 from .settings import Settings, configure, get_settings
@@ -134,6 +143,18 @@ class IndexNotReadyError(BasiliskError):
 
 class RetrievalError(BasiliskError):
     code = "RETRIEVAL_ERROR"
+
+
+class DecompositionError(BasiliskError):
+    code = "DECOMPOSITION_FAILED"
+
+
+class DecompositionStaleError(DecompositionError):
+    code = "DECOMPOSITION_STALE"
+
+
+class DecompositionBusyError(DecompositionError):
+    code = "DECOMPOSITION_BUSY"
 
 
 class ProviderError(BasiliskError):
@@ -385,6 +406,24 @@ class SearchResult(_Model):
     diagnostics: Diagnostics | None = None
 
 
+class SubqueryEvidence(_Model):
+    query: str
+    result: SearchResult | None = None
+    error_code: str | None = None
+    reused: bool = False
+
+
+class DecomposedSearchResult(_Model):
+    query: str
+    run_id: str
+    steps: list[SubqueryEvidence]
+    status: Literal["complete", "partial", "failed"]
+    candidates_reserved: int
+    candidate_limit: int
+    planner_tokens_reserved: int
+    planner_tokens_used: int
+
+
 class Citation(_Model):
     """One `[book, p.N]` of the answer resolved to a passage the prompt
     carried (C9.3)."""
@@ -622,6 +661,8 @@ class Ports:
     gate_policy: GatePolicy = field(default_factory=GatePolicy)
     rerank_provider: RerankProvider | None = None
     rerank_policy: RerankPolicy = field(default_factory=RerankPolicy)
+    query_planner: QueryPlanner | None = None
+    decomposition_policy: DecompositionPolicy = field(default_factory=DecompositionPolicy)
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -900,6 +941,7 @@ class RagEngine:
         if settings is not None:
             configure(settings)
         self._ports = ports or Ports()
+        self._decomposition_owner = str(uuid4())
 
     def _filters(self, context: ExecutionContext,
                  requested: EvidenceFilter | None = None) -> tuple[EvidenceFilter, ...]:
@@ -1344,6 +1386,157 @@ class RagEngine:
         if failure is not None:
             raise failure
         return opts, res, resolved
+
+    def _decomposition_snapshot(self, req: SearchRequest, context: ExecutionContext) -> str:
+        policies = self._filters(context, req.evidence_filter)
+        try:
+            with workspace_scope(context.workspace), evidence_scope(policies):
+                build = open_index().version
+                revision = lifecycle.read_state()["revision"]
+        except IndexFormatError as exc:
+            raise IndexNotReadyError(str(exc)) from None
+        except SourceRevokedError:
+            raise AccessRevokedError("source access state is unavailable") from None
+        value = [build, revision, [p.fingerprint() for p in policies]]
+        return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+
+    def _decomposition_binding(self, req: SearchRequest, context: ExecutionContext) -> str:
+        from dataclasses import asdict
+
+        port = self._ports.passage_gate
+        capability_key: dict[str, Any] = {"status": "off"}
+        if req.use_gate:
+            try:
+                capabilities = (port.capabilities if port is not None
+                                else GateCapabilities("jev", True))
+                capability_key = (asdict(capabilities) if isinstance(capabilities, GateCapabilities)
+                                  else {"status": "unavailable"})
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+            except Exception:
+                # Fingerprinting must not make an optional judge mandatory.
+                # A capability transition still invalidates the older handle.
+                capability_key = {"status": "unavailable"}
+        domains = sorted((a.id, a.version, a.grounding.value, prompt_version(a))
+                         for a in list_adapters())
+        value = [self._decomposition_owner, req.model_dump(mode="json"), context.fingerprint(),
+                 context.budget.model_dump(), asdict(self._ports.decomposition_policy),
+                 asdict(self._ports.gate_policy), capability_key, domains]
+        return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+    def prepare_decomposition(self, req: SearchRequest, *, context: ExecutionContext,
+                              cancel: CancelToken | None = None) -> DecompositionState:
+        """Compile once; keep this in-process handle to replay without new budget."""
+        req = _scoped(req, _context(context))
+        self._resolve_domain(req)
+        policy = self._ports.decomposition_policy
+        duration = min(policy.timeout_s, context.budget.deadline_s or policy.timeout_s)
+        deadline = time.monotonic() + duration
+        token = _token(cancel, context)
+        try:
+            with cancel_scope(token):
+                self._check_access(context, "read", sources=req.sources or ())
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise DeadlineExceededError("decomposition deadline exceeded during planning")
+                plan = compile_plan(req.query, self._ports.query_planner, policy, remaining)
+                limit = min(policy.max_total_candidates, context.budget.max_k)
+                if len(plan.queries) > limit:
+                    raise DecompositionError("query plan exceeds the shared candidate budget")
+                snapshot = self._decomposition_snapshot(req, context)
+                return DecompositionState(binding=self._decomposition_binding(req, context),
+                    snapshot=snapshot, plan=plan,
+                    shares=tuple(split_width(limit, len(plan.queries))),
+                    deadline=deadline, planner_tokens_reserved=(policy.max_planner_tokens
+                        if self._ports.query_planner is not None else 0))
+        except BasiliskError:
+            raise
+        except OperationCancelled as exc:
+            raise _stopped(exc) from None
+        except Exception as exc:
+            log.warning("query planning failed (%s)", type(exc).__name__)
+            raise DecompositionError("query planning failed or exceeded its budget") from None
+
+    def search_decomposed(self, req: SearchRequest, credentials: Credentials | None = None, *,
+                          context: ExecutionContext,
+                          state: DecompositionState | None = None,
+                          cancel: CancelToken | None = None) -> DecomposedSearchResult:
+        """Execute each finite plan slot once, retaining separate evidence sets.
+
+        Completed/failed slots are terminal. Same-state retries reuse outcomes,
+        not planner calls, step attempts or reserved budget. Changed scope/index/
+        policy rejects stale state; durable job transactions belong to callers.
+        """
+        req = _scoped(req, _context(context))
+        token = _token(cancel, context)
+        if state is None:
+            state = self.prepare_decomposition(req, context=context, cancel=token)
+        binding = self._decomposition_binding(req, context)
+        if not isinstance(state, DecompositionState) or state.binding != binding:
+            raise ScopeError("decomposition state belongs to another request or scope")
+        if not state.lock.acquire(blocking=False):
+            raise DecompositionBusyError("decomposition is already running")
+        reused = set(state.attempted)
+        try:
+            with cancel_scope(token):
+                self._check_access(context, "read", sources=req.sources or ())
+                if state.snapshot != self._decomposition_snapshot(req, context):
+                    raise DecompositionStaleError("decomposition source/index/policy changed")
+                for raw in state.raw_hits.values():
+                    self._check_access(context, "read", hits=raw)
+                for i, query in enumerate(state.plan.queries):
+                    check_cancel("decompose")
+                    if i in state.attempted:
+                        continue
+                    remaining = state.remaining()
+                    if remaining <= 0:
+                        raise DeadlineExceededError("decomposition deadline exceeded")
+                    share = state.shares[i]
+                    state.attempted.add(i)  # reservation survives failure/cancellation
+                    state.errors[i] = "INTERRUPTED"
+                    subquery = req.model_copy(update={"query": query,
+                        "k": min(req.k or share, share),
+                        "gate_k": min(req.gate_k or share, share)})
+                    subcontext = context.model_copy(update={"budget": context.budget.model_copy(
+                        update={"max_k": share, "deadline_s": remaining})})
+                    trace = diagnostics.Trace()
+                    try:
+                        _, result, domain = self._retrieve(subquery, credentials or Credentials(),
+                            subcontext,
+                            trace, CancelToken(remaining, parent=token))
+                        if (state.binding != self._decomposition_binding(req, context)
+                                or state.snapshot != self._decomposition_snapshot(req, context)):
+                            raise DecompositionStaleError("sources changed during search")
+                        state.raw_hits[i] = result.hits
+                        fields = self._result_fields(subquery, result, domain)
+                        state.results[i] = SearchResult(**fields,
+                            diagnostics=self._diagnostics(trace, context.trace.request_id))
+                        del state.errors[i]
+                    except (AccessRevokedError, ScopeError, EvidencePolicyError,
+                            DecompositionStaleError, CancelledError, DeadlineExceededError):
+                        raise
+                    except BasiliskError as exc:
+                        state.errors[i] = exc.code  # no source/provider exception text
+                for raw in state.raw_hits.values():
+                    self._check_access(context, "read", hits=raw)
+                if (state.binding != self._decomposition_binding(req, context)
+                        or state.snapshot != self._decomposition_snapshot(req, context)):
+                    raise DecompositionStaleError("decomposition sources changed before disclosure")
+                steps = [SubqueryEvidence(query=q,
+                    result=state.results[i].model_copy(deep=True) if i in state.results else None,
+                    error_code=state.errors.get(i), reused=i in reused)
+                    for i, q in enumerate(state.plan.queries)]
+                status: Literal["complete", "partial", "failed"] = (
+                    "complete" if not state.errors else "partial" if state.results else "failed")
+                return DecomposedSearchResult(query=req.query, run_id=state.run_id, steps=steps,
+                    status=status, candidates_reserved=state.candidates_reserved,
+                    candidate_limit=sum(state.shares),
+                    planner_tokens_reserved=state.planner_tokens_reserved,
+                    planner_tokens_used=state.plan.tokens_used)
+        except OperationCancelled as exc:
+            raise _stopped(exc) from None
+        finally:
+            state.lock.release()
 
     @staticmethod
     def _result_fields(req: SearchRequest, res: Retrieval,
@@ -2025,6 +2218,12 @@ __all__ = [
     "Credentials",
     "CrossEncoderReranker",
     "DeadlineExceededError",
+    "DecomposedSearchResult",
+    "DecompositionBusyError",
+    "DecompositionError",
+    "DecompositionPolicy",
+    "DecompositionStaleError",
+    "DecompositionState",
     "Diagnostics",
     "DocumentFormat",
     "DocumentInfo",
@@ -2055,12 +2254,14 @@ __all__ = [
     "ParsedDocument",
     "ParserLimits",
     "PassageGate",
+    "PlanRequest",
     "Ports",
     "ProviderError",
     "PublicCorpusConflictError",
     "PublicCorpusInfo",
     "PublicCorpusSpec",
     "PublicLicense",
+    "QueryPlanner",
     "RagEngine",
     "RerankPolicy",
     "RerankProvider",
@@ -2086,6 +2287,8 @@ __all__ = [
     "StreamEvent",
     "StreamMeta",
     "StreamToken",
+    "SubqueryEvidence",
+    "SubqueryPlan",
     "TermInfo",
     "TokenUsage",
     "TraceContext",
