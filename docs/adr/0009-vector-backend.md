@@ -99,3 +99,13 @@ metadata outputs now copy nested structures to protect index/cache provenance.
 Upsert/delete/filter/version contracts and real E5 PDF acceptance pass.
 No payload-index service is applicable to this selected boolean-mask adapter;
 ANN and native server sparse remain off. T03 coordination/cutover is separate.
+
+## Follow-up — T03 local protected recovery
+
+Explicit checkpoint adopts protected mode through immutable sidecars/catalog,
+retained data checkpoints and required current ledger; live-pointer keys and
+legacy semantics remain compatible. Replay stages from versioned chunks,
+then same-effective-corpus expected-version cutover/rollback is explicit.
+Three core processes, real E5 SRD replay and process-kill recovery pass on one
+local POSIX volume. No HTTP/deployment, independent-host or offsite/power-loss
+qualification follows from this evidence; see the recovery runbook.

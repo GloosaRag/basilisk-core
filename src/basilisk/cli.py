@@ -127,6 +127,15 @@ def build_parser() -> argparse.ArgumentParser:
                             "format, reusing its vectors (needs the "
                             "`migrate` extra)")
 
+    index.add_argument("--checkpoint", action="store_true",
+                       help="seal current build for local recovery")
+    index.add_argument("--replay-build", metavar="BUILD",
+                       help="stage replay from sealed versioned chunks; no switch")
+    index.add_argument("--activate-build", metavar="BUILD",
+                       help="switch to verified same-corpus build (also rollback)")
+    index.add_argument("--expect-build", metavar="BUILD",
+                       help="required active identity for snapshot maintenance")
+
     sub.add_parser("status", help="index and core state (JSON)")
     sub.add_parser("warmup", help="load the per-process models (JSON report)")
 
@@ -231,9 +240,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "index":
             from .index import build_index, migrate_from_chroma
 
-            if args.migrate == bool(args.jsonl):
-                parser.error("index: give chunk files or --migrate (not both)")
-            print(migrate_from_chroma() if args.migrate else build_index(args.jsonl))
+            maintenance = args.checkpoint or args.replay_build or args.activate_build
+            modes = sum(bool(value) for value in (args.migrate, args.jsonl,
+                args.checkpoint, args.replay_build, args.activate_build))
+            if modes != 1 or bool(maintenance) != bool(args.expect_build):
+                parser.error("index: choose one operation; maintenance requires --expect-build")
+            if maintenance:
+                from .snapshots import activate_checkpoint, checkpoint, stage_replay
+                from .store import IndexFormatError
+
+                try:
+                    if args.checkpoint:
+                        result = checkpoint(expected_build=args.expect_build)
+                    elif args.replay_build:
+                        result = stage_replay(args.replay_build, expected_build=args.expect_build)
+                    else:
+                        result = activate_checkpoint(args.activate_build,
+                                                     expected_build=args.expect_build)
+                except IndexFormatError as exc:
+                    raise IndexNotReadyError(str(exc)) from None
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logging.getLogger(__name__).warning(
+                        "snapshot maintenance failed (%s)", type(exc).__name__)
+                    raise IndexNotReadyError("snapshot maintenance failed; inspect active build") \
+                        from None
+                print(result)
+            else:
+                print(migrate_from_chroma() if args.migrate else build_index(args.jsonl))
             return EXIT_OK
         if args.command == "status":
             _print_json(RagEngine().status())

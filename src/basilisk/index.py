@@ -35,6 +35,7 @@ from . import cancel, lifecycle
 from ._cache import KeyedCache
 from .corpora import PublicCorpusSpec
 from .settings import get_settings
+from .snapshots import PROTECTED, base_manifest, seal_manifest, verify_files
 from .store import (
     MANIFEST_FORMAT,
     IndexFormatError,
@@ -381,6 +382,8 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
     `vectors` must already be unit rows: callers normalize only what they
     encoded, so rows copied from the live build stay byte-identical
     (normalizing again drifted them by 1 ulp on every add/remove)."""
+    if (settings.index_dir / PROTECTED).exists():
+        lifecycle.read_state()  # Every protected writer requires current revocations.
     vectors = np.asarray(vectors, dtype=np.float32)
     if vectors.shape[0] != len(rows) or (not rows and not allow_empty):
         raise ValueError(f"build_index: {vectors.shape[0]} vectors for "
@@ -397,9 +400,12 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
             f"{len(check.rows)} from disk")
     # Manifest over the rows read back from disk: it describes the build it
     # names, not the in-memory list that was written.
-    activate(settings.meta_path, _manifest(
+    manifest = _manifest(
         build_id, books, settings.embedding_model, check.dim, len(check.rows),
-        languages, source, documents, rows=check.rows))
+        languages, source, documents, rows=check.rows)
+    if (settings.index_dir / PROTECTED).exists():
+        manifest = base_manifest(seal_manifest(settings.index_dir, manifest, check))
+    activate(settings.meta_path, manifest)
     clear_store_cache()
     # Keep the previous build one round (rollback by editing meta.json).
     prune_builds(settings.index_dir,
@@ -464,6 +470,7 @@ def build_index(jsonl_paths: str | Path | list[str | Path]) -> str:
                      if manifest and manifest.get("format") == MANIFEST_FORMAT
                      else {})
         if documents:
+            verify_files(settings.index_dir, manifest)
             live = load_build(settings.index_dir, str(manifest["build"]))
             kept_rows, kept_vecs = _carry_documents(
                 live, documents, manifest, settings, encode_docs,
@@ -542,6 +549,7 @@ def _read_live(settings) -> tuple[dict[str, Any] | None, Any]:
         raise IndexFormatError(
             f"index at {settings.meta_path} is format "
             f"{manifest.get('format', 1)}: run `basilisk index --migrate` first")
+    verify_files(settings.index_dir, manifest)
     return manifest, load_build(settings.index_dir, str(manifest["build"]))
 
 

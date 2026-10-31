@@ -61,6 +61,18 @@ def read_state() -> dict[str, Any]:
             raise ValueError("invalid access state")
         return value
     except FileNotFoundError:
+        required = (path.parent / ".sealed").exists()
+        if not required and get_settings().meta_path.exists():
+            try:
+                from .snapshots import resolve_manifest
+
+                current = json.loads(get_settings().meta_path.read_text(encoding="utf-8"))
+                required = bool(resolve_manifest(path.parent, current).get("ledger_required"))
+            except (OSError, ValueError, RuntimeError, AttributeError):
+                raise SourceRevokedError("source access state is unavailable") from None
+        if required:
+            raise SourceRevokedError("protected index requires its current source access state") \
+                from None
         return {"revision": 0, "sources": {}}
     except (OSError, ValueError, TypeError):
         raise SourceRevokedError("source access state is unavailable") from None
@@ -106,8 +118,15 @@ def revoke_locked(source_id: str, notebook: str | None, workspace: str | None, *
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f"{path.name}.{uuid4().hex}.tmp")
     try:
-        tmp.write_text(json.dumps(state, sort_keys=True), encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as handle:
+            json.dump(state, handle, sort_keys=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        tmp.chmod(0o600)
         os.replace(tmp, path)
+        from .store import _sync_directory
+
+        _sync_directory(path.parent)
     finally:
         tmp.unlink(missing_ok=True)
     return epoch

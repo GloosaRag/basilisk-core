@@ -1058,3 +1058,37 @@ lexical parity, no-signal BM25, metadata isolation and failure before encoding.
 Real cached E5 PDF ingestion/search/deletion passes three ranking modes with
 public/DM/edition/date/foreign-workspace constraints. ANN remains off; T03 owns
 additional replay, multiprocess writer/cutover/rollback proof.
+
+### P03.M03.S01.T03 — Opt-in protected replay and atomic cutover
+
+Explicit local checkpoint enables protected mode without changing established
+live-pointer keys or unsealed legacy semantics. Sealed facts live in immutable
+index/manifests/BUILD.json and build sidecars: whole vector/chunk file checksums,
+per-source scope/epoch/logical hashes plus global row order and bounded probes.
+Explicit full checkpoints persist separately from live-build garbage collection.
+The current pointer/catalog and current monotonic source ledger remain control
+state; protected missing state fails closed and never initializes old tombstones.
+Only first intact legacy adoption may initialize a never-used empty ledger.
+
+Replay re-encodes versioned chunks under the existing thread/flock writer lock,
+validates count/dim/unit/finite vectors and sampled overlap>=0.95, then stages
+without activating. Expected active version and effective source/provenance
+identity guard one atomic pointer switch and rollback. Current revocations can
+be filtered during replay; direct old revoked targets cannot activate. A full
+checkpoint and current catalog support loss of live chunk/vector files; lost
+control state must be restored from authoritative backup, never inferred.
+
+Initial full gate exposed strict legacy-key and intentional unsealed-file
+mutation contracts. Those old tests remained untouched: new protection is an
+explicit operational mode with sidecars. Review also caught rebuild laundering
+of corrupted carried private chunks, missing-ledger resurrection and a catalog
+downgrade to base-only metadata. Protected reads/writers and schema validation
+now reject all three, with regressions. Dense/fanout/RRF and API/DTO stay intact.
+
+Actual cached E5 re-encoded2643x384 SRD chunks on a private copy in8.618s
+(experiment wall time, not SLO). Two core API hosts plus worker agree on version,
+count and full corpus hash; real SIGKILL immediately before/after replace leaves
+complete old/new snapshots, pinned readers remain stable, rollback/forward and
+cross-process writer serialization pass while readers serve. This is one local
+POSIX filesystem, not deployed HTTP, independent hosts, power-loss or offsite
+RPO proof. Runbook and docs/reports/index-replay.json record scope and limits.

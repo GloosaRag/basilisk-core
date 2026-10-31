@@ -1,0 +1,59 @@
+{
+  "rows": 2643,
+  "real_encoder": "cached E5",
+  "original_build": "20261027T182445-43e923",
+  "replayed_build": "20261031T141107-7f493b",
+  "replay_ms": 8617.855707998388,
+  "three_core_processes_agree": true,
+  "same_source_ids_and_full_corpus_hash": true,
+  "sigkill_before_pointer_keeps_old": true,
+  "sigkill_after_pointer_complete_new": true,
+  "pinned_readers_unchanged": true,
+  "rollback_and_forward_verified": true,
+  "single_writer_flock_serializes_processes": true,
+  "readers_serve_while_writer_holds_lock": true,
+  "http_or_deployed_backend_claim": false,
+  "hosted_calls": 0,
+  "task": "P03.M03.S01.T03",
+  "date": "2026-10-31",
+  "dim": 384,
+  "sample_queries": 8,
+  "sample_min_overlap": 1.0,
+  "original_files": {
+    "vectors.npy": "7df968ca50653cc9f8b6021a50c3214228bbb81caf8caa76cffcc1ec659d69e6",
+    "chunks.jsonl": "7a4483f26087a3d62641408d304ed590e25b3392add724c45fddad516437a3cd"
+  },
+  "replayed_files": {
+    "vectors.npy": "7df968ca50653cc9f8b6021a50c3214228bbb81caf8caa76cffcc1ec659d69e6",
+    "chunks.jsonl": "7a4483f26087a3d62641408d304ed590e25b3392add724c45fddad516437a3cd"
+  },
+  "source_groups": 1,
+  "current_ledger_required": true,
+  "live_pointer_keys": [
+    "adapters",
+    "books",
+    "build",
+    "built_at",
+    "chunk_ids",
+    "content_hash",
+    "corpus_revision",
+    "count",
+    "dim",
+    "documents",
+    "format",
+    "languages",
+    "model",
+    "source"
+  ],
+  "harness": "scripts/verify_index_replay.py",
+  "harness_sha256": "03f98e763b37eb62383f2fccfd6ecaf950ce3881ab31d07ca3ac26412f39c541",
+  "golden_copy": "8db91505-0288-46b4-ba3e-cc14b621e554",
+  "golden_copy_vectors_and_chunks_byte_identical": true,
+  "limits": [
+    "single local POSIX volume; core hosts, no HTTP/deployment",
+    "SIGKILL process recovery, not hardware/power-loss/offsite qualification",
+    "harness resource_tracker reclaimed a killed-worker semaphore at shutdown",
+    "current pointer/catalog/ledger are authoritative prerequisites"
+  ],
+  "private_fixture_root_mode": "0o700"
+}

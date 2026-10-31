@@ -7,6 +7,10 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Explicit protected format2 checkpoint/replay/cutover/rollback (P03.M03.S01.T03):
+  immutable sidecar integrity/catalog, retained checkpoints, expected-version
+  fencing and required current revocation ledger. Live-pointer schema and
+  legacy behavior remain compatible; no new store or ANN.
 - Selected exact adapter count/filter/version contracts (P03.M03.S01.T02)
   and nested metadata copy isolation for dense/lexical results and BM25 caches.
   Existing upsert/delete and shared retrieval paths remain the implementation.

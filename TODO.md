@@ -180,10 +180,15 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S01.T03: explicit protected-mode checkpoint, versioned
+  chunk replay, same-effective-corpus cutover/rollback with expected-version
+  fencing, checksums/source groups and required current ledger. Actual SRD
+  E5 replay and three core-process SIGKILL/rollback/lock verification pass.
+
 - `DONE` | P03.M03.S01.T02: selected format2 adapter upsert/delete/search/
   lexical/count contracts; scoped count and deep metadata copies protect
-  store/cache provenance. Exact serving retained, no ANN. T03 replay and
-  multiprocess cutover acceptance remains separate.
+  store/cache provenance. Exact serving retained, no ANN. Local protected
+  replay/multiprocess cutover is verified in T03; deployment remains separate.
 
 - `DONE` | P03.M03.S01.T01: measured current exact, historical ChromaExact,
   Qdrant and pgvector on identical scoped E5 corpus; ADR-0009 selects sole

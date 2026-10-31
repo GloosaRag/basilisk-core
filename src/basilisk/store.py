@@ -252,6 +252,8 @@ class ExactStore:
 def read_manifest(meta_path: Path) -> dict[str, Any]:
     try:
         manifest: dict[str, Any] = json.loads(meta_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError("manifest must be an object")
     except (OSError, ValueError) as e:
         raise IndexFormatError(
             f"index manifest missing or invalid at {meta_path} "
@@ -300,12 +302,22 @@ def load_build(index_dir: Path, build_id: str) -> ExactStore:
     return ExactStore(build_id, vectors, rows)
 
 
+def _sync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
 def activate(meta_path: Path, manifest: dict[str, Any]) -> None:
     """Make `manifest` (naming its build) the live index, atomically."""
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = meta_path.with_name(meta_path.name + f".{uuid.uuid4().hex[:8]}.tmp")
-    tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
-                   encoding="utf-8")
+    with tmp.open("w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, ensure_ascii=False, indent=1)
+        handle.flush()
+        os.fsync(handle.fileno())
     from .cancel import check
 
     check("index")
@@ -313,6 +325,7 @@ def activate(meta_path: Path, manifest: dict[str, Any]) -> None:
 
     check_publication()
     os.replace(tmp, meta_path)
+    _sync_directory(meta_path.parent)
 
 
 def prune_builds(index_dir: Path, keep: Sequence[str]) -> None:
@@ -377,6 +390,9 @@ def open_store(index_dir: Path, meta_path: Path,
     with _lock:
         store = _loaded.get(key)
         if store is None:
+            from .snapshots import verify_files
+
+            verify_files(index_dir, manifest)
             store = load_build(index_dir, build_id)
             _loaded.clear()  # one live build per process
             _loaded[key] = store
