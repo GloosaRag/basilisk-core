@@ -85,6 +85,13 @@ from commits and docs keep pointing at the right entry.
    SRD chunks change), and answer markers that match no carried passage
    are reported as `invalid_citations`.
 
+   Public-corpus rollout (P02.M03.S02.T02): legacy library rows are local
+   operator data until separately published with verified license evidence.
+   Nonlocal library reads exclude them; callers must publish reviewed versions
+   before switching the backend release pin. Legacy private rows preserve the
+   existing notebook grant model; only new tenant uploads carry explicit
+   workspace ownership. No ownership or license is guessed or migrated.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

@@ -79,6 +79,35 @@ flag quoted security examples. No accuracy or complete injection protection
 is claimed. Inputs over the 128,000-character matching bound are flagged;
 reason codes contain no matched text or credentials.
 
+### Public versions and private workspaces
+
+`PublicCorpusSpec` binds a publication name/version to exact source bytes,
+rules edition and `PublicLicense` (identifier, URL, attribution and permission
+evidence). `RagEngine.publish_public` requires an explicit library scope and
+a separate trusted `Ports.public_publication_authorizer`; uploads cannot set
+a public flag. The publisher verifies rights outside the core. Successful
+publication creates an immutable `public:name:version` namespace with its own
+source id. Changed bytes, license or parser metadata require a new version.
+`list_public_corpora(context=...)` exposes only granted public metadata.
+
+Tenant uploads bind ids, deduplication and manifest/row ownership to workspace
+plus notebook. Dense/lexical/per-source retrieval and BM25 caches see a
+request-local workspace view before ranking. Identical bytes in two tenants
+or in public/private corpora retain separate private ids, titles and ACLs.
+Existing search/ask/stream DTO fields stay unchanged.
+Explicit source grants also narrow list/delete/ingest calls. Cancellation
+after encoding, while waiting for the writer, or after staging cannot activate
+a publication; the final check runs before the manifest pointer switch.
+
+Legacy library data remains available to the local operator for evaluation;
+it is not automatically licensed for nonlocal public callers. Publish reviewed
+versions explicitly before upgrading a service that reads the public library.
+Legacy notebook rows retain their existing globally authorized notebook
+identity; old manifests are not assigned a tenant by inference. New tenant
+uploads have explicit workspace ownership. No existing data is migrated or
+relabelled by these APIs. Backend publisher/authentication routes and the
+server's release pin are separate integration work.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

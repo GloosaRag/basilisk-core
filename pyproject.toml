@@ -111,6 +111,7 @@ files = [
     "src/basilisk/authority.py",
     "src/basilisk/parsers.py",
     "src/basilisk/screening.py",
+    "src/basilisk/corpora.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

@@ -26,6 +26,7 @@ import numpy as np
 
 from . import cancel, diagnostics
 from ._cache import KeyedCache
+from .corpora import current_workspace
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
 from .glossary import Glossary
 from .index import UNKNOWN_LANG
@@ -53,8 +54,10 @@ def open_index() -> ExactStore:
     INDEX_NOT_READY instead of serving garbage similarities.
     """
     settings = get_settings()
-    return open_store(settings.index_dir, settings.meta_path,
-                      expected_model=settings.embedding_model)
+    store = open_store(settings.index_dir, settings.meta_path,
+                       expected_model=settings.embedding_model)
+    workspace = current_workspace()
+    return store if workspace is None else store.select_workspace(workspace)
 
 
 @dataclass(frozen=True)

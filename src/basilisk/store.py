@@ -115,7 +115,7 @@ class ExactStore:
                 f"build {build_id}: {vectors.shape[0]} vectors for "
                 f"{len(rows)} rows")
         self._version = build_id
-        self._selection_key: tuple[tuple[RulesetRef, bool], ...] = ()
+        self._selection_key: tuple[object, ...] = ()
         self.vectors = np.ascontiguousarray(vectors, dtype=np.float32)
         self.rows = list(rows)
         meta = [r.metadata for r in self.rows]
@@ -130,9 +130,25 @@ class ExactStore:
         return self._version
 
     @property
-    def selection_key(self) -> tuple[tuple[RulesetRef, bool], ...]:
+    def selection_key(self) -> tuple[object, ...]:
         """Additional corpus identity for scoped BM25 caches."""
         return self._selection_key
+
+    def select_workspace(self, workspace: str) -> ExactStore:
+        """Pure. Narrow before ranking and before constructing lexical caches.
+
+        Legacy notebook rows have globally authorized notebook identities;
+        new tenant rows also require the exact workspace. Unlicensed legacy
+        library rows remain local-operator data, never automatically public.
+        """
+        positions = [i for i, row in enumerate(self.rows)
+            if (row.metadata.get("workspace") in (None, workspace)
+                if row.metadata.get("notebook") is not None else
+                workspace == "local" or row.metadata.get("public_namespace") is not None)]
+        view = ExactStore(self.version, self.vectors[positions],
+                          [self.rows[i] for i in positions])
+        view._selection_key = (*self.selection_key, ("workspace", workspace))
+        return view
 
     def select_ruleset(self, ruleset: RulesetRef, *, compare_editions: bool = False
                        ) -> ExactStore:
@@ -269,6 +285,9 @@ def activate(meta_path: Path, manifest: dict[str, Any]) -> None:
     tmp = meta_path.with_name(meta_path.name + f".{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1),
                    encoding="utf-8")
+    from .cancel import check
+
+    check("index")
     os.replace(tmp, meta_path)
 
 

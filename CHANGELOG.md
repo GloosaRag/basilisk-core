@@ -7,6 +7,10 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Immutable public publication namespaces with caller-verified license/rights
+  metadata and a separate publisher grant (P02.M03.S02.T02). Private uploads
+  bind ids/dedup/ownership to workspace; request-local views isolate vector,
+  lexical and cache paths. Legacy unlicensed library rows stay local-only.
 - Versioned local untrusted-content signals (P02.M03.S02.T01), preserved
   alongside original page/block chunks and rechecked on existing indexes.
   STRICT excludes suspicious evidence from judge, answer, stream and brief.

@@ -180,6 +180,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M03.S02.T02: immutable licensed public publication namespaces;
+  explicit publisher authorization; workspace-bound private ids/dedup and
+  pre-ranking views/cache identity; unchanged existing result wire fields.
 - `DONE` | P02.M03.S02.T01: versioned local suspicion signals at ingest/index
   and query time; STRICT quarantine before judge/generation/stream/brief;
   separate default-denied, owner-authorized scoped read-only inspection.

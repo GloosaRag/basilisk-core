@@ -31,7 +31,9 @@ from typing import Any
 
 import numpy as np
 
+from . import cancel
 from ._cache import KeyedCache
+from .corpora import PublicCorpusSpec
 from .settings import get_settings
 from .store import (
     MANIFEST_FORMAT,
@@ -348,10 +350,13 @@ def _manifest(build_id: str, books: list[str], model: str, dim: int,
 
     row_list = list(rows or [])
     config = _manifest_config(model, dim)
+    public_corpora = {d: e["public_spec"] for d, e in (documents or {}).items()
+                      if e.get("public_spec") is not None}
     return {"format": MANIFEST_FORMAT, "build": build_id, "books": books,
             "model": model, "dim": dim, "count": count,
             "languages": languages,
             "documents": documents or {},
+            **({"public_corpora": public_corpora} if public_corpora else {}),
             "adapters": {a.id: a.version for a in list_adapters()},
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "source": source,
@@ -385,6 +390,7 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
         previous = read_manifest(settings.meta_path).get("build")
     build_id = write_build(settings.index_dir, rows, vectors)
     check = load_build(settings.index_dir, build_id)  # unreadable -> raises
+    cancel.check("index")
     if len(check.rows) != len(rows):
         raise RuntimeError(
             f"build {build_id}: wrote {len(rows)} rows, loaded "
@@ -608,10 +614,13 @@ def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
 
 
 def _same_bytes(documents: dict[str, dict], notebook: str | None,
-                sha256: str) -> str | None:
+                sha256: str, workspace: str | None = None,
+                public_namespace: str | None = None) -> str | None:
     """Doc id already holding these bytes in this notebook, else None. Pure."""
     for doc_id, entry in documents.items():
-        if entry.get("notebook") == notebook and entry.get("sha256") == sha256:
+        if entry.get("notebook") == notebook and entry.get("sha256") == sha256 \
+                and entry.get("workspace") == workspace \
+                and entry.get("public_namespace") == public_namespace:
             return doc_id
     return None
 
@@ -664,7 +673,9 @@ def _carry_documents(live, documents: dict[str, dict], manifest: dict,
 
 
 def add_document(chunks: list[dict], *, notebook: str | None,
-                 info: Mapping[str, Any] | None = None) -> IndexedDocument:
+                 info: Mapping[str, Any] | None = None,
+                 workspace: str | None = None,
+                 public_spec: PublicCorpusSpec | None = None) -> IndexedDocument:
     """Index one document's chunks into the live index as a new build.
 
     Idempotent by content and manifest: the same bytes (doc_sha256) in
@@ -678,11 +689,24 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     failure before the switch leaves the previous build serving.
     """
     doc_id, sha = _doc_identity(chunks)
+    namespace = public_spec.namespace if public_spec is not None else None
+    if public_spec is not None and (notebook is not None or workspace is not None
+            or public_spec.source_id != doc_id or public_spec.source_sha256 != sha):
+        raise ValueError("public publication identity or bytes do not match")
+
+    def immutable(documents):
+        entry = documents.get(doc_id)
+        if entry is not None and entry.get("public_spec") is not None and (
+                public_spec is None or entry["public_spec"] != public_spec.model_dump(mode="json")
+                or entry.get("sha256") != sha or not _same_manifest(entry, info)):
+            raise ValueError("public namespace is immutable; publish another version")
+
     for n, c in enumerate(chunks):
         _validate_chunk(c, doc_id, n)
     settings = get_settings()
     manifest, _ = _read_manifest_only(settings)
-    known = _same_bytes(manifest.get("documents", {}), notebook, sha) \
+    immutable(manifest.get("documents", {}) if manifest else {})
+    known = _same_bytes(manifest.get("documents", {}), notebook, sha, workspace, namespace) \
         if manifest else None
     if known is not None and _same_manifest(manifest["documents"][known], info):
         # cheap check before the slow encoding
@@ -694,12 +718,23 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     encode_docs, _ = load_encoder(settings.embedding_model)
     lang = detect_book_language(chunks)
     vectors = _unit_rows(np.asarray(encode_docs([c["text"] for c in chunks])))
+    cancel.check("index")
     rows = [Row(_chunk_doc_id(c, i), c["text"], _row_metadata(c, lang, notebook))
             for i, c in enumerate(chunks)]
+    for row in rows:
+        if workspace is not None:
+            row.metadata["workspace"] = workspace
+            row.metadata["corpus_namespace"] = f"private:{workspace}:{notebook}"
+        if public_spec is not None:
+            row.metadata.update({"public_namespace": namespace,
+                "corpus_namespace": namespace,
+                "license": public_spec.license.model_dump(mode="json")})
     with _write_lock(settings.index_dir):
+        cancel.check("index")
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
-        known = _same_bytes(documents, notebook, sha)
+        immutable(documents)
+        known = _same_bytes(documents, notebook, sha, workspace, namespace)
         if known is not None and _same_manifest(documents[known], info):
             # another writer added it meanwhile
             return _document(known, documents[known], created=False)
@@ -721,6 +756,11 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         entry = {"notebook": notebook, "sha256": sha, "chunks": len(rows),
                  "lang": lang,
                  "added_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        if workspace is not None:
+            entry["workspace"] = workspace
+        if public_spec is not None:
+            entry.update({"public_namespace": namespace,
+                          "public_spec": public_spec.model_dump(mode="json")})
         entry.update({k: (list(v) if isinstance(v, tuple) else v)
                       for k, v in (info or {}).items()
                       if k in _DOCUMENT_INFO_KEYS})
@@ -747,7 +787,8 @@ def _read_manifest_only(settings) -> tuple[dict[str, Any] | None, None]:
     return read_manifest(settings.meta_path), None
 
 
-def remove_document(doc_id: str, *, notebook: str | None) -> bool:
+def remove_document(doc_id: str, *, notebook: str | None,
+                    workspace: str | None = None) -> bool:
     """Drop one added document from the live index (new build, nothing
     re-encoded). False when this notebook has no such document — another
     notebook's document or a JSONL library book is never touched."""
@@ -756,7 +797,8 @@ def remove_document(doc_id: str, *, notebook: str | None) -> bool:
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         entry = documents.get(doc_id)
-        if live is None or entry is None or entry.get("notebook") != notebook:
+        if live is None or entry is None or entry.get("notebook") != notebook \
+                or entry.get("workspace") != workspace or entry.get("public_spec") is not None:
             return False
         drop = set(_rows_of(live, doc_id, notebook))
         keep = [i for i in range(len(live.rows)) if i not in drop]
@@ -771,7 +813,8 @@ def remove_document(doc_id: str, *, notebook: str | None) -> bool:
     return True
 
 
-def list_documents(notebook: str | None) -> list[IndexedDocument]:
+def list_documents(notebook: str | None, *,
+                   workspace: str | None = None) -> list[IndexedDocument]:
     """Added documents of one notebook (None = the library's), in the
     order they were added. Reads the manifest only."""
     manifest, _ = _read_manifest_only(get_settings())
@@ -779,7 +822,7 @@ def list_documents(notebook: str | None) -> list[IndexedDocument]:
         return []
     return [_document(d, e, created=False)
             for d, e in manifest.get("documents", {}).items()
-            if e.get("notebook") == notebook]
+            if e.get("notebook") == notebook and e.get("workspace") == workspace]
 
 
 def migrate_from_chroma() -> str:

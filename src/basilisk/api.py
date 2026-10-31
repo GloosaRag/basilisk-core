@@ -44,6 +44,7 @@ from .context import (
     ExecutionContext,
     TraceContext,
 )
+from .corpora import PublicCorpusSpec, PublicLicense, workspace_scope
 from .credentials import ENV_NAMES, Credentials
 from .domain import (
     ONLY_DOMAIN,
@@ -175,6 +176,10 @@ class ReviewDeniedError(BasiliskError):
     """Quarantined text needs a separate, current owner-review grant."""
 
     code = "REVIEW_DENIED"
+
+
+class PublicCorpusConflictError(BasiliskError):
+    code = "PUBLIC_CORPUS_CONFLICT"
 
 
 def _stopped(e: OperationCancelled) -> BasiliskError:
@@ -513,6 +518,14 @@ class DocumentInfo(_Model):
     acl_scope: str | None = None
 
 
+class PublicCorpusInfo(_Model):
+    source_id: str
+    namespace: str
+    spec: PublicCorpusSpec
+    chunks: int
+    created: bool = False
+
+
 # Progress of RagEngine.ingest, in order.
 IngestStage = Literal["parsing", "embedding", "ready"]
 
@@ -565,6 +578,8 @@ class Ports:
     # A normal corpus grant alone must never unlock quarantined text.
     screening_review_authorizer: Callable[[ScreeningReviewRequest, ExecutionContext],
                                            bool] | None = None
+    public_publication_authorizer: Callable[[PublicCorpusSpec, ExecutionContext],
+                                            bool] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -654,10 +669,13 @@ def _current_manifest(doc: Any, ruleset: RulesetRef | None = None,
     return all(old is None or old == new for old, new in zip(stored, current, strict=True))
 
 
-def _doc_id(notebook: str, sha256: str) -> str:
+def _doc_id(notebook: str, sha256: str, workspace: str | None = None) -> str:
     """Upload doc id: the same bytes in the same notebook keep one id; in
     another notebook they get another (ids are unique index-wide). Pure."""
-    digest = hashlib.sha256(f"{notebook}\x1f{sha256}".encode()).hexdigest()
+    identity = f"{notebook}\x1f{sha256}"
+    if workspace is not None:
+        identity = f"{workspace}\x1f{identity}"
+    digest = hashlib.sha256(identity.encode()).hexdigest()
     return f"doc-{digest[:20]}"
 
 
@@ -728,6 +746,11 @@ def _notebook_of(context: ExecutionContext) -> str:
         raise ScopeError("document calls need a notebook corpus, "
                          "not the library")
     return notebook
+
+
+def _private_workspace(context: ExecutionContext) -> str | None:
+    """Local legacy notebooks keep their addresses; tenant uploads never share."""
+    return None if context.workspace == "local" else context.workspace
 
 
 def _token(cancel: CancelToken | None,
@@ -872,7 +895,7 @@ class RagEngine:
                 claims=tuple(c for c in claims if c.id in decision.contender_ids),
                 hits=[_hit(h) for h in hits or []])
 
-        with cancel_scope(token):
+        with cancel_scope(token), workspace_scope(context.workspace):
             try:
                 check_cancel("authority")
                 provider = self._ports.authority_provider
@@ -953,7 +976,7 @@ class RagEngine:
         if granted is not None and request.source_id not in granted:
             raise ScopeError("screening source is outside the authorized corpus")
         token = _token(cancel, context)
-        with cancel_scope(token):
+        with cancel_scope(token), workspace_scope(context.workspace):
             try:
                 check_cancel("screening_review")
                 authorize = self._ports.screening_review_authorizer
@@ -1091,7 +1114,8 @@ class RagEngine:
         resolved = self._resolve_domain(req)
         failure: BasiliskError | None = None
         try:
-            with diagnostics.tracing(trace), cancel.scope(token):
+            with (diagnostics.tracing(trace), cancel.scope(token),
+                  workspace_scope(context.workspace)):
                 search_query = None
                 if provider is not None and _turns(req):
                     search_query = search_text(req.query, _turns(req), provider,
@@ -1166,8 +1190,8 @@ class RagEngine:
         trace = diagnostics.Trace()
         failure: BasiliskError | None = None
         try:
-            with diagnostics.tracing(trace), cancel_scope(cancel), \
-                    trace.stage("search"):
+            with (diagnostics.tracing(trace), cancel_scope(cancel),
+                  workspace_scope(context.workspace), trace.stage("search")):
                 store = open_index()
                 pool, ids = store.lexical_pool(
                     notebook=req.notebook, system=domain,
@@ -1246,8 +1270,11 @@ class RagEngine:
         if req.ruleset is not None and req.ruleset.system != domain:
             raise UnknownDomainError("ruleset system must match the upload domain")
         sha = hashlib.sha256(content).hexdigest()
+        doc_id = _doc_id(req.notebook, sha, _private_workspace(context))
+        if context.corpus.sources is not None and doc_id not in context.corpus.sources:
+            raise ScopeError("upload source is outside the authorized source grant")
         with _ingest_errors():
-            for known in index.list_documents(req.notebook):
+            for known in index.list_documents(req.notebook, workspace=_private_workspace(context)):
                 # The same bytes made by today's parser and chunker: no
                 # work. Other versions re-index it in place (P02.M01.S02.T03).
                 if known.sha256 == sha and known.domain == domain \
@@ -1258,7 +1285,7 @@ class RagEngine:
         report("parsing")
         with _ingest_errors(), cancel_scope(cancel):
             parsed = ingest_document(content, domain=domain,
-                                     doc_id=_doc_id(req.notebook, sha),
+                                     doc_id=doc_id,
                                      title=req.title,
                                      allow_scanned=req.allow_scanned,
                                      ruleset=req.ruleset, format=req.format)
@@ -1266,7 +1293,7 @@ class RagEngine:
         with _ingest_errors(), cancel_scope(cancel):
             check_cancel("index")
             doc = index.add_document(
-                parsed.chunks, notebook=req.notebook,
+                parsed.chunks, notebook=req.notebook, workspace=_private_workspace(context),
                 info={"title": parsed.title, "domain": domain,
                       "pages": parsed.pages, "warnings": parsed.warnings,
                       "source_version": parsed.sha256,
@@ -1288,8 +1315,11 @@ class RagEngine:
         from . import index
 
         notebook = _notebook_of(context)
+        if context.corpus.sources is not None and doc_id not in context.corpus.sources:
+            raise DocumentNotFoundError("document is outside the authorized source grant")
         with _ingest_errors():
-            removed = index.remove_document(doc_id, notebook=notebook)
+            removed = index.remove_document(doc_id, notebook=notebook,
+                                             workspace=_private_workspace(context))
         if not removed:
             raise DocumentNotFoundError(
                 f"no document {doc_id!r} in notebook {notebook!r}")
@@ -1302,7 +1332,81 @@ class RagEngine:
 
         notebook = _notebook_of(context)
         with _ingest_errors():
-            return [_document_info(d) for d in index.list_documents(notebook)]
+            return [_document_info(d) for d in index.list_documents(
+                notebook, workspace=_private_workspace(context))
+                if context.corpus.sources is None or d.doc_id in context.corpus.sources]
+
+    def publish_public(self, spec: PublicCorpusSpec, content: bytes, *,
+                       context: ExecutionContext,
+                       cancel: CancelToken | None = None) -> PublicCorpusInfo:
+        """Publish caller-verified rights and bytes into an immutable namespace.
+
+        No upload flag can promote private content. A separate trusted
+        publisher grant is required, and a namespace cannot change its bytes,
+        rights or parser configuration. Corrections use a new version.
+        """
+        from . import index
+        from .ingest import ingest_document
+
+        context = _context(context)
+        if context.corpus.kind != "library" or (context.corpus.sources is not None
+                and spec.source_id not in context.corpus.sources):
+            raise ScopeError("public publication requires its explicit library scope")
+        token = _token(cancel, context)
+        with _ingest_errors(), cancel_scope(token):
+            check_cancel("publish_public")
+            allowed = False
+            authorize = self._ports.public_publication_authorizer
+            if authorize is not None:
+                try:
+                    allowed = authorize(spec, context) is True
+                except OperationCancelled:
+                    raise
+                except Exception as exc:
+                    log.warning("public publication denied (%s)", type(exc).__name__)
+            check_cancel("publish_public")
+            if not allowed:
+                raise ReviewDeniedError("public publication is not authorized")
+            if hashlib.sha256(content).hexdigest() != spec.source_sha256:
+                raise PublicCorpusConflictError("publication bytes do not match the approved hash")
+            parsed = ingest_document(content, domain=spec.ruleset.system,
+                doc_id=spec.source_id, ruleset=spec.ruleset, format=spec.format)
+            check_cancel("publish_public")
+            try:
+                doc = index.add_document(parsed.chunks, notebook=None, public_spec=spec,
+                    info={"domain": spec.ruleset.system, "pages": parsed.pages,
+                          "warnings": parsed.warnings, "source_version": parsed.sha256,
+                          "parser_version": parsed.parser_version,
+                          "chunker_version": parsed.chunker_version,
+                          "edition": parsed.edition, "content_revision": parsed.content_revision,
+                          "rules_pack_version": parsed.rules_pack_version, "format": parsed.format})
+            except ValueError:
+                check_cancel("publish_public")
+                raise PublicCorpusConflictError("public namespace conflicts with its publication") \
+                    from None
+            return PublicCorpusInfo(source_id=doc.doc_id, namespace=spec.namespace,
+                                    spec=spec, chunks=doc.chunks, created=doc.created)
+
+    def list_public_corpora(self, *, context: ExecutionContext) -> list[PublicCorpusInfo]:
+        """License/edition metadata only for the caller's granted public sources."""
+        from . import index
+
+        context = _context(context)
+        if context.corpus.kind != "library":
+            raise ScopeError("public catalogue needs a library corpus")
+        with _ingest_errors():
+            manifest, _ = index._read_manifest_only(get_settings())
+            result = []
+            for source_id, entry in (manifest or {}).get("documents", {}).items():
+                if entry.get("public_spec") is None or (context.corpus.sources is not None
+                        and source_id not in context.corpus.sources):
+                    continue
+                spec = PublicCorpusSpec.model_validate(entry["public_spec"])
+                if source_id != spec.source_id or entry["sha256"] != spec.source_sha256:
+                    raise IndexNotReadyError("public catalogue identity mismatch")
+                result.append(PublicCorpusInfo(source_id=source_id, namespace=spec.namespace,
+                                              spec=spec, chunks=entry["chunks"]))
+            return result
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None, *,
@@ -1514,6 +1618,10 @@ __all__ = [
     "ParserLimits",
     "Ports",
     "ProviderError",
+    "PublicCorpusConflictError",
+    "PublicCorpusInfo",
+    "PublicCorpusSpec",
+    "PublicLicense",
     "RagEngine",
     "RetrievalError",
     "ReviewDeniedError",

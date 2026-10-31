@@ -659,3 +659,53 @@ took 0.320/0.353/0.076/0.018 seconds for the four adverse cases. Synthetic
 PDFs with the cached real E5 encoder verified hostile/false-positive refusal
 and separate owner inspection; clean evidence produced valid citations.
 
+### P02.M03.S02.T02 — Immutable public publications, private tenant identities
+
+Context: a library/notebook filter alone does not record public rights, and
+two tenants using the same notebook id must not share a private content-hash
+receipt. Decision: PublicCorpusSpec/PublicLicense record publisher-verified
+exact bytes, rules edition, attribution, rights evidence and explicit
+redistribution permission. Publication has a separate trusted authorizer,
+default deny, and requires a library scope. An upload cannot promote itself.
+
+The immutable public:name:version namespace has a deterministic opaque source
+id. Index writes reject a changed source hash/license/parser configuration
+under that identity, even inside the writer lock. A new version is a new
+source, including when bytes match. Private dedup does not join public
+namespaces. Public metadata is preserved in rows, document entries and an
+optional public_corpora manifest catalogue, present only for published content
+so legacy manifest keys keep their contract. Public entries survive private
+add/delete and full-index carry-over; ordinary document deletion cannot
+remove them. No public content deletion/withdrawal API is introduced here.
+
+New private document ids and content dedup include workspace + notebook.
+Manifest and row ownership are explicit. A ContextVar workspace read scope
+selects an ExactStore view before dense ranking, lexical pool construction
+and language/source planning; BM25 selection keys include workspace. Scoped
+facade reads (authority, screening review, briefing) use the same view.
+Nested/concurrent calls do not mutate global settings or the base store.
+Existing search/ask/stream DTOs and core context wire fields are unchanged.
+
+Compatibility: the trusted local operator retains legacy library access and
+the existing golden corpus. Nonlocal public callers see only explicitly
+published versions; deployments must publish reviewed rights before upgrading
+their pin. Old private rows keep the existing globally authorized notebook
+model, with no inferred tenant assignment. New tenant rows additionally
+require exact workspace membership. No source files, baseline or live corpus
+are migrated. Backend authentication, publisher routes/UI and release pinning
+remain separate work, while the core enforces its supplied grant and rights
+metadata. Actual source/member revocation races are the next task T03.
+
+Source grants also bound list/delete/ingest, not just query filters. Review
+found that cancellation during encoding could otherwise publish an immutable
+version. Shared writer checks now run after encode, after lock acquisition,
+after staging and just before atomic manifest replacement. A canceled writer
+cannot activate its staged publication; the existing live manifest stays
+unchanged. Tests exercise each of these boundaries with real temporary builds.
+
+Alternatives rejected: cross-tenant hash deduplication, treating every existing
+library file as licensed, an upload-controlled public flag, in-place mutation
+of a published revision, or per-request mutation of process settings. The
+namespace is a logical immutable publication inside atomic index snapshots;
+shared public bytes are deliberate, private source identity/ACL is separate.
+
