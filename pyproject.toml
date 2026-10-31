@@ -124,6 +124,7 @@ files = [
     "src/basilisk/snapshots.py",
     "src/basilisk/embedding.py",
     "src/basilisk/enrichment.py",
+    "src/basilisk/source_guides.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

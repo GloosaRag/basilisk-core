@@ -27,6 +27,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from . import __version__, cancel, citations, diagnostics, lifecycle
+from ._cache import KeyedCache
 from .authority import (
     MAX_CLAIMS,
     AuthorityClaim,
@@ -538,6 +539,29 @@ class BriefResult(_Model):
     diagnostics: Diagnostics | None = None
 
 
+class SourceSummaryRequest(_Model):
+    source_id: str = Field(min_length=1, max_length=128)
+    provider: Literal["gemini", "groq"] = "gemini"
+    answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
+    max_passages: int = Field(default=8, ge=1, le=16)
+
+
+class SourceSummaryResult(_Model):
+    """Generated navigation aid. An unavailable guide has no invented body."""
+
+    source_id: str
+    source_version: str
+    status: Literal["available", "unavailable"]
+    generated: Literal[True] = True
+    prompt_version: str
+    text: str | None = None
+    topics: list[str] = Field(default_factory=list)
+    topics_origin: Literal["source_metadata"] = "source_metadata"
+    references: list[Citation] = Field(default_factory=list)
+    reason: str | None = None
+    model: str | None = None
+
+
 class StreamMeta(_Model):
     """First stream event: what was retrieved (before any answer text)."""
 
@@ -994,6 +1018,7 @@ class RagEngine:
             configure(settings)
         self._ports = ports or Ports()
         self._decomposition_owner = str(uuid4())
+        self._source_guides: KeyedCache[str, SourceSummaryResult] = KeyedCache(maxsize=32)
 
     def _filters(self, context: ExecutionContext,
                  requested: EvidenceFilter | None = None) -> tuple[EvidenceFilter, ...]:
@@ -1771,6 +1796,114 @@ class RagEngine:
             latency_ms=int((time.monotonic() - t0) * 1000), **checks,
             diagnostics=self._diagnostics(trace, request_id,
                                           usage=_token_usage(usage)))
+
+    def source_summary(self, req: SourceSummaryRequest, credentials: Credentials | None = None,
+                       provider: LLMProvider | None = None, *, context: ExecutionContext,
+                       cancel: CancelToken | None = None) -> SourceSummaryResult:
+        """Generated guide to one current source; never an ask/search evidence input."""
+        from .source_guides import GUIDE_TASK, GUIDE_VERSION, GuideProvider, GuideUnavailable
+        from .studio import briefing_passages
+
+        context = _context(context)
+        if context.corpus.sources is not None and req.source_id not in context.corpus.sources:
+            raise ScopeError("summary source is outside the authorized corpus")
+        if req.max_passages > context.budget.max_k:
+            if "max_passages" in req.model_fields_set:
+                raise ScopeError("summary passages exceed the execution budget")
+            req = req.model_copy(update={"max_passages": context.budget.max_k})
+        token = CancelToken(15.0, parent=_token(cancel, context))
+
+        def snapshot() -> tuple[SourceLease, list[dict[str, Any]], str]:
+            lease = self.prepare_derivative(req.source_id, context=context)
+            with (_ingest_errors(), workspace_scope(context.workspace),
+                  evidence_scope(self._filters(context))):
+                live = open_index()
+                pool, ids = live.lexical_pool(notebook=context.corpus.notebook, system=None,
+                    sourcebooks=[req.source_id], content_only=True)
+                hits = briefing_passages(pool, ids, req.max_passages)
+                signature = hashlib.sha256(json.dumps([pool, ids],
+                                                      sort_keys=True).encode()).hexdigest()
+                self._check_access(context, "read", sources=(req.source_id,), hits=hits)
+                return lease, hits, signature
+
+        with _ingest_errors(), cancel_scope(token):
+            check_cancel("source_summary")
+            lease, hits, signature = snapshot()
+            common = {"source_id": req.source_id, "source_version": lease.source_version,
+                      "prompt_version": GUIDE_VERSION}
+
+            def validate() -> None:
+                # Navigation is a read, not an export permission grant.
+                self._check_lease(lease, context, purpose="derive")
+                current = self.prepare_derivative(req.source_id, context=context)
+                if (current.source_version != lease.source_version
+                        or current.revision != lease.revision):
+                    raise AccessRevokedError("source summary version changed")
+
+            def unavailable(reason: str) -> SourceSummaryResult:
+                check_cancel("source_summary")
+                validate()
+                if snapshot()[2] != signature:
+                    raise AccessRevokedError("source summary inputs changed")
+                return SourceSummaryResult(**common, status="unavailable", reason=reason)
+
+            if sum(len(hit["text"].strip()) for hit in hits) < 200:
+                return unavailable("insufficient_text")
+            adapters = {hit["metadata"].get("system") for hit in hits}
+            if len(adapters) != 1:
+                return unavailable("source_domain_unavailable")
+            adapter = resolve_adapter(adapters.pop())
+            hits = screen_hits(hits, strict=adapter.grounding is GroundingPolicy.STRICT)
+            if not hits:
+                return unavailable("insufficient_text")
+            credentials = credentials or Credentials()
+            if provider is None:
+                if getattr(credentials, req.provider) is None:
+                    return unavailable("provider_unavailable")
+                provider = make_provider(req.provider, credentials)
+            remaining = token.remaining()
+            bounded = GuideProvider(provider, remaining if remaining is not None else 15.0)
+            used = pack_context(hits, context_budget(bounded)).used
+            if sum(len(hit["text"].strip()) for hit in used) < 200:
+                return unavailable("insufficient_text")
+            model = str(getattr(provider, "model", type(provider).__name__))
+            key = hashlib.sha256(json.dumps([common, context.fingerprint(), signature,
+                req.model_dump(), model, type(provider).__module__, type(provider).__qualname__,
+                prompt_version(adapter)], sort_keys=True).encode()).hexdigest()
+
+            def generate() -> SourceSummaryResult:
+                check_cancel("source_summary")
+                validate()
+                try:
+                    text = answer(GUIDE_TASK, used, bounded, adapter=adapter,
+                                  answer_lang=req.answer_lang or "en")
+                except OperationCancelled:
+                    raise
+                except Exception:
+                    raise GuideUnavailable("provider_failed") from None
+                check_cancel("source_summary")
+                checks = _answer_checks(text, used)
+                if (checks["not_found"] or checks["invalid_citations"] or not checks["citations"]
+                        or len(text) > 4000):
+                    raise GuideUnavailable("unverified_output")
+                validate()
+                if snapshot()[2] != signature:
+                    raise AccessRevokedError("source summary inputs changed")
+                topics = list(dict.fromkeys(str(topic) for hit in used
+                    for topic in (hit["metadata"].get("section_path") or [])
+                    if isinstance(topic, str) and 0 < len(topic.strip()) <= 128))[:8]
+                return SourceSummaryResult(**common, status="available", text=text, topics=topics,
+                    references=checks["citations"], model=model)
+
+            try:
+                result = self._source_guides.get_or_create(key, generate)
+            except GuideUnavailable as exc:
+                return unavailable(str(exc))
+            validate()
+            if snapshot()[2] != signature:
+                raise AccessRevokedError("source summary inputs changed")
+            check_cancel("source_summary")
+            return result.model_copy(deep=True)
 
     # ------------------------------------------------ documents (A10.1)
     def ingest(self, req: IngestRequest, content: bytes, *,

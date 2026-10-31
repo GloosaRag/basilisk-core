@@ -1,0 +1,80 @@
+{
+  "task": "P03.M03.S02.T03",
+  "actual_cpu_e5_upload_search": true,
+  "fixture_only": true,
+  "directory_mode": "0o700",
+  "generated_summary": {
+    "source_id": "doc-13ae9314010b2b6e0f21",
+    "source_version": "f9fb1a6ebe7acc6eb5325e8723dfc7d5801c083c1fef79451c3f3924fc41fec3",
+    "status": "available",
+    "generated": true,
+    "prompt_version": "source-guide-v1",
+    "text": "Generated extractive guide: Grapple requires an action and a free hand. Sources: [doc-13ae9314010b2b6e0f21, lines.1-1]",
+    "topics": [],
+    "topics_origin": "source_metadata",
+    "references": [
+      {
+        "marker": "[doc-13ae9314010b2b6e0f21, lines.1-1]",
+        "chunk_id": "doc-13ae9314010b2b6e0f21-l0-97e286b883fa",
+        "source_id": "doc-13ae9314010b2b6e0f21",
+        "title": "doc-13ae9314010b2b6e0f21",
+        "page_label": null,
+        "section": null,
+        "quote": "Grapple requires an action and a free hand. The target can attempt to escape. This synthetic document explains an encounter procedure, movement limitations and the roles of participants. It is fictio\u2026",
+        "bbox": null,
+        "page_index": null,
+        "section_path": [],
+        "source_version": "f9fb1a6ebe7acc6eb5325e8723dfc7d5801c083c1fef79451c3f3924fc41fec3",
+        "parser_version": "utf8-text-1",
+        "chunker_version": "parsed-chars-800-120-v1",
+        "language": "en",
+        "edition": null,
+        "system": "dnd-5e",
+        "content_revision": null,
+        "rules_pack_version": null,
+        "bbox_convention": null,
+        "acl_scope": "notebook:guide",
+        "line_start": 1,
+        "line_end": 1,
+        "locator": "lines:1-1"
+      }
+    ],
+    "reason": null,
+    "model": "local-extractive-guide-v1"
+  },
+  "extractive_calls": 1,
+  "local_llm": {
+    "model": "google/flan-t5-small@0fc9ddf78a1e988dac52e2dac162b0ede4fd74ab",
+    "calls": 1,
+    "generated_tokens": 9,
+    "status": "unavailable",
+    "reason": "unverified_output"
+  },
+  "cross_tenant_denied": true,
+  "cached_acl_denied": true,
+  "summary_not_evidence": true,
+  "hosted_cost_usd": 0,
+  "limits": [
+    "No hosted-provider quality or factual-support/entailment qualification",
+    "Available example is an explicit deterministic extractive provider",
+    "Local Flan result is independently reported, not replaced by fixture output",
+    "No UI/backend integration, global corpus mutation, deployment or release"
+  ],
+  "date": "2026-10-31",
+  "qualification": "Actual E5 and core API; explicit deterministic extractive example and separate actual local Flan inference, not hosted quality qualification",
+  "driver_sha256": "76a1020baef4c46768edd536871c49c5b1aa14ffaed14567aca0b06201cb3912",
+  "golden": {
+    "scopes": [
+      "scoped",
+      "all"
+    ],
+    "PASS": 25,
+    "FAIL": 14,
+    "SKIP": 2,
+    "ERROR": 0,
+    "SAME": 36,
+    "BETTER": 3,
+    "REGRESSION": 0,
+    "fingerprint": "0bd3b6b3105c"
+  }
+}

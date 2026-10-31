@@ -1146,3 +1146,35 @@ adopted. Source-data hashes remain unchanged; context/vectors stay private
 outside repo, hosted$0, offline generation bounds/limits are explicit. RU
 corpus quality and timing/capacity remain unqualified. See
 docs/reports/contextual-shadow.{md,json} for protocol, numbers and disposition.
+
+### P03.M03.S02.T03 — Versioned generated navigation without wider evidence
+
+Source-summary API reuses canonical source pools, briefing spread and existing
+grounded answer/context/citation components. The result is explicitly generated,
+bound to current source version and original raw references; section-label
+topics are identified as source metadata. Insufficient input/provider or
+invalid/uncited/refused output yields explicit absence. No summary is inserted
+into indexing, retrieval or answering; no HTTP/frontend path is added to core.
+
+A bounded32-entry engine-local single-flight cache keys exact input/policy scope,
+version/epoch, request/model/provider and prompt. Current read/lease/input checks
+apply before/after generation and on available/unavailable/cache responses.
+Source replacement/permission changes cannot reuse the old summary. Review
+caught an accidental requirement for export permission through the generic
+derivative validator; navigation now uses read-only version/epoch checks, with
+a read-allowed/export-denied regression. Returned nested values are deep copies.
+
+Default8/max16 passages respect caller max_k; context2048, one512-token provider
+call, SDK timeout and child deadline<=15s. Custom providers must honor that
+contract; no arbitrary Python preemption or backend admission policy is claimed.
+No persistence/new service or implicit paid provider. Existing API consumers
+retain their contracts; new source-guide integration is opt-in.
+
+Actual private synthetic fixture uses real CPU E5 upload/search and an explicit
+deterministic extractive provider: available guide has valid versioned raw
+references; cache/tenant/revocation/no-summary-in-evidence checks pass. Separate
+actual pinned Flan inference emits9 sequence tokens without valid references,
+so returns unavailable. Citation membership is not factual entailment; no hosted
+model quality, automatic promotion, backend pin or deployment is claimed.
+Contract/limits and numeric artifact: docs/source-summary.md and
+docs/reports/source-summary.json.

@@ -308,3 +308,14 @@ from commits and docs keep pointing at the right entry.
     context is not evidence. One SRD corpus/small local generator, absent RU
     handbook, sequential cache effects and cooperative offline generation
     limits do not establish broader quality, hosted parity or production SLO.
+
+24. **Source guides verify references, not factual support (P03.M03.S02.T03).**
+    Generated summary is a navigation aid only. A valid marker does not prove
+    entailment or per-claim coverage; source guides never become ask/search
+    evidence. Unknown source versions or insufficient text cannot produce a
+    guide. Topics use existing source section metadata and may be absent.
+    No implicit provider/credential/spend route: missing configuration returns
+    explicit absence. Local Flan smoke generated uncited output and correctly
+    remained unavailable. Custom providers must honor token/time contracts;
+    native SDK limits do not forcibly preempt arbitrary Python. Persistent
+    backend storage, HTTP/UI integration and hosted quality remain separate.

@@ -180,6 +180,12 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S02.T03: generated versioned source guide API, original
+  references/source-metadata topics, explicit absence, current read/policy/
+  version guards on generation and bounded scoped cache. Actual CPU E5/API
+  smoke passes; local Flan uncited output honestly unavailable. No summary
+  injected into search/ask evidence, backend/UI integration remains separate.
+
 - `DONE` | P03.M03.S02.T02: separate generated context, exact source/scope/
   version binding, raw-only citation view; actual local2643-chunk experiment
   PASS25->27 but SAME31/BETTER7/REGRESSION3. Keep production disabled;

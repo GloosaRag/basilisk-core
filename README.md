@@ -39,6 +39,10 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
   context improved aggregate retrieval but caused three metric regressions;
   [qualification](docs/reports/contextual-shadow.md) keeps it disabled.
   Raw citation text and answer context remain the source's original text.
+- **Versioned source guides.** `RagEngine.source_summary` returns a generated
+  navigation aid with original-source references, or explicit unavailability.
+  Current read scope/version/permissions also guard cached results. A guide
+  never replaces retrieved evidence; [contract and limits](docs/source-summary.md).
 - **Exact adapter contracts.** The selected format2 backend keeps one existing upsert/delete writer and shared BM25/RRF path. Its internal scoped `count` agrees with dense/lexical filters; nested result metadata is copied so callers cannot mutate cached index/citation facts. No new HTTP endpoint or store is introduced.
 - **Explicit protected index recovery.** Local `index --checkpoint/--replay-build/--activate-build` preserve the live-pointer schema and add verified sidecars, retained checkpoints and current-ledger checks. Replay stages before a same-corpus atomic switch; [recovery runbook](docs/runbooks/index-recovery.md). Legacy behavior remains compatible until adoption.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
