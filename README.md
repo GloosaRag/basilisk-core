@@ -28,6 +28,7 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
 
 - **Exact numpy cosine serving, not ANN.** Chroma HNSW went blind three times (true 0.83-cosine neighbors absent even from top-50). Since 0.4 the index is a versioned snapshot (`vectors.npy` + chunk rows) served from memory: ~2 ms p50 / 5 ms p95 per search at 10k chunks, vs 123 / 155 ms for the old Chroma read at 2.6k. Builds switch atomically; a failed build leaves the previous one serving.
 - **One selected vector backend.** The [measured backend comparison](docs/reports/vector-stores-exact.md) retains format2 ExactStore at the current scale ([ADR-0009](docs/adr/0009-vector-backend.md)). Qdrant and pgvector remain isolated candidates; no automatic migration or ANN. Multiwriter/multiprocess acceptance remains separate work.
+- **Exact adapter contracts.** The selected format2 backend keeps one existing upsert/delete writer and shared BM25/RRF path. Its internal scoped `count` agrees with dense/lexical filters; nested result metadata is copied so callers cannot mutate cached index/citation facts. No new HTTP endpoint or store is introduced.
 - **Translation fan-out, width-invariant.** Per-language `k` splits sum to the same width, so the Jev gate never sees more candidates regardless of language count. Jev and the answer prompt always get the raw query.
 - **Versioned domain vocabulary.** The standard translator protects known
   term names around MT; lexical queries keep the original plus canonical

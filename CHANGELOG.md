@@ -7,6 +7,9 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Selected exact adapter count/filter/version contracts (P03.M03.S01.T02)
+  and nested metadata copy isolation for dense/lexical results and BM25 caches.
+  Existing upsert/delete and shared retrieval paths remain the implementation.
 - Reproducible exact-store comparison (P03.M03.S01.T01), including current
   format2, historical ChromaExact, Qdrant and pgvector under identical scopes.
   ADR-0009 retains one format2 backend; no default/ANN/storage migration.

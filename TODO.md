@@ -180,6 +180,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S01.T02: selected format2 adapter upsert/delete/search/
+  lexical/count contracts; scoped count and deep metadata copies protect
+  store/cache provenance. Exact serving retained, no ANN. T03 replay and
+  multiprocess cutover acceptance remains separate.
+
 - `DONE` | P03.M03.S01.T01: measured current exact, historical ChromaExact,
   Qdrant and pgvector on identical scoped E5 corpus; ADR-0009 selects sole
   format2 ExactStore. No automatic server-store/ANN migration; adapter

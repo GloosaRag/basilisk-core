@@ -1031,3 +1031,30 @@ a production requirement; retain existing storage without speculative
 service/migration cost. T02/T03 still own adapter/writer/replay/cutover proof.
 No API/DTO, production pipeline, backend pin or golden baseline changed.
 See docs/reports/vector-stores-exact.md/json for all measurements and limits.
+
+### P03.M03.S01.T02 — Selected exact adapter contracts
+
+Keep one existing format2 implementation: index.add_document/remove_document
+write immutable builds; ExactStore serves dense/lexical/count; retrieve owns
+shared BM25/RRF. No wrapper pipeline, second vector store, payload DB or new
+runtime dependency. Metadata predicates use existing boolean masks and
+workspace/evidence-selected views. New required-notebook count uses the same
+mask without materializing text. None/empty/unknown selections keep their
+existing semantics; model/version guards and revocation are unchanged.
+
+Contract testing exposed shallow nested metadata sharing: changing a returned
+bbox/locator/section_path could mutate live rows or BM25-derived cache data.
+make_hit and lexical_pool now deepcopy metadata, preserving wire fields and
+values while preventing that mutation. Existing dense/RRF/studio callers
+receive the same shape; copying on cache creation/top hits adds CPU/RAM cost
+without changing ranking. Task24 timings describe its preceding commit, not
+a fresh performance guarantee for this hardening.
+
+Existing upsert is content-idempotent; parser/chunker revision replacement
+publishes one new build with stable source IDs. Changed source bytes require
+a new source identity rather than arbitrary replacement of immutable evidence.
+Tests exercise real temp files, scoped delete, pinned versions, count/dense/
+lexical parity, no-signal BM25, metadata isolation and failure before encoding.
+Real cached E5 PDF ingestion/search/deletion passes three ranking modes with
+public/DM/edition/date/foreign-workspace constraints. ANN remains off; T03 owns
+additional replay, multiprocess writer/cutover/rollback proof.

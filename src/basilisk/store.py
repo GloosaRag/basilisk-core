@@ -30,6 +30,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypedDict
@@ -82,7 +83,7 @@ class Hit(TypedDict):
 def make_hit(row: Row, score: float, score_kind: ScoreKind,
              rank_sources: dict[str, int]) -> Hit:
     """Pure. Copies metadata so a consumer can never edit the store."""
-    return Hit(id=row.id, text=row.text, metadata=dict(row.metadata),
+    return Hit(id=row.id, text=row.text, metadata=deepcopy(row.metadata),
                score=float(score), score_kind=score_kind,
                rank_sources=dict(rank_sources),
                page=row.metadata.get("page"))
@@ -97,6 +98,9 @@ class VectorStore(Protocol):
     def search(self, vector: npt.NDArray[np.float32], *, notebook: str | None,
                system: str | None, sourcebooks: Sequence[str] | None,
                content_only: bool, k: int) -> list[Hit]: ...
+
+    def count(self, *, notebook: str | None, system: str | None,
+              sourcebooks: Sequence[str] | None, content_only: bool) -> int: ...
 
     def lexical_pool(self, *, notebook: str | None, system: str | None,
                      sourcebooks: Sequence[str] | None,
@@ -214,6 +218,12 @@ class ExactStore:
                          {"vector": rank})
                 for rank, j in enumerate(top, start=1)]
 
+    def count(self, *, notebook: str | None, system: str | None,
+              sourcebooks: Sequence[str] | None, content_only: bool) -> int:
+        """Pure. Count the same scoped rows without materializing evidence text."""
+        return int(np.count_nonzero(self.mask(notebook=notebook, system=system,
+            sourcebooks=sourcebooks, content_only=content_only)))
+
     def lexical_pool(self, *, notebook: str | None, system: str | None,
                      sourcebooks: Sequence[str] | None,
                      content_only: bool) -> tuple[list[dict[str, Any]], list[str]]:
@@ -225,7 +235,7 @@ class ExactStore:
         pool, ids = [], []
         for i in idx:
             row = self.rows[int(i)]
-            pool.append({"text": row.text, **row.metadata})
+            pool.append({"text": row.text, **deepcopy(row.metadata)})
             ids.append(row.id)
         return pool, ids
 

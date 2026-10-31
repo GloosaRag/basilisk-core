@@ -89,3 +89,13 @@ and profile; do not derive server count from DAU. Any replacement must retain
 zero ACL leakage, exact/source metadata and golden quality, with a measured
 cutover/rollback. ANN requires the separate exact-vs-served gate and owner
 approval; this ADR does not grant it.
+
+## Follow-up — T02 adapter contracts
+
+P03.M03.S01.T02 retains the existing writer/read/sparse implementation rather
+than adding an unused wrapper. Scoped count is additive to the internal
+VectorStore protocol; consumers continue through basilisk.api. Dense/lexical
+metadata outputs now copy nested structures to protect index/cache provenance.
+Upsert/delete/filter/version contracts and real E5 PDF acceptance pass.
+No payload-index service is applicable to this selected boolean-mask adapter;
+ANN and native server sparse remain off. T03 coordination/cutover is separate.
