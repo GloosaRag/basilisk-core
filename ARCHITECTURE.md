@@ -1011,3 +1011,23 @@ on one side. Cancellation/deadline is checked after the final snapshot and
 result construction. The shared execution fingerprint also includes rerank
 policy/provider identity; decomposition replay gets the same final guard.
 
+
+### P03.M03.S01.T01 — One measured vector backend
+
+ADR-0009 selects existing format2 ExactStore as the sole active/default
+backend, expressly replacing automatic S1 A4.4 Qdrant and S3 pgvector
+migrations. Identical5286x384 synthetic-scoped E5 fixture,33 queries,99
+requests/mode at1/4/16 readers: exact hybrid p95 11.33/62.68/236.97ms;
+Qdrant10.49/37.54/164.78; pgvector22.82/40.71/123.45; historical
+Chroma138.60/745.95/3870.08. All overlap@10=1.0,0 ACL leaks; all four
+pass30 fresh-process full-metadata/dense membership checks after deletion.
+
+Qdrant original metadata needs lossless JSON-string serialization: nested
+payload numbers changed bbox precision, caught by the stronger oracle.
+Candidate timing was repeated after the fix. No ANN was served. The report
+discloses native-vs-Docker topology, warm-scope limits, resource accounting
+and unpriced CPU/storage/HA. Better isolated concurrency does not establish
+a production requirement; retain existing storage without speculative
+service/migration cost. T02/T03 still own adapter/writer/replay/cutover proof.
+No API/DTO, production pipeline, backend pin or golden baseline changed.
+See docs/reports/vector-stores-exact.md/json for all measurements and limits.

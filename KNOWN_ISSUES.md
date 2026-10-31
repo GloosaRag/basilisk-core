@@ -279,3 +279,11 @@ from commits and docs keep pointing at the right entry.
     backend responsibilities. Current facade scopes are library or one
     notebook, matching ExecutionContext; campaign policy can be mapped by its
     owning backend, never supplied as a wider arbitrary request scope.
+
+21. **Vector-store scale and coordination are bounded (P03.M03.S01.T01).**
+    ADR-0009 retains one format2 ExactStore after measured local alternatives.
+    The benchmark covers read concurrency on one warm scoped pool, not
+    concurrent writers, many ACL caches, independent hosts or target SaaS SLOs.
+    Store/BM25 RAM repeats per process. Adapter contract and replay/atomic
+    multiprocess cutover acceptance remain P03.M03.S01.T02/T03; PostgreSQL18
+    candidate results do not establish production PostgreSQL16 compatibility.

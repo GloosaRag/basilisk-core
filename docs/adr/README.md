@@ -11,6 +11,7 @@ ADR-0001 (three-repo split) lives in ragout-server / ragout-client.
 | [0006](0006-branching.md) | Accepted | Branches and releases — same in all three repos (S1.2) |
 | [0007](0007-notebook-documents.md) | Accepted | Notebooks and uploaded documents in the core index (A4.2, A4.3, A10.1) |
 | [0008](0008-execution-context.md) | Accepted | Every core call runs inside an ExecutionContext; keys redacted from errors (P01.M01.S01.T01) |
+| [0009](0009-vector-backend.md) | Accepted for development | Keep one format2 exact backend after measured Chroma/Qdrant/pgvector comparison (P03.M03.S01.T01) |
 
 ## Backlog (TZ v2 §8.1)
 

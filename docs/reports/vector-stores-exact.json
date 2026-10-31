@@ -1,0 +1,2221 @@
+{
+  "schema": 1,
+  "date": "2026-10-31",
+  "task": "P03.M03.S01.T01",
+  "selection": "format2 ExactStore; sole selected default backend; no migration",
+  "resources": {
+    "containers": [
+      {
+        "kind": "qdrant",
+        "image": "qdrant/qdrant@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2",
+        "cpu_limit": 2,
+        "memory_limit_bytes": 2147483648,
+        "architecture": "arm64",
+        "persisted_disk_kib": 27580,
+        "image_size_bytes": 71548326,
+        "cold_after_restart": {
+          "memory.current": 146182144,
+          "memory.peak": 149315584,
+          "memory.swap.current": 0
+        },
+        "peak_limit": "Pre-fix reference is not final adapter RAM; final build peak not captured. Use final post-restart memory separately.",
+        "pre_fix_nested_payload_reference": {
+          "memory.current": 479354880,
+          "memory.peak": 567255040,
+          "memory.swap.current": 0
+        }
+      },
+      {
+        "kind": "postgres",
+        "image": "pgvector/pgvector@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47",
+        "cpu_limit": 2,
+        "memory_limit_bytes": 2147483648,
+        "architecture": "arm64",
+        "memory.current": 136437760,
+        "memory.peak": 178049024,
+        "memory.swap.current": 0,
+        "persisted_disk_kib": 80748,
+        "image_size_bytes": 156811295,
+        "cold_after_restart": {
+          "memory.current": 48046080,
+          "memory.peak": 48275456,
+          "memory.swap.current": 0
+        },
+        "peak_limit": "Includes build, cache, WAL and deletion; not process RSS"
+      }
+    ],
+    "method": "cgroup v2 memory includes cache/build/deletion; peak since owned container start; not host RSS",
+    "measured_source_sha256": "ab030b1e4e085966d8aba8901edc72114a9fad6f70d9f8b4c22bed8195de70cc",
+    "native_disk_bytes": {
+      "exact": 22756359,
+      "chroma": 48331564
+    }
+  },
+  "final_harness_sha256": "323f0f872ff0772afe2be1a72b30d1c4597d8faa4561bbc5274c67ea3ad3bd02",
+  "measurement_notes": [
+    "Performance measured before stronger fresh-process validation guards; hot ranking path unchanged for exact/chroma/pgvector.",
+    "Qdrant performance rerun with JSON-string original metadata to preserve numeric precision.",
+    "Cold first-dense observed from parent includes uv/interpreter/module imports; oracle validation occurs later.",
+    "Cold dataset is post-delete2643 rows,1639 eligible beta; warm/build initial5286 rows,1639 eligible alpha.",
+    "One warm scope,16 worker threads maximum; no concurrent-writer/multihost or native server sparse measurement."
+  ],
+  "backends": {
+    "exact": {
+      "backend": "exact",
+      "details": {
+        "kind": "format2 loaded numpy exact",
+        "ann": false
+      },
+      "fixture_read_ms": 43.39812498074025,
+      "build_ms": 123.2169580180198,
+      "rows": 5286,
+      "dim": 384,
+      "queries": 33,
+      "fixture_vectors_sha256": "a846056a1a8e47f49b07cdc752b8bada3fc0ed37660061729423a2613611af8d",
+      "fixture_rows_sha256": "315f1d5d38cb6bbd5ae006c42111c5b871cc179de5474ce69786b4779354b376",
+      "query_vectors_sha256": "1af0bbbd22fca6c1730678b83fb50b9bbdeba03877494a50ff150c5bff00bf11",
+      "per_query_overlap": [
+        {
+          "id": "g001",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g002",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g003",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g004",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g005",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g008",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g009",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g010",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g011",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g012",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g013",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g014",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g017",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g018",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g019",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g020",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g021",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g023",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g024",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g025",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g026",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g028",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g029",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g030",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g031",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g032",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g033",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g034",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g035",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g036",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g037",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g038",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g039",
+          "dense": 1.0,
+          "hybrid": 1.0
+        }
+      ],
+      "validations": [
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "beta",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "unknown"
+            ],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "foreign",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "foreign",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "foreign",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "dm"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 272,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2024",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 409,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "unknown",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 730120,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "v2",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 145,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "unknown",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": false
+          },
+          "eligible": 1640,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "srd51"
+            ],
+            "visibility": null,
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1911,
+          "leaks": 0
+        }
+      ],
+      "dense_overlap_at10_min": 1.0,
+      "dense_overlap_at10_mean": 1.0,
+      "hybrid_overlap_at10_min": 1.0,
+      "hybrid_overlap_at10_mean": 1.0,
+      "warm": {
+        "dense_c1": {
+          "p50_ms": 5.2647090051323175,
+          "p95_ms": 5.944540956988931,
+          "samples": 99,
+          "throughput_rps": 187.0695423470151
+        },
+        "dense_c4": {
+          "p50_ms": 21.953459014184773,
+          "p95_ms": 39.99662504065782,
+          "samples": 99,
+          "throughput_rps": 169.39708966857094
+        },
+        "dense_c16": {
+          "p50_ms": 69.47966699954122,
+          "p95_ms": 142.80224998947233,
+          "samples": 99,
+          "throughput_rps": 180.2208390068313
+        },
+        "hybrid_c1": {
+          "p50_ms": 8.951665950007737,
+          "p95_ms": 11.329707980621606,
+          "samples": 99,
+          "throughput_rps": 109.99961805468487
+        },
+        "hybrid_c4": {
+          "p50_ms": 29.41524999914691,
+          "p95_ms": 62.680749979335815,
+          "samples": 99,
+          "throughput_rps": 119.92084613754723
+        },
+        "hybrid_c16": {
+          "p50_ms": 117.63979203533381,
+          "p95_ms": 236.96700000436977,
+          "samples": 99,
+          "throughput_rps": 114.19751477885464
+        }
+      },
+      "cold_bm25_first_query_ms": 55.87374995229766,
+      "delete_ack_ms": 95.13608296401799,
+      "post_ack_leaks": 0,
+      "beta_retained": 1639,
+      "reopen_check_ms": 5.010291992221028,
+      "client_rss_bytes_end": 281722880,
+      "client_peak_rss_bytes": 282329088,
+      "machine": {
+        "system": "Darwin",
+        "machine": "arm64",
+        "physical_cpus": 10,
+        "ram_bytes": 34359738368
+      },
+      "method": "native client; loopback Docker servers; preencoded E5; shared core BM25/RRF; exact only",
+      "limits": [
+        "not a production adapter",
+        "no ANN",
+        "BM25 client-side, not native server sparse",
+        "OS cache warm; reopen check is not a process cold start",
+        "hosted cost zero; CPU unpriced"
+      ],
+      "fresh_process": {
+        "backend": "exact",
+        "process_open_first_dense_ms": 39.18145794887096,
+        "alpha_post_delete": 0,
+        "beta_retained": 1639,
+        "scope_checks": 30,
+        "client_rss_before_oracle_bytes": 84164608,
+        "oracle_validation_ms": 236.8309999583289,
+        "parent_first_dense_wall_ms": 219.98937497846782,
+        "parent_observed_process_wall_ms": 497.96391697600484
+      }
+    },
+    "chroma": {
+      "backend": "chroma",
+      "details": {
+        "version": "1.5.9",
+        "kind": "PersistentClient.get + numpy exact",
+        "ann": false,
+        "unused_hnsw_storage": true
+      },
+      "fixture_read_ms": 42.516165995039046,
+      "build_ms": 3136.340625002049,
+      "rows": 5286,
+      "dim": 384,
+      "queries": 33,
+      "fixture_vectors_sha256": "a846056a1a8e47f49b07cdc752b8bada3fc0ed37660061729423a2613611af8d",
+      "fixture_rows_sha256": "315f1d5d38cb6bbd5ae006c42111c5b871cc179de5474ce69786b4779354b376",
+      "query_vectors_sha256": "1af0bbbd22fca6c1730678b83fb50b9bbdeba03877494a50ff150c5bff00bf11",
+      "per_query_overlap": [
+        {
+          "id": "g001",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g002",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g003",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g004",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g005",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g008",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g009",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g010",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g011",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g012",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g013",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g014",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g017",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g018",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g019",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g020",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g021",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g023",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g024",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g025",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g026",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g028",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g029",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g030",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g031",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g032",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g033",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g034",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g035",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g036",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g037",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g038",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g039",
+          "dense": 1.0,
+          "hybrid": 1.0
+        }
+      ],
+      "validations": [
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "beta",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "unknown"
+            ],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "foreign",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "foreign",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "foreign",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "dm"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 272,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2024",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 409,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "unknown",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 730120,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "v2",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 145,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "unknown",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": false
+          },
+          "eligible": 1640,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "srd51"
+            ],
+            "visibility": null,
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1911,
+          "leaks": 0
+        }
+      ],
+      "dense_overlap_at10_min": 1.0,
+      "dense_overlap_at10_mean": 1.0,
+      "hybrid_overlap_at10_min": 1.0,
+      "hybrid_overlap_at10_mean": 1.0,
+      "warm": {
+        "dense_c1": {
+          "p50_ms": 124.09483303781599,
+          "p95_ms": 163.1188330356963,
+          "samples": 99,
+          "throughput_rps": 7.785224553649464
+        },
+        "dense_c4": {
+          "p50_ms": 778.8638340425678,
+          "p95_ms": 849.9730420298874,
+          "samples": 99,
+          "throughput_rps": 5.195208210202295
+        },
+        "dense_c16": {
+          "p50_ms": 2373.852624965366,
+          "p95_ms": 4131.428541964851,
+          "samples": 99,
+          "throughput_rps": 6.242963545157021
+        },
+        "hybrid_c1": {
+          "p50_ms": 108.47024997929111,
+          "p95_ms": 138.59916699584574,
+          "samples": 99,
+          "throughput_rps": 8.856365782679498
+        },
+        "hybrid_c4": {
+          "p50_ms": 667.6625839900225,
+          "p95_ms": 745.9473749622703,
+          "samples": 99,
+          "throughput_rps": 6.479454394595795
+        },
+        "hybrid_c16": {
+          "p50_ms": 2380.0079590291716,
+          "p95_ms": 3870.079291984439,
+          "samples": 99,
+          "throughput_rps": 6.164090246145949
+        }
+      },
+      "cold_bm25_first_query_ms": 248.49624995840713,
+      "delete_ack_ms": 455.05649998085573,
+      "post_ack_leaks": 0,
+      "beta_retained": 1639,
+      "reopen_check_ms": 73.11499997740611,
+      "client_rss_bytes_end": 888750080,
+      "client_peak_rss_bytes": 924827648,
+      "machine": {
+        "system": "Darwin",
+        "machine": "arm64",
+        "physical_cpus": 10,
+        "ram_bytes": 34359738368
+      },
+      "method": "native client; loopback Docker servers; preencoded E5; shared core BM25/RRF; exact only",
+      "limits": [
+        "not a production adapter",
+        "no ANN",
+        "BM25 client-side, not native server sparse",
+        "OS cache warm; reopen check is not a process cold start",
+        "hosted cost zero; CPU unpriced"
+      ],
+      "fresh_process": {
+        "backend": "chroma",
+        "process_open_first_dense_ms": 352.9803749988787,
+        "alpha_post_delete": 0,
+        "beta_retained": 1639,
+        "scope_checks": 30,
+        "client_rss_before_oracle_bytes": 184320000,
+        "oracle_validation_ms": 1168.8199999625795,
+        "parent_first_dense_wall_ms": 529.4118340243585,
+        "parent_observed_process_wall_ms": 1814.884459017776
+      }
+    },
+    "qdrant": {
+      "backend": "qdrant",
+      "details": {
+        "version": "1.20.0",
+        "ann": false,
+        "kind": "server exact query; shared core BM25/RRF",
+        "payload_indexes": 11
+      },
+      "fixture_read_ms": 42.913459008559585,
+      "build_ms": 1939.8548749741167,
+      "rows": 5286,
+      "dim": 384,
+      "queries": 33,
+      "fixture_vectors_sha256": "a846056a1a8e47f49b07cdc752b8bada3fc0ed37660061729423a2613611af8d",
+      "fixture_rows_sha256": "315f1d5d38cb6bbd5ae006c42111c5b871cc179de5474ce69786b4779354b376",
+      "query_vectors_sha256": "1af0bbbd22fca6c1730678b83fb50b9bbdeba03877494a50ff150c5bff00bf11",
+      "per_query_overlap": [
+        {
+          "id": "g001",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g002",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g003",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g004",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g005",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g008",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g009",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g010",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g011",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g012",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g013",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g014",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g017",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g018",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g019",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g020",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g021",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g023",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g024",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g025",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g026",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g028",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g029",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g030",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g031",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g032",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g033",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g034",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g035",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g036",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g037",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g038",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g039",
+          "dense": 1.0,
+          "hybrid": 1.0
+        }
+      ],
+      "validations": [
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "beta",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "unknown"
+            ],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "foreign",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "foreign",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "foreign",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "dm"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 272,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2024",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 409,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "unknown",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 730120,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "v2",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 145,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "unknown",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": false
+          },
+          "eligible": 1640,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "srd51"
+            ],
+            "visibility": null,
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1911,
+          "leaks": 0
+        }
+      ],
+      "dense_overlap_at10_min": 1.0,
+      "dense_overlap_at10_mean": 1.0,
+      "hybrid_overlap_at10_min": 1.0,
+      "hybrid_overlap_at10_mean": 1.0,
+      "warm": {
+        "dense_c1": {
+          "p50_ms": 2.292416989803314,
+          "p95_ms": 2.509332960471511,
+          "samples": 99,
+          "throughput_rps": 429.94229682503345
+        },
+        "dense_c4": {
+          "p50_ms": 3.312624990940094,
+          "p95_ms": 4.590833035763353,
+          "samples": 99,
+          "throughput_rps": 1155.2784705639829
+        },
+        "dense_c16": {
+          "p50_ms": 15.37433301564306,
+          "p95_ms": 29.776625044178218,
+          "samples": 99,
+          "throughput_rps": 836.7072214549104
+        },
+        "hybrid_c1": {
+          "p50_ms": 7.075458997860551,
+          "p95_ms": 10.486999992281199,
+          "samples": 99,
+          "throughput_rps": 134.52694680749278
+        },
+        "hybrid_c4": {
+          "p50_ms": 19.1614999785088,
+          "p95_ms": 37.53887495258823,
+          "samples": 99,
+          "throughput_rps": 193.4645777783247
+        },
+        "hybrid_c16": {
+          "p50_ms": 73.13450000947341,
+          "p95_ms": 164.78045895928517,
+          "samples": 99,
+          "throughput_rps": 186.60509953772635
+        }
+      },
+      "cold_bm25_first_query_ms": 155.40170797612518,
+      "delete_ack_ms": 99.12995802005753,
+      "post_ack_leaks": 0,
+      "beta_retained": 1639,
+      "reopen_check_ms": 229.16516696568578,
+      "client_rss_bytes_end": 232341504,
+      "client_peak_rss_bytes": 246644736,
+      "machine": {
+        "system": "Darwin",
+        "machine": "arm64",
+        "physical_cpus": 10,
+        "ram_bytes": 34359738368
+      },
+      "method": "native client; loopback Docker servers; preencoded E5; shared core BM25/RRF; exact only",
+      "limits": [
+        "not a production adapter",
+        "no ANN",
+        "BM25 client-side, not native server sparse",
+        "OS cache warm; reopen check is not a process cold start",
+        "hosted cost zero; CPU unpriced"
+      ],
+      "fresh_process": {
+        "backend": "qdrant",
+        "process_open_first_dense_ms": 63.349166011903435,
+        "alpha_post_delete": 0,
+        "beta_retained": 1639,
+        "scope_checks": 30,
+        "client_rss_before_oracle_bytes": 69419008,
+        "oracle_validation_ms": 765.9963750047609,
+        "parent_first_dense_wall_ms": 251.84337503742427,
+        "parent_observed_process_wall_ms": 1058.2572080311365
+      }
+    },
+    "pgvector": {
+      "backend": "pgvector",
+      "details": {
+        "version": "18.6 (Debian 18.6-1.pgdg12+2)",
+        "extension": "0.8.7",
+        "client": "3.3.6",
+        "ann": false,
+        "kind": "exact cosine SQL; shared core BM25/RRF; bounded reusable pool16"
+      },
+      "fixture_read_ms": 46.538166992831975,
+      "build_ms": 1050.8746670093387,
+      "rows": 5286,
+      "dim": 384,
+      "queries": 33,
+      "fixture_vectors_sha256": "a846056a1a8e47f49b07cdc752b8bada3fc0ed37660061729423a2613611af8d",
+      "fixture_rows_sha256": "315f1d5d38cb6bbd5ae006c42111c5b871cc179de5474ce69786b4779354b376",
+      "query_vectors_sha256": "1af0bbbd22fca6c1730678b83fb50b9bbdeba03877494a50ff150c5bff00bf11",
+      "per_query_overlap": [
+        {
+          "id": "g001",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g002",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g003",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g004",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g005",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g008",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g009",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g010",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g011",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g012",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g013",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g014",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g017",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g018",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g019",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g020",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g021",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g023",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g024",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g025",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g026",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g028",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g029",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g030",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g031",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g032",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g033",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g034",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g035",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g036",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g037",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g038",
+          "dense": 1.0,
+          "hybrid": 1.0
+        },
+        {
+          "id": "g039",
+          "dense": 1.0,
+          "hybrid": 1.0
+        }
+      ],
+      "validations": [
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "beta",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1639,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "unknown"
+            ],
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "foreign",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "foreign",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "foreign",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "dm"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 272,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2024",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 409,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "unknown",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 730120,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "v2",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 145,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": "unknown",
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 0,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": null,
+            "visibility": [
+              "public"
+            ],
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": false
+          },
+          "eligible": 1640,
+          "leaks": 0
+        },
+        {
+          "scope": {
+            "workspace": "alpha",
+            "notebook": "rules",
+            "system": "dnd-5e",
+            "sources": [
+              "srd51"
+            ],
+            "visibility": null,
+            "edition": "2014",
+            "version": null,
+            "day": 739920,
+            "content_only": true
+          },
+          "eligible": 1911,
+          "leaks": 0
+        }
+      ],
+      "dense_overlap_at10_min": 1.0,
+      "dense_overlap_at10_mean": 1.0,
+      "hybrid_overlap_at10_min": 1.0,
+      "hybrid_overlap_at10_mean": 1.0,
+      "warm": {
+        "dense_c1": {
+          "p50_ms": 8.5112500237301,
+          "p95_ms": 10.667165974155068,
+          "samples": 99,
+          "throughput_rps": 118.04937122547766
+        },
+        "dense_c4": {
+          "p50_ms": 9.288540983106941,
+          "p95_ms": 42.11520799435675,
+          "samples": 99,
+          "throughput_rps": 313.685024421426
+        },
+        "dense_c16": {
+          "p50_ms": 98.88133394997567,
+          "p95_ms": 187.93145898962393,
+          "samples": 99,
+          "throughput_rps": 154.8783653143803
+        },
+        "hybrid_c1": {
+          "p50_ms": 11.076957976911217,
+          "p95_ms": 22.82249997369945,
+          "samples": 99,
+          "throughput_rps": 84.351252294351
+        },
+        "hybrid_c4": {
+          "p50_ms": 14.683582994621247,
+          "p95_ms": 40.71291699074209,
+          "samples": 99,
+          "throughput_rps": 224.78045592902384
+        },
+        "hybrid_c16": {
+          "p50_ms": 65.93466701451689,
+          "p95_ms": 123.45433403970674,
+          "samples": 99,
+          "throughput_rps": 214.67754725803147
+        }
+      },
+      "cold_bm25_first_query_ms": 78.87279096757993,
+      "delete_ack_ms": 7.159832981415093,
+      "post_ack_leaks": 0,
+      "beta_retained": 1639,
+      "reopen_check_ms": 48.811334010679275,
+      "client_rss_bytes_end": 202489856,
+      "client_peak_rss_bytes": 202489856,
+      "machine": {
+        "system": "Darwin",
+        "machine": "arm64",
+        "physical_cpus": 10,
+        "ram_bytes": 34359738368
+      },
+      "method": "native client; loopback Docker servers; preencoded E5; shared core BM25/RRF; exact only",
+      "limits": [
+        "not a production adapter",
+        "no ANN",
+        "BM25 client-side, not native server sparse",
+        "OS cache warm; reopen check is not a process cold start",
+        "hosted cost zero; CPU unpriced"
+      ],
+      "fresh_process": {
+        "backend": "pgvector",
+        "process_open_first_dense_ms": 61.26104103168473,
+        "alpha_post_delete": 0,
+        "beta_retained": 1639,
+        "scope_checks": 30,
+        "client_rss_before_oracle_bytes": 68845568,
+        "oracle_validation_ms": 359.18216698337346,
+        "parent_first_dense_wall_ms": 246.16545799653977,
+        "parent_observed_process_wall_ms": 646.3270829990506
+      }
+    }
+  },
+  "server_restarts": {
+    "qdrant": {
+      "backend": "qdrant",
+      "process_open_first_dense_ms": 56.614457978866994,
+      "alpha_post_delete": 0,
+      "beta_retained": 1639,
+      "scope_checks": 30,
+      "client_rss_before_oracle_bytes": 69632000,
+      "oracle_validation_ms": 1103.3552500302903,
+      "parent_first_dense_wall_ms": 469.9853750062175,
+      "parent_observed_process_wall_ms": 1617.0707499841228
+    },
+    "pgvector": {
+      "backend": "pgvector",
+      "process_open_first_dense_ms": 64.46320802206174,
+      "alpha_post_delete": 0,
+      "beta_retained": 1639,
+      "scope_checks": 30,
+      "client_rss_before_oracle_bytes": 68861952,
+      "oracle_validation_ms": 359.67599996365607,
+      "parent_first_dense_wall_ms": 492.38200002582744,
+      "parent_observed_process_wall_ms": 892.3284999909811
+    }
+  },
+  "cost": {
+    "hosted_provider_usd": 0,
+    "cpu_infra_usd": null,
+    "storage_backup_ha_usd": null,
+    "reason": "No deployment region/instance/HA tariff or measured production request mix; resource footprints only."
+  }
+}

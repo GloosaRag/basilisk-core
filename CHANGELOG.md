@@ -7,6 +7,9 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Reproducible exact-store comparison (P03.M03.S01.T01), including current
+  format2, historical ChromaExact, Qdrant and pgvector under identical scopes.
+  ADR-0009 retains one format2 backend; no default/ANN/storage migration.
 - Explicit two-target ruleset comparison (P03.M01.S02.T03): separately scoped
   edition/version evidence with UI-ready target labels and exact chunk locators.
   Matching names/source ids remain separate; missing version facts and unknown

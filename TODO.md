@@ -180,6 +180,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P03.M03.S01.T01: measured current exact, historical ChromaExact,
+  Qdrant and pgvector on identical scoped E5 corpus; ADR-0009 selects sole
+  format2 ExactStore. No automatic server-store/ANN migration; adapter
+  contracts and multiprocess replay remain T02/T03.
+
 - `DONE` | P03.M01.S02.T03: two explicit edition/version targets with
   separate scoped evidence sets, actual version/chunk locators and unknown
   rule-correspondence marker; shared budget and current-policy guards.
