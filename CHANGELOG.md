@@ -6,6 +6,14 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+### Added
+- Versioned local untrusted-content signals (P02.M03.S02.T01), preserved
+  alongside original page/block chunks and rechecked on existing indexes.
+  STRICT excludes suspicious evidence from judge, answer, stream and brief.
+  Separate default-denied owner review exposes scoped original text and
+  reasons without clearing signals or granting execution rights. Heuristic
+  coverage is intentionally limited and is not a guarantee of safety.
+
 ## [0.7.0-rc.3] — 2026-10-30
 
 ### Added

@@ -44,6 +44,41 @@ Key decisions (see `ARCHITECTURE.md` for numbers behind each):
   authority. General search/ask keep their document-RAG behavior.
 - **Killed with measurements, not opinions:** ANN serving, Argos pivot translation, NLLB-CT2, section breadcrumbs, smaller chunks — each has a why+numbers entry in `ARCHITECTURE.md` §4/§5. Don't retry blindly.
 
+### Untrusted document screening
+
+Local `local-signals-1` heuristics record suspicion reasons during ingestion
+and indexing, without executing instructions or calling a classifier service.
+Owner-review hits report fixed reason codes; `unflagged` is not a safety verdict.
+All document content remains data and grants no tools, network access, Canon
+or credit writes. `STRICT` adapters exclude suspicious passages before the
+optional Jev judge and generation, including streaming and notebook briefing.
+STRICT source-authority resolution also excludes a confirmed claim if any
+of its evidence chunks is suspicious; confirmation cannot bypass quarantine.
+LOOSE/STANDARD preserve the passages and existing grounding rules. Empty
+STRICT evidence produces the usual refusal without a generation call.
+
+The original text, offsets and citations remain intact. A suspicion anywhere
+in a PDF page or pageless parser block conservatively flags all its chunks,
+so splitting an instruction does not erase its signal. New sources report
+`SUSPICIOUS_CONTENT`; old indexes are re-screened at query time without a
+rebuild. Persisted suspicion can add exclusion, never grant clearance.
+
+For false-positive inspection, the backend may install the trusted
+`Ports.screening_review_authorizer(request, context)` and call
+`engine.review_screening(ScreeningReviewRequest(source_id=...), context=...)`.
+The callback must verify current owner/workspace membership. The default
+denies access, even with an ordinary corpus grant. Review is notebook/source
+scoped, bounded by `budget.max_k` and paginated using returned build identity
+and `next_after_chunk_id`. Its separate `ScreeningReviewHit` DTO exposes exact
+text, source version and signals; ordinary search/ask Hit fields stay stable.
+It cannot unflag content or override STRICT. Backend route/UI integration and
+human approval workflows are separate work; this core change adds neither.
+
+Known limits: finite EN/RU/UK patterns can miss obfuscated attacks and can
+flag quoted security examples. No accuracy or complete injection protection
+is claimed. Inputs over the 128,000-character matching bound are flagged;
+reason codes contain no matched text or credentials.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

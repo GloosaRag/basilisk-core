@@ -489,6 +489,8 @@ def _row_metadata(chunk: dict, book_lang: str,
     is the notebook or the shared library. notebook only when set: rows
     without it are the shared library (store.py).
     """
+    from .screening import screening_metadata
+
     meta = {"system": chunk["system"], "sourcebook": chunk["sourcebook"],
             "page": chunk["page"],
             "page_type": chunk.get("page_type", "Content"),
@@ -496,6 +498,10 @@ def _row_metadata(chunk: dict, book_lang: str,
             "acl_scope": ("library" if notebook is None
                           else f"notebook:{notebook}")}
     meta.update({k: chunk[k] for k in _ROW_EXTRA_KEYS if k in chunk})
+    # Metadata-only legacy callers have no text to classify. Actual hits
+    # are always re-screened from their text before applying STRICT policy.
+    if "text" in chunk:
+        meta.update(screening_metadata(chunk["text"], metadata=chunk))
     if notebook is not None:
         meta["notebook"] = notebook
     return meta

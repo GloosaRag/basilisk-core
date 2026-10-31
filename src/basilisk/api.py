@@ -48,6 +48,7 @@ from .credentials import ENV_NAMES, Credentials
 from .domain import (
     ONLY_DOMAIN,
     DomainRef,
+    GroundingPolicy,
     domain_filter,
     get_adapter,
     list_adapters,
@@ -86,6 +87,7 @@ from .pipeline import (
 )
 from .retrieve import open_index
 from .rulesets import RulesetRef
+from .screening import ScreeningSignal, inspect_hit, screen_hits
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
 
@@ -167,6 +169,12 @@ class ScopeError(BasiliskError, ValueError):
     notebook, the library from a notebook corpus, or a k over the budget."""
 
     code = "SCOPE_VIOLATION"
+
+
+class ReviewDeniedError(BasiliskError):
+    """Quarantined text needs a separate, current owner-review grant."""
+
+    code = "REVIEW_DENIED"
 
 
 def _stopped(e: OperationCancelled) -> BasiliskError:
@@ -270,6 +278,33 @@ class Hit(_Model):
     line_end: int | None = None
     locator: str | None = None
     score: float
+
+
+class ScreeningReviewHit(Hit):
+    """Separate inspection DTO; existing search/ask Hit wire fields stay stable."""
+
+    screening: ScreeningSignal
+    source_version: str | None = None
+
+
+class ScreeningReviewRequest(_Model):
+    source_id: str = Field(min_length=1, max_length=128)
+    # Continuations are bound to the build; a switch requires starting again.
+    after_chunk_id: str | None = Field(default=None, min_length=1, max_length=512)
+    build_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @model_validator(mode="after")
+    def _continuation(self) -> ScreeningReviewRequest:
+        if self.after_chunk_id is not None and self.build_id is None:
+            raise ValueError("a screening continuation requires build_id")
+        return self
+
+
+class ScreeningReviewResult(_Model):
+    source_id: str
+    build_id: str
+    hits: list[ScreeningReviewHit] = Field(default_factory=list)
+    next_after_chunk_id: str | None = None
 
 
 class TokenUsage(_Model):
@@ -526,6 +561,10 @@ class Ports:
     # Separate from request DTOs and parsed book content. No provider = UNKNOWN.
     authority_provider: Callable[[AuthorityRequest, ExecutionContext],
                                  Iterable[AuthorityClaim]] | None = None
+    # The backend authenticates the owner and grants this read separately.
+    # A normal corpus grant alone must never unlock quarantined text.
+    screening_review_authorizer: Callable[[ScreeningReviewRequest, ExecutionContext],
+                                           bool] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -815,6 +854,7 @@ class RagEngine:
         if request.scope != scope:
             raise ScopeError("authority scope is outside the authorized corpus")
         _domain_id(request.ruleset.system)
+        strict = get_adapter(request.ruleset.system).grounding is GroundingPolicy.STRICT
         token = _token(cancel, context)
 
         def result(claims: list[AuthorityClaim], *, reason: str | None = None,
@@ -872,6 +912,8 @@ class RagEngine:
                            and rows[id].metadata.get("sourcebook") == claim.source_id
                            and rows[id].metadata.get("source_version") == claim.source_version
                            and claim.ruleset.matches(rows[id].metadata)
+                           and (not strict or inspect_hit({"text": rows[id].text,
+                                "metadata": rows[id].metadata}).status != "suspicious")
                            for id in claim.chunk_ids):
                         verified.append(claim)
                 decision = resolve_authority(request, verified)
@@ -895,6 +937,76 @@ class RagEngine:
                     raise IndexNotReadyError(str(exc)) from None
                 log.warning("authority evidence failed (%s)", type(exc).__name__)
                 raise RetrievalError("authority evidence could not be read") from None
+
+    def review_screening(self, request: ScreeningReviewRequest, *,
+                         context: ExecutionContext,
+                         cancel: CancelToken | None = None) -> ScreeningReviewResult:
+        """Read flagged notebook evidence only, with a trusted owner grant.
+
+        Core has no user roles. The authorizer must verify current ownership
+        and workspace membership in the calling service. It is never taken
+        from document prose or request booleans. This is read-only: inspection
+        cannot clear a signal, change policy, or grant generation/tool rights.
+        """
+        notebook = _notebook_of(context)
+        granted = context.corpus.sources
+        if granted is not None and request.source_id not in granted:
+            raise ScopeError("screening source is outside the authorized corpus")
+        token = _token(cancel, context)
+        with cancel_scope(token):
+            try:
+                check_cancel("screening_review")
+                authorize = self._ports.screening_review_authorizer
+                allowed = False
+                if authorize is not None:
+                    try:
+                        allowed = authorize(request, context) is True
+                    except OperationCancelled:
+                        raise
+                    except Exception as exc:
+                        log.warning("screening review denied (%s)", type(exc).__name__)
+                check_cancel("screening_review")
+                if not allowed:
+                    raise ReviewDeniedError("owner screening review is not authorized")
+                store = open_index()
+                if request.build_id is not None and request.build_id != store.version:
+                    raise RetrievalError("screening build changed; restart the review")
+                mask = store.mask(notebook=notebook, system=None,
+                                  sourcebooks=[request.source_id], content_only=False)
+                rows = sorted((r for r, keep in zip(store.rows, mask, strict=True)
+                               if keep), key=lambda row: row.id)
+                hits: list[ScreeningReviewHit] = []
+                next_after = None
+                for row in rows:
+                    check_cancel("screening_review")
+                    if request.after_chunk_id is not None and row.id <= request.after_chunk_id:
+                        continue
+                    hit = {"id": row.id, "text": row.text,
+                           "metadata": row.metadata, "score": 0.0}
+                    if inspect_hit(hit).status != "suspicious":
+                        continue
+                    if len(hits) == context.budget.max_k:
+                        next_after = hits[-1].id
+                        break
+                    hits.append(ScreeningReviewHit(**_hit(hit).model_dump(),
+                        screening=inspect_hit(hit),
+                        source_version=row.metadata.get("source_version")))
+                check_cancel("screening_review")
+                return ScreeningReviewResult(source_id=request.source_id,
+                    build_id=store.version, hits=hits, next_after_chunk_id=next_after)
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+            except BasiliskError:
+                raise
+            except Exception as exc:
+                try:
+                    check_cancel("screening_review")
+                except OperationCancelled as stopped:
+                    raise _stopped(stopped) from None
+                if isinstance(exc, IndexFormatError):
+                    raise IndexNotReadyError(str(exc)) from None
+                log.warning("screening evidence failed (%s)", type(exc).__name__)
+                raise RetrievalError("screening evidence could not be read") from None
 
     def status(self) -> Status:
         s = get_settings()
@@ -1061,6 +1173,8 @@ class RagEngine:
                     notebook=req.notebook, system=domain,
                     sourcebooks=req.sources, content_only=True)
                 hits = briefing_passages(pool, ids, req.max_passages)
+                hits = screen_hits(hits, strict=resolve_adapter(
+                    domain).grounding is GroundingPolicy.STRICT)
         except OperationCancelled as e:
             raise _stopped(e) from None
         except IndexFormatError as e:
@@ -1402,9 +1516,14 @@ __all__ = [
     "ProviderError",
     "RagEngine",
     "RetrievalError",
+    "ReviewDeniedError",
     "RulesetRef",
     "ScannedDocumentError",
     "ScopeError",
+    "ScreeningReviewHit",
+    "ScreeningReviewRequest",
+    "ScreeningReviewResult",
+    "ScreeningSignal",
     "SearchRequest",
     "SearchResult",
     "Status",

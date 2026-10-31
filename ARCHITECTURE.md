@@ -607,3 +607,55 @@ over an unconfirmed hostile note, selected a confirmed override, and retained
 both conflicting override evidence sets with CONFLICT. Existing scoped/all
 golden remained PASS25/FAIL14, SAME36/BETTER3/REGRESSION0, baseline unchanged.
 
+### P02.M03.S02.T01 — Suspicion as a signal, not a capability
+
+Context: the paid Jev gate is optional, and prompt wording alone cannot
+establish trust in uploaded text. Decision: a pure bounded local heuristic
+emits versioned fixed reason codes for instruction override, secret requests,
+role spoofing, external commands and state writes. It normalizes only its
+matching copy (NFKC/casefold/format controls); source text/offsets are intact.
+The 128,000-character bound flags oversize input rather than accepting an
+unchecked tail. No model/provider/tool/credential dependency is introduced.
+
+Ingest records signals on each chunk. Whole PDF-page and pageless-block
+inheritance prevents chunk boundaries from losing a directive; conservative
+neighbor false positives are explicit. Index metadata preserves these reasons
+and checks text again. Query-time scanning covers old rows and prompt-rendered
+provenance; forged/stale unflagged metadata cannot suppress detection. Stored
+suspicion only adds exclusion. No index schema bump, content rewrite, vector
+rebuild, cache or migration is required; old manifests stay readable.
+
+STRICT removes flagged candidates before the optional judge and after its
+output, before ordinary/streamed generation and briefing. The low-level
+answer/prompt helpers enforce the same policy. Empty evidence uses the fixed
+refusal without a generation call. LOOSE/STANDARD retain their current data
+flow. Separate review DTOs expose typed signals/source versions while existing
+search/ask Hit wire fields stay unchanged; raw queries, exact
+ranking and fan-out widths are unchanged. STRICT authority excludes a whole
+confirmed claim if any referenced evidence chunk is suspicious; confirmation
+does not bypass quarantine. LOOSE authority precedence is unchanged.
+
+False-positive inspection is a separate RagEngine method. A trusted Ports
+callback must authenticate current owner/workspace membership; a normal corpus
+grant, a truthy non-bool, document prose or a request flag cannot unlock it.
+Source grants narrow the notebook, output is capped by budget.max_k and
+continuations bind the pinned build. Changed builds require a restart.
+Cancellation and sanitized typed failures apply. Review has no mutations,
+clearance, policy override or capabilities. Backend HTTP/UI and approval
+lifecycle are outside this core task; server files/pins are not changed.
+
+Alternatives rejected: automatic deletion of flagged source text, calling
+unflagged input safe, relying on an extra paid classifier for every upload,
+or a public allow_suspicious switch. Finite heuristics can miss attacks and
+flag educational quotes; no classifier accuracy claim or complete prompt
+injection defense is made. Documents never receive tool, network, Canon or
+credit-writing capabilities under any grounding policy.
+
+Independent review found and fixed unbounded Cyrillic-regex suffixes and
+role whitespace that could cause excessive CPU work. All ambiguous spans
+are bounded; a subprocess deadline regression covers maximum-size repeated
+Cyrillic and whitespace inputs. Final reviewer probe on 128,000 characters
+took 0.320/0.353/0.076/0.018 seconds for the four adverse cases. Synthetic
+PDFs with the cached real E5 encoder verified hostile/false-positive refusal
+and separate owner inspection; clean evidence produced valid citations.
+

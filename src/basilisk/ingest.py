@@ -27,6 +27,7 @@ import pymupdf
 from . import cancel
 from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
 from .rulesets import RulesetRef
+from .screening import screen_text, screening_metadata
 
 log = logging.getLogger(__name__)
 
@@ -340,6 +341,8 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
     section_path and edition are metadata only: they never change text or
     offsets."""
     glued = _glue_headings(text, profile)
+    # Page-level suspicion survives a directive split across chunk boundaries.
+    page_signal = screen_text(glued)
     spans = block_spans(glued, blocks)
     pieces = chunk_text(text, chunk_size, chunk_overlap, profile)
     section = list(section_path or [])
@@ -373,6 +376,7 @@ def page_chunks(text: str, blocks: list[PageBlock], *, doc_id: str,
             "parser_version": parser_version,
             "chunker_version": chunker_version(chunk_size, chunk_overlap),
             "edition": edition,
+            **screening_metadata(piece, inherited=page_signal),
         })
     return out
 
@@ -964,6 +968,7 @@ def _ingest_pageless(data: bytes, *, format, domain: str, doc_id: str,
         offset += len(line)
     for block in parsed.blocks:
         cancel.check("ingest")
+        block_signal = screen_text(block.text)
         for piece in splitter.create_documents([block.text]):
             start = block.char_start + int(piece.metadata["start_index"])
             end = start + len(piece.page_content)
@@ -983,9 +988,12 @@ def _ingest_pageless(data: bytes, *, format, domain: str, doc_id: str,
                 "line_end": bisect_right(line_starts, max(start, end - 1)),
                 "locator": block.locator, "format": format,
                 "parser_version": parsed.parser_version,
-                "chunker_version": TEXT_CHUNKER_VERSION, **ref.model_dump()})
+                "chunker_version": TEXT_CHUNKER_VERSION, **ref.model_dump(),
+                **screening_metadata(piece.page_content, inherited=block_signal)})
+    warnings = parsed.warnings + (("SUSPICIOUS_CONTENT",) if any(
+        c["screening_status"] == "suspicious" for c in chunks) else ())
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=None,
-        chunks=chunks, warnings=parsed.warnings, source_version=sha,
+        chunks=chunks, warnings=warnings, source_version=sha,
         parser_version=parsed.parser_version, chunker_version=TEXT_CHUNKER_VERSION,
         edition=ref.edition, content_revision=ref.content_revision,
         rules_pack_version=ref.rules_pack_version, format=format)
@@ -1055,6 +1063,8 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
         warnings.append("FEW_TEXT_PAGES")
     if parsed.fell_back:
         warnings.append("PARSER_FALLBACK")
+    if any(c["screening_status"] == "suspicious" for c in chunks):
+        warnings.append("SUSPICIOUS_CONTENT")
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
                         chunks=chunks, warnings=tuple(warnings),
                         source_version=sha, parser_version=parsed.parser_version,

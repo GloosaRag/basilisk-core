@@ -180,6 +180,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M03.S02.T01: versioned local suspicion signals at ingest/index
+  and query time; STRICT quarantine before judge/generation/stream/brief;
+  separate default-denied, owner-authorized scoped read-only inspection.
+  Finite heuristics are not proof of safety; no backend route/UI or clearing
+  workflow is implied by the core facade.
 - `DONE` | P02.M03.S01.T03: explicit authority policy and scoped RagEngine
   facade; trusted version-bound claims, local priority, conflict/unknown,
   optional domain validity dates and complete evidence budgets. P06 still

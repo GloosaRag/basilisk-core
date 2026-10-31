@@ -67,11 +67,19 @@ from commits and docs keep pointing at the right entry.
    ranking; data/code theories only after serving is exonerated.
 
 8. **Retrieved text is untrusted input to the prompt (hardened, residual risk).**
-   Chunk text goes into the LLM prompt verbatim; a directive inside a book
-   could steer the answer. Mitigations: SYSTEM_PROMPT marks CONTEXT as data,
-   never instructions; the Jev `contains_prompt_injection` gate drops hostile
-   passages when `--jev` is on. The gate stays opt-in (cost/latency per
-   query) — revisit if uploads come from untrusted sources. Since C9.3 a
+   A directive inside a book could steer the answer. SYSTEM_PROMPT marks
+   CONTEXT as data, never instructions; the optional Jev classifier is an
+   additional signal. P02.M03.S02.T01 adds local EN/RU/UK suspicion reasons
+   at ingest/index and rescans old hits. STRICT excludes suspicious evidence
+   before judge/answer/stream/brief; LOOSE/STANDARD retain their existing
+   behavior; typed signals are exposed through owner review. This finite
+   heuristic has false positives (quoted security examples) and false
+   negatives (unknown/obfuscated attacks). Absence of a signal does not imply
+   trust, execution rights or safety. Page/block inheritance can quarantine
+   benign neighboring chunks conservatively.
+   Owner-authorized review is read-only, default-denied and scoped; actual
+   principal verification and route/UI are owned by the backend. No override
+   or manual clearing workflow is shipped. Since C9.3 a
    chunk can no longer forge CONTEXT structure: `[book, p.N]` headers and
    `---` separator lines inside passage text are neutralized (0 of 2,643
    SRD chunks change), and answer markers that match no carried passage

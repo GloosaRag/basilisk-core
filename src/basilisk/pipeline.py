@@ -35,6 +35,7 @@ from .followup import Turn, recent, standalone_query
 from .llm import LLMProvider, Usage, answer, answer_stream, context_budget, pack_context, refusal
 from .retrieve import detect_query_lang, fanout_search, hybrid_search, per_book_search, search
 from .rulesets import RulesetRef
+from .screening import screen_hits
 
 log = logging.getLogger(__name__)
 
@@ -348,6 +349,10 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
             # An injected port must not bypass edition isolation before the gate.
             hits = [h for h in hits if opts.ruleset.matches(
                 h.get("metadata") or {}, compare_editions=opts.compare_editions)]
+    # Local screening is always on, independent of the optional paid Jev gate.
+    # STRICT never forwards flagged evidence to either judge or generator.
+    strict = adapter.grounding is GroundingPolicy.STRICT
+    hits = screen_hits(hits, strict=strict)
     cancel.check("gate")
     with diagnostics.stage("gate"):
         gated = run_gate(query, hits, use_gate=opts.use_gate,
@@ -356,7 +361,8 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                          fail_closed=adapter.grounding is GroundingPolicy.STRICT)
     if gated.status in ("degraded", "failed"):
         diagnostics.degrade("gate")
-    return Retrieval(hits=gated.hits, gated=gated.gated, intent=intent,
+    return Retrieval(hits=screen_hits(gated.hits, strict=strict),
+                     gated=gated.gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
                      query_lang=query_lang,
                      intent_confidence=confidence,

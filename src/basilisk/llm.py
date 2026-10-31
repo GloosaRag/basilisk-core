@@ -21,6 +21,7 @@ from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 from .followup import ANSWER_TURN_CHARS, Turn, recent, render
 from .rulesets import RulesetRef
+from .screening import screen_hits
 
 log = logging.getLogger("basilisk.llm")
 
@@ -476,6 +477,7 @@ def build_answer_prompts(query: str, contexts: list[dict],
     earlier turns above the CONTEXT as reference, never as a source; with
     no history the prompt is unchanged byte for byte."""
     adapter = adapter or resolve_adapter(None)
+    contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     pack = pack_context(contexts, budget_tokens)
     if pack.dropped:
         log.warning("context budget %d tokens: %d passage(s) dropped whole "
@@ -522,6 +524,7 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
     """Grounded answer in one piece (see build_answer_prompts). The
     provider's token usage, when reported, goes to `on_usage`."""
     adapter = adapter or resolve_adapter(None)
+    contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     if abstains(contexts, adapter):
         return refusal(_answer_language(query, answer_lang))
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
@@ -548,6 +551,7 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
     stream that ends without any text raises like an empty answer.
     Closing the iterator early closes the provider stream (cancellation)."""
     adapter = adapter or resolve_adapter(None)
+    contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     if abstains(contexts, adapter):
         yield refusal(_answer_language(query, answer_lang))
         return
