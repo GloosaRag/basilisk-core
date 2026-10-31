@@ -296,6 +296,31 @@ The handle is trusted service state, not an HTTP input or durable job payload.
 Cross-process/multi-worker resumption needs the consuming service's atomic job
 ledger; this core-only contract does not add a DB, HTTP route or agent loop.
 
+### Two-target ruleset comparison
+
+`compare_rulesets(RulesetComparisonRequest(...), context=...)` requires explicit
+left/right `RulesetTarget` values: each has a known-edition `RulesetRef` and
+optional exact `SourceVersion` selection. Targets must be distinct versions
+of one system. Same-edition targets require two known distinct publication/
+rule-pack revisions or two distinct exact byte-version selections. The facade
+revalidates targets. Each side runs the shared pipeline with its exact ruleset;
+source/version/visibility constraints intersect the original grant. There is
+one candidate/deadline budget for the two searches and no planner invocation.
+
+`RulesetComparisonResult.left/right` preserve separate `SearchResult` sets,
+selected target labels and version-bound `ComparedPassage` locators, even when
+rule names/source ids match. Empty/unknown selections stay empty. Actual missing
+source versions are marked incomplete; filenames/languages never supply an
+edition. `mapping_status=unknown` means no confirmed rule correspondence is
+available: matching names are not asserted equivalent and no semantic rule
+mapping is invented. Current ACL/index/verification policy is rechecked before
+the combined result is disclosed.
+Cancellation/deadline is checked again after the final snapshot/result build.
+
+Existing explicit single-edition ask behavior is unchanged. The structured
+comparison DTO exposes requested and actual versions for UI consumers; backend
+HTTP/UI wiring is separate and no production UI change is included here.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

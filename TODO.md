@@ -180,6 +180,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S02.T03: two explicit edition/version targets with
+  separate scoped evidence sets, actual version/chunk locators and unknown
+  rule-correspondence marker; shared budget and current-policy guards.
 - `DONE` | P03.M01.S02.T02: finite related-query plan with one shared
   candidate/text/token/deadline budget, inherited scope/edition/source filters,
   per-subquery evidence and once-only in-process replay state. No agent loop.

@@ -120,6 +120,7 @@ files = [
     "src/basilisk/rerank.py",
     "src/basilisk/rerank_worker.py",
     "src/basilisk/decompose.py",
+    "src/basilisk/comparison.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"

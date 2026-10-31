@@ -977,3 +977,37 @@ durable atomic job ledger. A fresh handle is an explicit new operation/budget;
 core adds no DB/HTTP dependency. Strict invalidation on any index change is
 conservative but avoids serving stale editions/versions after replay.
 
+### P03.M01.S02.T03 — Explicit edition/version comparison sets
+
+Context: a broad compare_editions flag exposes known editions but does not
+identify two selected publication versions or preserve their evidence groups.
+Decision: separate RulesetComparisonRequest with two distinct RulesetTargets,
+each a known-edition RulesetRef plus optional exact source-version selection.
+Both target one registered system; no edition inference or source grant in a
+model output. Each target narrows parent evidence filters, then runs the same
+_retrieve pipeline with exact edition/revision and compare_editions=False.
+
+The finite two-search operation shares min(policy candidate limit, caller
+max_k) and one absolute deadline. It invokes no query planner or agent loop.
+Requests preserve raw query, authorized corpus/sources/content_only and trusted
+policy. Final raw evidence is reauthorized; index/access/evidence/execution
+policy changes abort disclosure. Existing ordinary ask remains unchanged.
+
+Output has separate left/right SearchResults, requested target versions and
+actual chunk/source/version/RulesetRef locators for citation lookup and UI
+labels. Matching rule names or source ids never collapse across the two sets.
+Unknown source byte versions are incomplete, unknown target matches are empty,
+and rule correspondence stays unknown without domain-confirmed mapping.
+Retrieval does not establish semantic equivalence or normative authority.
+
+Alternatives rejected: using language/title as edition metadata, merging the
+two sets by rule/source name, a target replacing the parent's visibility/version
+filter, silently filling an unknown version with all sources, or presenting a
+semantic mapping without confirmed data. New structured DTO only; backend
+HTTP/UI integration remains consumer work, no production UI claim here.
+The facade revalidates copied DTOs. Same-edition comparison needs two known
+distinct revisions or exact byte-version sets, not an unspecified publication
+on one side. Cancellation/deadline is checked after the final snapshot and
+result construction. The shared execution fingerprint also includes rerank
+policy/provider identity; decomposition replay gets the same final guard.
+

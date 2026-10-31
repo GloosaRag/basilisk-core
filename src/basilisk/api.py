@@ -37,6 +37,7 @@ from .authority import (
 from .cancel import CancelToken, OperationCancelled
 from .cancel import check as check_cancel
 from .cancel import scope as cancel_scope
+from .comparison import RulesetTarget
 from .context import (
     MAX_K,
     NOTEBOOK_ID_PATTERN,
@@ -282,6 +283,33 @@ class SearchRequest(_Model):
         return v
 
 
+class RulesetComparisonRequest(SearchRequest):
+    left: RulesetTarget
+    right: RulesetTarget
+
+    @model_validator(mode="after")
+    def _two_targets(self) -> RulesetComparisonRequest:
+        if self.ruleset is not None or self.compare_editions:
+            raise ValueError("comparison uses two explicit targets, not a broad edition flag")
+        if self.left.ruleset.system != self.right.ruleset.system:
+            raise ValueError("compare editions/versions of one explicit system")
+        if self.domain is not None and self.domain != self.left.ruleset.system:
+            raise ValueError("comparison system must match domain")
+        if self.left.identity() == self.right.identity():
+            raise ValueError("comparison requires two distinct edition/version targets")
+        if self.left.ruleset.edition == self.right.ruleset.edition:
+            a, b = self.left.ruleset, self.right.ruleset
+            revisions = any(x is not None and y is not None and x != y for x, y in (
+                (a.content_revision, b.content_revision),
+                (a.rules_pack_version, b.rules_pack_version)))
+            exact_sources = (bool(self.left.source_versions) and bool(self.right.source_versions)
+                             and set(self.left.source_versions or ()) != set(
+                                 self.right.source_versions or ()))
+            if not revisions and not exact_sources:
+                raise ValueError("select two explicit revisions or byte versions for one edition")
+        return self
+
+
 class HistoryTurn(_Model):
     """One earlier turn of the conversation (TZ A7.4)."""
 
@@ -422,6 +450,30 @@ class DecomposedSearchResult(_Model):
     candidate_limit: int
     planner_tokens_reserved: int
     planner_tokens_used: int
+
+
+class ComparedPassage(_Model):
+    chunk_id: str
+    source_id: str
+    source_version: str | None
+    ruleset: RulesetRef
+
+
+class RulesetEvidence(_Model):
+    target: RulesetTarget
+    result: SearchResult
+    passages: list[ComparedPassage]
+    status: Literal["found", "not_found"]
+    source_versions_complete: bool
+
+
+class RulesetComparisonResult(_Model):
+    query: str
+    left: RulesetEvidence
+    right: RulesetEvidence
+    candidates_reserved: int
+    mapping_status: Literal["unknown"] = "unknown"
+    mapping_reason: Literal["no_confirmed_rule_correspondence"] = "no_confirmed_rule_correspondence"
 
 
 class Citation(_Model):
@@ -1421,7 +1473,8 @@ class RagEngine:
                          for a in list_adapters())
         value = [self._decomposition_owner, req.model_dump(mode="json"), context.fingerprint(),
                  context.budget.model_dump(), asdict(self._ports.decomposition_policy),
-                 asdict(self._ports.gate_policy), capability_key, domains]
+                 asdict(self._ports.gate_policy), capability_key, domains,
+                 asdict(self._ports.rerank_policy), id(self._ports.rerank_provider)]
         return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
     def prepare_decomposition(self, req: SearchRequest, *, context: ExecutionContext,
@@ -1528,15 +1581,90 @@ class RagEngine:
                     for i, q in enumerate(state.plan.queries)]
                 status: Literal["complete", "partial", "failed"] = (
                     "complete" if not state.errors else "partial" if state.results else "failed")
-                return DecomposedSearchResult(query=req.query, run_id=state.run_id, steps=steps,
+                output = DecomposedSearchResult(query=req.query, run_id=state.run_id, steps=steps,
                     status=status, candidates_reserved=state.candidates_reserved,
                     candidate_limit=sum(state.shares),
                     planner_tokens_reserved=state.planner_tokens_reserved,
                     planner_tokens_used=state.plan.tokens_used)
+                check_cancel("decompose")
+                if state.remaining() <= 0:
+                    raise DeadlineExceededError("decomposition deadline exceeded before disclosure")
+                return output
         except OperationCancelled as exc:
             raise _stopped(exc) from None
         finally:
             state.lock.release()
+
+    def compare_rulesets(self, req: RulesetComparisonRequest,
+                         credentials: Credentials | None = None, *,
+                         context: ExecutionContext,
+                         cancel: CancelToken | None = None) -> RulesetComparisonResult:
+        """Two explicit, separately filtered evidence sets; no inferred rule mapping."""
+        req = RulesetComparisonRequest.model_validate(req.model_dump())
+        req = _scoped(req, _context(context))
+        _domain_id(req.left.ruleset.system)  # validate the explicit adapter before any work
+        policy = self._ports.decomposition_policy
+        limit = min(policy.max_total_candidates, context.budget.max_k)
+        if limit < 2:
+            raise ScopeError("comparison needs candidate budget for both targets")
+        shares = split_width(limit, 2)
+        duration = min(policy.timeout_s, context.budget.deadline_s or policy.timeout_s)
+        token = CancelToken(duration, parent=_token(cancel, context))
+        results: list[RulesetEvidence] = []
+        raw_results: list[list[dict[str, Any]]] = []
+        try:
+            with cancel_scope(token):
+                self._check_access(context, "read", sources=req.sources or ())
+                binding = self._decomposition_binding(req, context)
+                snapshot = self._decomposition_snapshot(req, context)
+                for target, share in zip((req.left, req.right), shares, strict=True):
+                    token.check("compare_rulesets")
+                    remaining = token.remaining()
+                    data = req.model_dump(exclude={"left", "right"})
+                    data.update(domain=target.ruleset.system, ruleset=target.ruleset,
+                        compare_editions=False, evidence_filter=target.narrow(req.evidence_filter),
+                        k=min(req.k or share, share), gate_k=min(req.gate_k or share, share))
+                    child = SearchRequest.model_validate(data)
+                    child_context = context.model_copy(update={"budget": context.budget.model_copy(
+                        update={"max_k": share, "deadline_s": remaining})})
+                    trace = diagnostics.Trace()
+                    _, result, domain = self._retrieve(child, credentials or Credentials(),
+                        child_context, trace, token)
+                    if (binding != self._decomposition_binding(req, context)
+                            or snapshot != self._decomposition_snapshot(req, context)):
+                        raise AccessRevokedError("comparison sources or execution policy changed")
+                    raw_results.append(result.hits)
+                    passages = []
+                    for hit in result.hits:
+                        meta = hit.get("metadata") or {}
+                        passages.append(ComparedPassage(chunk_id=str(hit["id"]),
+                            source_id=str(meta["sourcebook"]),
+                            source_version=meta.get("source_version") or meta.get("doc_sha256"),
+                            ruleset=RulesetRef(system=meta["system"], edition=meta["edition"],
+                                content_revision=meta.get("content_revision"),
+                                rules_pack_version=meta.get("rules_pack_version"))))
+                    results.append(RulesetEvidence(target=target, passages=passages,
+                        status="found" if passages else "not_found",
+                        source_versions_complete=bool(passages) and all(
+                            p.source_version is not None for p in passages),
+                        result=SearchResult(**self._result_fields(child, result, domain),
+                            diagnostics=self._diagnostics(trace, context.trace.request_id))))
+                for raw in raw_results:
+                    self._check_access(context, "read", hits=raw)
+                if (binding != self._decomposition_binding(req, context)
+                        or snapshot != self._decomposition_snapshot(req, context)):
+                    raise AccessRevokedError("comparison sources changed before disclosure")
+                output = RulesetComparisonResult(query=req.query, left=results[0], right=results[1],
+                                                 candidates_reserved=sum(shares))
+                token.check("compare_rulesets")
+                return output
+        except BasiliskError:
+            raise
+        except OperationCancelled as exc:
+            raise _stopped(exc) from None
+        except Exception as exc:
+            log.warning("ruleset comparison failed (%s)", type(exc).__name__)
+            raise RetrievalError("ruleset comparison failed") from None
 
     @staticmethod
     def _result_fields(req: SearchRequest, res: Retrieval,
@@ -2215,6 +2343,7 @@ __all__ = [
     "CancelledError",
     "Citation",
     "CitationLookupRequest",
+    "ComparedPassage",
     "Credentials",
     "CrossEncoderReranker",
     "DeadlineExceededError",
@@ -2269,7 +2398,11 @@ __all__ = [
     "RerankScores",
     "RetrievalError",
     "ReviewDeniedError",
+    "RulesetComparisonRequest",
+    "RulesetComparisonResult",
+    "RulesetEvidence",
     "RulesetRef",
+    "RulesetTarget",
     "ScannedDocumentError",
     "ScopeError",
     "ScreeningReviewHit",

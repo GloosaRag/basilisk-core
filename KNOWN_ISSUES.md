@@ -148,6 +148,13 @@ from commits and docs keep pointing at the right entry.
    Planner token usage is a trusted adapter report; no hosted planner or free
    tool/agent loop is implemented. Plans reject URLs; ordinary search is intact.
 
+   Two-target comparison returns retrieval evidence and selected/actual version
+   labels, not an inferred semantic mapping between rules. Correspondence is
+   unknown until domain-owned confirmed mapping exists. Legacy source hashes
+   can be missing and are marked incomplete; no filename/language inference.
+   The separate core comparison DTO needs backend/UI integration by consumers;
+   this task does not change the deployed UI or existing HTTP request schema.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

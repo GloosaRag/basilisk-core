@@ -30,6 +30,7 @@ from basilisk.api import (
     IngestRequest,
     Ports,
     RagEngine,
+    RerankPolicy,
     RulesetRef,
     ScopeError,
     SearchRequest,
@@ -252,6 +253,39 @@ class DecompositionTest(unittest.TestCase):
         with self.assertRaises(DecompositionStaleError):
             self.engine.search_decomposed(self.request, state=state, context=CTX)
         self.assertEqual(len(self.calls), 1)
+
+    def test_rerank_policy_change_invalidates_replay(self):
+        state = self.prepare()
+        self.engine.search_decomposed(self.request, state=state, context=CTX)
+        self.engine._ports = dataclasses.replace(self.engine._ports,
+            rerank_policy=RerankPolicy(max_candidates=3))
+        with self.assertRaises(ScopeError):
+            self.engine.search_decomposed(self.request, state=state, context=CTX)
+
+    def test_cancellation_or_deadline_in_final_snapshot_prevents_disclosure(self):
+        def run_case(mode):
+            state, token = self.prepare(), CancelToken()
+            original, calls = self.engine._decomposition_snapshot, []
+
+            def snapshot(*args):
+                calls.append(True)
+                result = original(*args)
+                if len(calls) == 5:
+                    if mode == "cancel":
+                        token.cancel()
+                    else:
+                        state.deadline = time.monotonic() - 1
+                return result
+
+            error = CancelledError if mode == "cancel" else DeadlineExceededError
+            with mock.patch.object(self.engine, "_decomposition_snapshot", snapshot):
+                with self.assertRaises(error):
+                    self.engine.search_decomposed(self.request, state=state, context=CTX,
+                                                  cancel=token)
+
+        for mode in ("cancel", "deadline"):
+            with self.subTest(mode=mode):
+                run_case(mode)
 
     def test_deadline_cancellation_and_concurrent_retry_cannot_reissue_a_slot(self):
         state = self.prepare()

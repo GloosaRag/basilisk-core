@@ -7,6 +7,10 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Explicit two-target ruleset comparison (P03.M01.S02.T03): separately scoped
+  edition/version evidence with UI-ready target labels and exact chunk locators.
+  Matching names/source ids remain separate; missing version facts and unknown
+  rule correspondence stay explicit. Existing ordinary ask behavior is intact.
 - Explicit finite query decomposition with shared budgets and per-subquery
   evidence (P03.M01.S02.T02). Text-only plans cannot change corpus/edition/source
   grants or introduce URLs/tools. Same-handle retries reuse terminal steps and
