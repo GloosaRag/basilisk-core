@@ -58,7 +58,7 @@ MATTER_SCAN_CAP = 10  # max pages judged per end; bounds cost on foreword-heavy 
 # Policy = constants (cookbook starting values, held on our 7-query pilot).
 THRESHOLDS = {
     "injection_max": 0.70,   # above: never reaches the prompt
-    "contradicts_min": 0.70,  # above: conflict track (logged, not yet prompted)
+    "contradicts_min": 0.70,  # above: separate conflict evidence track in pipeline
     "relevant_min": 0.45,    # below: not about the query at all
     "evidence_min": 0.55,    # above: states something usable in an answer
 }
@@ -235,7 +235,7 @@ def gate_status(gated: list[dict]) -> GateStatus:
 
 
 def kept(gated: list[dict]) -> list[dict]:
-    """Pilot policy: only route=='include' reaches the prompt.
+    """Ordinary track: include only; pipeline retains conflicts separately.
 
     Empty result is fine: answer() grounds to "Not found" on empty context.
     """

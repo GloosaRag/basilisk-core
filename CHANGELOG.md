@@ -7,6 +7,11 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Scoped conflicting-evidence track in generation prompts, with balanced
+  context packing and real citation resolution for both ordinary/conflict
+  passages (P03.M01.S01.T03 preparation). False-premise/negative raw queries,
+  fanout width, round-robin and RRF remain unchanged; budget omissions are
+  explicit, and judge annotations do not establish source authority.
 - PassageGate port wrapping the existing Jev judge; explicit no-op/local
   threshold adapters, bounded deadlines/concurrency and trusted verification
   requirements (P03.M01.S01.T02 preparation). Optional failure preserves raw

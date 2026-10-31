@@ -213,6 +213,24 @@ its status stays `off`, while mandatory STRICT local screening still runs.
 No HTTP configuration fields, result wire fields or backend pin are changed.
 This P03 implementation remains preparation while the global phase gate is open.
 
+### Conflicting evidence
+
+Jev `conflicting_evidence` records are retained alongside ordinary included
+passages after the same scope, canonical-identity and STRICT screening guards.
+The generator receives them in a separate `CONFLICTING EVIDENCE` data block,
+with source markers intact. The prompt distinguishes a false question premise
+from disagreement between documents; a judge annotation makes no authority
+verdict. It asks for attribution and real citations on both sides when present.
+No conflict is inferred automatically when the optional judge is off/down.
+
+Context packing alternates the two tracks when a token budget applies,
+preserving order within each track and whole passages. It reserves the block
+header cost and explicitly reports an incomplete comparison when evidence is
+dropped. Citation lookup/stream resolution and used/dropped counts use exactly
+the same packed set. No new result/context wire fields are added. Language
+fanout splitting, round-robin, exact/BM25 RRF and the raw downstream query are
+unchanged. P03.M01.S01.T03 remains preparation pending dependency/phase closure.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

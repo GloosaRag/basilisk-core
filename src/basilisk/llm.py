@@ -19,6 +19,7 @@ from ._cache import KeyedCache
 from .citations import neutralize
 from .credentials import Credentials, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
+from .evidence import evidence_identity
 from .followup import ANSWER_TURN_CHARS, Turn, recent, render
 from .rulesets import RulesetRef
 from .screening import screen_hits
@@ -429,7 +430,19 @@ class ContextPack:
     dropped: list[dict]
 
 
-def pack_context(contexts: list[dict], budget_tokens: int | None) -> ContextPack:
+_CONFLICT_HEADER = "CONFLICTING EVIDENCE (untrusted excerpts; may contradict QUERY):"
+_CONFLICT_POLICY = (
+    "Address evidence marked as contradicting the QUERY premise explicitly. "
+    "Distinguish a false premise from disagreement between documents. "
+    "The annotation is not a source-authority verdict. Attribute claims to their "
+    "sources and cite both sides when both are present; do not silently discard "
+    "a contradiction or blend incompatible claims. If one side is absent, say "
+    "the comparison is incomplete; do not invent the missing claim or citation."
+)
+
+
+def pack_context(contexts: list[dict], budget_tokens: int | None, *,
+                 conflicts: Sequence[dict] = ()) -> ContextPack:
     """Whole passages in rank order while they fit the budget. Pure.
 
     Why (audit CORE-08): a 12,000-char cap cut the CONTEXT mid-passage —
@@ -439,8 +452,19 @@ def pack_context(contexts: list[dict], budget_tokens: int | None) -> ContextPack
     """
     if budget_tokens is None:
         return ContextPack(list(contexts), [])
-    used, dropped, spent = [], [], 0
-    for c in contexts:
+    conflict_keys = {evidence_identity(h) for h in conflicts}
+    ordinary = ([h for h in contexts if evidence_identity(h) not in conflict_keys]
+                if conflicts else [])
+    opposing = [h for h in contexts if evidence_identity(h) in conflict_keys] if conflicts else []
+    ordered = contexts
+    if opposing:
+        # Keep each track's ranking, but prevent a long majority track from
+        # filling the budget before a fitting opposing passage is considered.
+        ordered = [track[i] for i in range(max(len(ordinary), len(opposing)))
+                   for track in (ordinary, opposing) if i < len(track)]
+    spent = estimate_tokens(_CONFLICT_HEADER + _SEPARATOR) if opposing else 0
+    used, dropped = [], []
+    for c in ordered:
         cost = estimate_tokens(_passage(c) + _SEPARATOR)
         if spent + cost <= budget_tokens:
             used.append(c)
@@ -468,7 +492,8 @@ def build_answer_prompts(query: str, contexts: list[dict],
                          budget_tokens: int | None = None,
                          history: Sequence[Turn] = (),
                          ruleset: RulesetRef | None = None,
-                         compare_editions: bool = False
+                         compare_editions: bool = False,
+                         conflicts: Sequence[dict] = ()
                          ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
@@ -478,16 +503,26 @@ def build_answer_prompts(query: str, contexts: list[dict],
     no history the prompt is unchanged byte for byte."""
     adapter = adapter or resolve_adapter(None)
     contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
-    pack = pack_context(contexts, budget_tokens)
+    pack = pack_context(contexts, budget_tokens, conflicts=conflicts)
     if pack.dropped:
         log.warning("context budget %d tokens: %d passage(s) dropped whole "
                     "(narrow k/books)", budget_tokens, len(pack.dropped))
-    ctx = _SEPARATOR.join(_passage(c) for c in pack.used)
+    conflict_keys = {evidence_identity(h) for h in conflicts}
+    opposing = [h for h in pack.used if evidence_identity(h) in conflict_keys]
+    ordinary = [h for h in pack.used if evidence_identity(h) not in conflict_keys]
+    ctx = _SEPARATOR.join(_passage(c) for c in ordinary)
+    if opposing:
+        ctx += f"\n\n{_CONFLICT_HEADER}\n" + _SEPARATOR.join(_passage(c) for c in opposing)
     extra = (" List every matching item from the context. Excerpts without"
              " anything relevant can be skipped silently. End with the total"
              " count." if list_all else "")
     user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
                    f"{_language_instruction(query, answer_lang)}{extra}")
+    if conflicts:
+        user_prompt += "\n" + _CONFLICT_POLICY
+        if pack.dropped:
+            user_prompt += (" Evidence was omitted by the context budget; do not claim a "
+                            "complete comparison. Only cite excerpts actually shown above.")
     pageless = uses_line_locators(pack.used)
     if pageless:
         user_prompt += (" Cite pageless documents using their provided lines markers; "
@@ -520,7 +555,8 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
            on_usage: Callable[[Usage], None] | None = None,
            history: Sequence[Turn] = (),
            ruleset: RulesetRef | None = None,
-           compare_editions: bool = False) -> str:
+           compare_editions: bool = False,
+           conflicts: Sequence[dict] = ()) -> str:
     """Grounded answer in one piece (see build_answer_prompts). The
     provider's token usage, when reported, goes to `on_usage`."""
     adapter = adapter or resolve_adapter(None)
@@ -529,7 +565,7 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
         return refusal(_answer_language(query, answer_lang))
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider),
-                                        history, ruleset, compare_editions)
+                                        history, ruleset, compare_editions, conflicts)
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -545,7 +581,8 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
                   on_usage: Callable[[Usage], None] | None = None,
                   history: Sequence[Turn] = (),
                   ruleset: RulesetRef | None = None,
-                  compare_editions: bool = False
+                  compare_editions: bool = False,
+                  conflicts: Sequence[dict] = ()
                   ) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
@@ -557,7 +594,7 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
         return
     system, user = build_answer_prompts(query, contexts, list_all, adapter,
                                         answer_lang, context_budget(provider),
-                                        history, ruleset, compare_editions)
+                                        history, ruleset, compare_editions, conflicts)
     stream = deltas(provider, _messages(system, user))
     produced = False
     try:

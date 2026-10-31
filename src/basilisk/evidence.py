@@ -163,6 +163,12 @@ def within_corpus(meta: Mapping[str, Any], *, notebook: str | None,
     return not content_only or meta.get("page_type", "Content") == "Content"
 
 
+def evidence_identity(hit: Mapping[str, Any]) -> str:
+    """Pure. Scores/order are not proof of evidence identity."""
+    return hashlib.sha256(json.dumps([hit.get("id"), hit.get("text") or "",
+        hit.get("metadata") or {}], sort_keys=True, default=str).encode()).hexdigest()
+
+
 def retain_candidates(selected: list[dict[str, Any]], candidates: list[dict[str, Any]]
                       ) -> list[dict[str, Any]]:
     """Pure. A stage selects evidence, never authors source text/metadata.
@@ -171,15 +177,11 @@ def retain_candidates(selected: list[dict[str, Any]], candidates: list[dict[str,
     not proof of provenance. Full evidence identity binds text/metadata/id;
     duplicate outputs cannot inflate the context budget.
     """
-    def identity(hit: dict[str, Any]) -> str:
-        return hashlib.sha256(json.dumps([hit.get("id"), hit.get("text") or "",
-            hit.get("metadata") or {}], sort_keys=True, default=str).encode()).hexdigest()
-
-    originals = {identity(h): h for h in candidates}
+    originals = {evidence_identity(h): h for h in candidates}
     seen = set()
     kept = []
     for hit in selected:
-        key = identity(hit)
+        key = evidence_identity(hit)
         if key in originals and key not in seen:
             kept.append(originals[key])
             seen.add(key)

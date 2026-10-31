@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S01.T03: preserve conflict-track evidence in a separate
+  prompt block with shared scope/canonical guards, balanced whole-passage
+  budget/citation packing. Fanout/RRF/negative-query invariants retained.
+  Preparation while #19/global P02.GATE remain open.
 - `REVIEW` | P03.M01.S01.T02: PassageGate port, existing Jev wrapper,
   explicit no-op/local threshold adapters and bounded timeout/capability policy.
   Preparation only; #18 and global P02.GATE remain open.
@@ -246,9 +250,9 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Backlog (after MVP)
 
-- Conflict evidence block in prompt (false-premise retrieval evals DONE:
-  5 entries 2026-10-14; prompt block + answer-harness correction check
-  still TODO)
+- Answer-harness correction checks (false-premise retrieval evals DONE:
+  5 entries 2026-10-14; conflict prompt block implemented in P03 preparation,
+  hosted answer-quality baseline still separate)
 - Front-matter UI report on upload (what the scan skipped/tagged)
 - Chroma -> Qdrant evaluation (only if scale demands it)
 - ANN over-fetch + exact rerank (n~200 -> top-k) when corpus grows 10-50x

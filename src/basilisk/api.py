@@ -1970,15 +1970,16 @@ class RagEngine:
     @staticmethod
     def _used(res: Retrieval, provider: LLMProvider) -> list[dict[str, Any]]:
         """The passages the answer prompt carries (pack_context)."""
-        return pack_context(res.hits, context_budget(provider)).used
+        return pack_context(res.hits, context_budget(provider), conflicts=res.conflicts).used
 
     @staticmethod
     def _abstained(res: Retrieval, opts: QueryOptions,
                    provider: LLMProvider | None = None) -> bool:
         evidence = (res.hits if provider is None else
-                    pack_context(res.hits, context_budget(provider)).used)
-        return ((opts.ruleset is not None or opts.evidence_filters
-                 or opts.gate_policy.require_verification) and not evidence) or abstains(
+                    pack_context(res.hits, context_budget(provider), conflicts=res.conflicts).used)
+        constrained = (opts.ruleset is not None or opts.evidence_filters
+                       or opts.gate_policy.require_verification or bool(res.conflicts))
+        return (constrained and not evidence) or abstains(
             res.hits, resolve_adapter(domain_filter(opts.system)))
 
     @staticmethod
@@ -1986,7 +1987,7 @@ class RagEngine:
                      opts: QueryOptions) -> dict[str, Any]:
         """Prompt version and the CONTEXT packing the prompt used (the same
         pure pack_context over the same hits and budget)."""
-        pack = pack_context(res.hits, context_budget(provider))
+        pack = pack_context(res.hits, context_budget(provider), conflicts=res.conflicts)
         adapter = resolve_adapter(domain_filter(opts.system))
         return {"prompt_version": prompt_version(adapter, pageless=uses_line_locators(pack.used)),
                 "used_hits": len(pack.used), "dropped_hits": len(pack.dropped)}

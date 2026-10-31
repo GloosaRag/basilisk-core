@@ -122,6 +122,13 @@ from commits and docs keep pointing at the right entry.
    Jev records are assembled; STANDARD then reports failed and uses its
    documented raw-evidence fallback, while required/STRICT verification denies.
 
+   Conflict evidence (P03 preparation) preserves Jev conflict routes in a
+   separate cited prompt block; this is not semantic contradiction discovery
+   when the judge is off/down, or an authority verdict. Context budgets can
+   still omit one side; the prompt reports incomplete comparison and citation
+   resolution accepts only the excerpts actually packed. Hosted answer quality
+   and semantic-judge calibration require their later measured baselines.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

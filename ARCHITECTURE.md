@@ -857,3 +857,35 @@ or weakening local screening when Jev is unavailable. Existing response/context
 wire contracts and backend pin stay unchanged. This is stable-contract core
 preparation; downstream issue closure still requires the phase/order decision.
 
+### P03.M01.S01.T03 — Conflict evidence and fanout invariants (preparation)
+
+Context: Jev already routes contradictions before relevance/evidence, but
+kept() intentionally includes only include records. Conflict text was silently
+dropped before generation, hiding evidence useful to correct a false premise.
+Decision: leave calibrated decide.route/kept unchanged, retain conflict records
+at the shared pipeline boundary after canonical identity, corpus, edition,
+visibility/date/version and STRICT screening checks. Retrieval.hits contains
+the union for existing response/citation/ACL consumers; internal conflicts
+references the canonical subset, without a new API result/context field.
+
+The prompt renders ordinary and conflicting excerpts as separate data blocks,
+with the original neutralized text and source markers. Trusted instructions
+distinguish false question premises from source disagreement and require
+attribution/citations for each present side, without assigning authority.
+No active gate means no invented conflict annotation. Negative/raw queries
+remain untouched by downstream gate/generation; translation is retrieval-only.
+No changes to split_width, refill, round-robin or exact/BM25 RRF algorithms.
+
+One pack_context implementation alternates tracks under a token budget while
+preserving order within each, whole passages and conservative header cost.
+Generation, citation resolvers, diagnostics and live disclosure use that same
+packed set. Dropped evidence yields an explicit incomplete-comparison note;
+an empty conflict context refuses without generation. With no conflicts the
+existing prompt/budget behavior is unchanged. No hidden source or extra passage
+can be introduced by a conflict argument/record.
+
+Alternatives rejected: treating conflict as irrelevance, an unscoped side
+channel, silently truncating a minority track, inferring authority from a
+judge label, or claiming hosted answer quality from local fixture generation.
+Global phase/dependency acceptance remains open; this is core preparation.
+

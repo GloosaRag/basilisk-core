@@ -119,6 +119,7 @@ class Retrieval:
     query_lang: str | None = None  # detected ISO code; None = undetectable
     intent_confidence: float | None = None  # None = intent off/failed
     gate_status: str = "off"  # decide.GateStatus: off / ok / degraded / failed
+    conflicts: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -394,11 +395,18 @@ def _retrieve_filtered(query: str, opts: QueryOptions) -> Retrieval:
                          passage_gate=opts.passage_gate, policy=opts.gate_policy)
     if gated.status in ("degraded", "failed"):
         diagnostics.degrade("gate")
-    safe = scoped(retain_candidates(gated.hits, canonical))
-    if opts.ruleset is not None:
-        safe = [h for h in safe if opts.ruleset.matches(
-            h.get("metadata") or {}, compare_editions=opts.compare_editions)]
-    return Retrieval(hits=screen_hits(safe, strict=strict),
+    def selected(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        safe = scoped(retain_candidates(candidates, canonical))
+        if opts.ruleset is not None:
+            safe = [h for h in safe if opts.ruleset.matches(
+                h.get("metadata") or {}, compare_editions=opts.compare_editions)]
+        return screen_hits(safe, strict=strict)
+
+    conflicts = selected([record["hit"] for record in gated.gated or []
+        if gated.status in ("ok", "degraded") and record.get("route") == "conflicting_evidence"
+        and isinstance(record.get("hit"), dict)])
+    safe = retain_candidates([*selected(gated.hits), *conflicts], canonical)
+    return Retrieval(hits=safe, conflicts=conflicts,
                      gated=gated.gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
                      query_lang=query_lang,
@@ -414,13 +422,14 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     provider errors (basilisk.api) without re-composing the pipeline."""
     hits = filter_hits(res.hits, opts.evidence_filters)
     if (opts.ruleset is not None or opts.evidence_filters
-            or opts.gate_policy.require_verification) and not pack_context(
-            hits, context_budget(provider)).used:
+            or opts.gate_policy.require_verification or res.conflicts) and not pack_context(
+            hits, context_budget(provider), conflicts=res.conflicts).used:
         return refusal(opts.answer_lang or res.query_lang)
     return answer(query, hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
                   answer_lang=opts.answer_lang or res.query_lang,
-                  on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))
+                  on_usage=on_usage, history=opts.history, conflicts=res.conflicts,
+                  **_ruleset_kw(opts))
 
 
 def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
@@ -430,13 +439,14 @@ def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
     """generate() as provider chunks (same prompt, same domain)."""
     hits = filter_hits(res.hits, opts.evidence_filters)
     if (opts.ruleset is not None or opts.evidence_filters
-            or opts.gate_policy.require_verification) and not pack_context(
-            hits, context_budget(provider)).used:
+            or opts.gate_policy.require_verification or res.conflicts) and not pack_context(
+            hits, context_budget(provider), conflicts=res.conflicts).used:
         return iter((refusal(opts.answer_lang or res.query_lang),))
     return answer_stream(query, hits, provider, list_all=res.list_all,
                          adapter=resolve_adapter(domain_filter(opts.system)),
                          answer_lang=opts.answer_lang or res.query_lang,
-                         on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))
+                         on_usage=on_usage, history=opts.history, conflicts=res.conflicts,
+                         **_ruleset_kw(opts))
 
 
 def run_query(query: str, provider: LLMProvider,
