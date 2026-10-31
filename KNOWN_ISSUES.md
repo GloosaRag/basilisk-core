@@ -102,6 +102,15 @@ from commits and docs keep pointing at the right entry.
    Already disclosed tokens/context cannot be recalled. No backend pin or
    worker integration is implied by this core-only change.
 
+   Evidence filters (P03 preparation): legacy visibility remains unknown;
+   explicit visibility constraints exclude it until reviewed metadata is
+   supplied. Private metadata changes require revoke + fresh ingest/lease;
+   public metadata changes need a new immutable publication version. The
+   source metadata/policy ports are trusted service integration, not new HTTP
+   upload flags. Mandatory policy failure never falls back to all sources.
+   Reranker implementation remains a later task; the shared post-stage filter
+   provides its required evidence boundary. Global P02.GATE is still pending.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

@@ -149,6 +149,37 @@ core-only change does not modify backend workers/routes. Native computation
 already in progress may finish, but a revoked result is discarded. Tokens
 or provider context released while access was valid cannot be recalled.
 
+### Evidence constraints
+
+`SearchRequest.evidence_filter` / `AskRequest.evidence_filter` accept immutable
+`EvidenceFilter`: visibility labels, exact `SourceVersion` selections, ruleset
+and explicit `as_of` date. `Ports.evidence_policy_provider(context)` supplies
+mandatory service policy; request constraints are ANDed with it. Neither can
+widen the authorized workspace/notebook/source set. An empty visibility/version
+selection matches nothing, and unknown facts do not satisfy explicit filters.
+Dates have inclusive endpoints; absent bounds are unbounded, malformed bounds
+fail closed, and no wall-clock date or source-priority order is inferred.
+
+All real retrieval modes plan languages and rank against the filtered store
+view. BM25 cache identity includes canonical filter fingerprints. The shared
+pipeline filters again after the passage stage and before generation. Empty
+constrained evidence refuses without calling the provider, including streams.
+Catalogue, authority, owner review, derivatives and direct citation lookup use
+the same mandatory service policy. Existing result/context wire fields remain
+unchanged; backend request exposure is separate integration work.
+
+`Ports.source_metadata_provider(source_id, context)` supplies trusted
+`SourceMetadata` (visibility and domain validity period) during ingestion or
+public publication. Book text cannot supply this policy. Missing provider
+preserves known metadata; unknown new facts stay unknown. Metadata or policy
+provider errors fail closed. To change private evidence metadata, revoke the
+source first and capture fresh work; this invalidates older queries/jobs.
+Published public metadata is immutable and requires a new publication version.
+
+P03.M01.S01.T01 is prepared against stable core contracts. Formal verification
+status still depends on the global P02 gate, including its remaining backend
+tasks; this core implementation does not declare that phase gate passed.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

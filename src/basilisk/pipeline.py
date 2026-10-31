@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Iterator
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -30,6 +31,14 @@ from .domain import (
     GroundingPolicy,
     domain_filter,
     resolve_adapter,
+)
+from .evidence import (
+    EvidenceFilter,
+    current_filters,
+    evidence_scope,
+    filter_hits,
+    retain_candidates,
+    within_corpus,
 )
 from .followup import Turn, recent, standalone_query
 from .llm import LLMProvider, Usage, answer, answer_stream, context_budget, pack_context, refusal
@@ -90,6 +99,8 @@ class QueryOptions:
     decision_sink: Any | None = None
     ruleset: RulesetRef | None = None
     compare_editions: bool = False
+    evidence_filters: tuple[EvidenceFilter, ...] = ()
+    workspace: str | None = None
 
 
 @dataclass(frozen=True)
@@ -301,6 +312,12 @@ def search_text(query: str, history: tuple[Turn, ...], provider: LLMProvider,
 
 
 def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
+    """One shared pipeline with a request-local conjunctive evidence view."""
+    with evidence_scope(opts.evidence_filters):
+        return _retrieve_filtered(query, opts)
+
+
+def _retrieve_filtered(query: str, opts: QueryOptions) -> Retrieval:
     """Intent -> width -> fanout_search(mode_fn) -> gate. No generation.
 
     Translation fan-out is RETRIEVAL-only: the gate below keeps the RAW
@@ -349,10 +366,17 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
             # An injected port must not bypass edition isolation before the gate.
             hits = [h for h in hits if opts.ruleset.matches(
                 h.get("metadata") or {}, compare_editions=opts.compare_editions)]
+    def scoped(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [h for h in filter_hits(candidates, current_filters()) if within_corpus(
+            h.get("metadata") or {}, notebook=opts.notebook, workspace=opts.workspace,
+            sources=opts.sourcebooks, system=system, content_only=opts.content_only)]
+
+    hits = scoped(hits)
     # Local screening is always on, independent of the optional paid Jev gate.
     # STRICT never forwards flagged evidence to either judge or generator.
     strict = adapter.grounding is GroundingPolicy.STRICT
     hits = screen_hits(hits, strict=strict)
+    canonical = deepcopy(hits)
     cancel.check("gate")
     with diagnostics.stage("gate"):
         gated = run_gate(query, hits, use_gate=opts.use_gate,
@@ -361,7 +385,11 @@ def retrieve(query: str, opts: QueryOptions = QueryOptions()) -> Retrieval:
                          fail_closed=adapter.grounding is GroundingPolicy.STRICT)
     if gated.status in ("degraded", "failed"):
         diagnostics.degrade("gate")
-    return Retrieval(hits=screen_hits(gated.hits, strict=strict),
+    safe = scoped(retain_candidates(gated.hits, canonical))
+    if opts.ruleset is not None:
+        safe = [h for h in safe if opts.ruleset.matches(
+            h.get("metadata") or {}, compare_editions=opts.compare_editions)]
+    return Retrieval(hits=screen_hits(safe, strict=strict),
                      gated=gated.gated, intent=intent,
                      list_all=list_all, k=resolved_k, width=width,
                      query_lang=query_lang,
@@ -375,9 +403,11 @@ def generate(query: str, res: Retrieval, provider: LLMProvider,
     """Answer from a finished retrieval with the RAW query and the domain's
     prompt. Split from run_query so callers can tell retrieval errors from
     provider errors (basilisk.api) without re-composing the pipeline."""
-    if opts.ruleset is not None and not pack_context(res.hits, context_budget(provider)).used:
+    hits = filter_hits(res.hits, opts.evidence_filters)
+    if (opts.ruleset is not None or opts.evidence_filters) and not pack_context(
+            hits, context_budget(provider)).used:
         return refusal(opts.answer_lang or res.query_lang)
-    return answer(query, res.hits, provider, list_all=res.list_all,
+    return answer(query, hits, provider, list_all=res.list_all,
                   adapter=resolve_adapter(domain_filter(opts.system)),
                   answer_lang=opts.answer_lang or res.query_lang,
                   on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))
@@ -388,9 +418,11 @@ def generate_stream(query: str, res: Retrieval, provider: LLMProvider,
                     on_usage: Callable[[Usage], None] | None = None
                     ) -> Iterator[str]:
     """generate() as provider chunks (same prompt, same domain)."""
-    if opts.ruleset is not None and not pack_context(res.hits, context_budget(provider)).used:
+    hits = filter_hits(res.hits, opts.evidence_filters)
+    if (opts.ruleset is not None or opts.evidence_filters) and not pack_context(
+            hits, context_budget(provider)).used:
         return iter((refusal(opts.answer_lang or res.query_lang),))
-    return answer_stream(query, res.hits, provider, list_all=res.list_all,
+    return answer_stream(query, hits, provider, list_all=res.list_all,
                          adapter=resolve_adapter(domain_filter(opts.system)),
                          answer_lang=opts.answer_lang or res.query_lang,
                          on_usage=on_usage, history=opts.history, **_ruleset_kw(opts))

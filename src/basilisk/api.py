@@ -55,6 +55,7 @@ from .domain import (
     list_adapters,
     resolve_adapter,
 )
+from .evidence import EvidenceFilter, SourceMetadata, SourceVersion, evidence_scope, within_corpus
 from .followup import Turn
 from .lifecycle import AccessRequest, SourceLease, SourceRevokedError
 from .llm import (
@@ -187,6 +188,10 @@ class AccessRevokedError(BasiliskError):
     code = "ACCESS_REVOKED"
 
 
+class EvidencePolicyError(BasiliskError):
+    code = "EVIDENCE_POLICY_UNAVAILABLE"
+
+
 def _stopped(e: OperationCancelled) -> BasiliskError:
     cls = CancelledError if e.reason == "cancelled" else DeadlineExceededError
     return cls(str(e))
@@ -220,6 +225,7 @@ class SearchRequest(_Model):
     # makes no claim to have selected a normative rules edition.
     ruleset: RulesetRef | None = None
     compare_editions: bool = False
+    evidence_filter: EvidenceFilter | None = None
 
     @model_validator(mode="after")
     def _ruleset_selection(self) -> SearchRequest:
@@ -594,6 +600,8 @@ class Ports:
     # Live service-owned role/ACL/tombstone lookup, not a cached user decision.
     # Queued jobs require this port and a pre-queue SourceLease.
     access_authorizer: Callable[[AccessRequest, ExecutionContext], bool] | None = None
+    evidence_policy_provider: Callable[[ExecutionContext], EvidenceFilter] | None = None
+    source_metadata_provider: Callable[[str, ExecutionContext], SourceMetadata] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -667,7 +675,8 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
 
 
 def _current_manifest(doc: Any, ruleset: RulesetRef | None = None,
-                      format: DocumentFormat = "pdf") -> bool:
+                      format: DocumentFormat = "pdf",
+                      metadata: SourceMetadata | None = None) -> bool:
     """Whether a stored document was made by today's default parser and
     chunker (a version unknown on an old document counts as current)."""
     from .ingest import CHUNK_OVERLAP, CHUNK_SIZE, PARSER_VERSION, chunker_version
@@ -679,6 +688,9 @@ def _current_manifest(doc: Any, ruleset: RulesetRef | None = None,
               getattr(doc, "chunker_version", None))
     if ruleset is not None and any(getattr(doc, key, None) != value
             for key, value in ruleset.model_dump(exclude={"system"}).items()):
+        return False
+    if metadata is not None and any(getattr(doc, key, None) != value
+            for key, value in metadata.index_fields().items()):
         return False
     return all(old is None or old == new for old, new in zip(stored, current, strict=True))
 
@@ -708,6 +720,15 @@ def _document_info(d: Any) -> DocumentInfo:
         format=getattr(d, "format", "pdf"),
         acl_scope=("library" if d.notebook is None
                    else f"notebook:{d.notebook}"))
+
+
+def _document_metadata(d: Any) -> dict[str, Any]:
+    """Pure. The same policy facts for catalogue and chunk reads."""
+    return {"sourcebook": d.doc_id, "notebook": d.notebook, "workspace": d.workspace,
+            "access_revision": d.access_revision, "source_version": d.source_version,
+            "system": d.domain, "edition": d.edition, "content_revision": d.content_revision,
+            "rules_pack_version": d.rules_pack_version, "visibility": d.visibility,
+            "valid_from": d.valid_from, "valid_until": d.valid_until}
 
 
 # ----------------------------------------------- execution context (P01)
@@ -860,6 +881,40 @@ class RagEngine:
             configure(settings)
         self._ports = ports or Ports()
 
+    def _filters(self, context: ExecutionContext,
+                 requested: EvidenceFilter | None = None) -> tuple[EvidenceFilter, ...]:
+        provider = self._ports.evidence_policy_provider
+        filters = []
+        if provider is not None:
+            try:
+                policy = provider(context)
+                if not isinstance(policy, EvidenceFilter):
+                    raise TypeError("untyped evidence policy")
+                filters.append(policy)
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+            except Exception as exc:
+                log.warning("evidence policy unavailable (%s)", type(exc).__name__)
+                raise EvidencePolicyError("evidence policy is unavailable") from None
+        if requested is not None:
+            filters.append(requested)
+        return tuple(filters)
+
+    def _source_metadata(self, source_id: str, context: ExecutionContext) -> SourceMetadata | None:
+        provider = self._ports.source_metadata_provider
+        if provider is None:
+            return None
+        try:
+            metadata = provider(source_id, context)
+            if not isinstance(metadata, SourceMetadata):
+                raise TypeError("untyped source metadata")
+            return metadata
+        except OperationCancelled as exc:
+            raise _stopped(exc) from None
+        except Exception as exc:
+            log.warning("source metadata unavailable (%s)", type(exc).__name__)
+            raise EvidencePolicyError("source metadata is unavailable") from None
+
     def _check_access(self, context: ExecutionContext, action: Literal[
                       "read", "ingest", "export", "revoke"], *,
                       sources: Iterable[str] = (),
@@ -879,11 +934,18 @@ class RagEngine:
 
         running()
         requested = set(sources)
+        policies = (self._filters(context)
+                    if hits is not None and action in ("read", "export") else ())
+        if any(not all(f.matches(h.get("metadata") or {}) for f in policies) for h in hits or []):
+            raise AccessRevokedError("source no longer matches the evidence policy")
         ids = set(requested)
         ids.update(str((h.get("metadata") or {}).get("sourcebook"))
                    for h in hits or [] if (h.get("metadata") or {}).get("sourcebook"))
-        if context.corpus.sources is not None and not requested.issubset(context.corpus.sources):
+        if context.corpus.sources is not None and not ids.issubset(context.corpus.sources):
             raise AccessRevokedError("source is outside the current grant")
+        if any(not within_corpus(h.get("metadata") or {}, notebook=context.corpus.notebook,
+               workspace=context.workspace, sources=context.corpus.sources) for h in hits or []):
+            raise AccessRevokedError("evidence is outside the current corpus")
         authorize = self._ports.access_authorizer
         if authorize is None:
             if require_authorizer or context.trace.job_id is not None:
@@ -993,7 +1055,8 @@ class RagEngine:
                 claims=tuple(c for c in claims if c.id in decision.contender_ids),
                 hits=[_hit(h) for h in hits or []])
 
-        with cancel_scope(token), workspace_scope(context.workspace):
+        with (cancel_scope(token), workspace_scope(context.workspace),
+              evidence_scope(self._filters(context))):
             try:
                 check_cancel("authority")
                 provider = self._ports.authority_provider
@@ -1076,7 +1139,8 @@ class RagEngine:
         if granted is not None and request.source_id not in granted:
             raise ScopeError("screening source is outside the authorized corpus")
         token = _token(cancel, context)
-        with cancel_scope(token), workspace_scope(context.workspace):
+        with (cancel_scope(token), workspace_scope(context.workspace),
+              evidence_scope(self._filters(context))):
             try:
                 check_cancel("screening_review")
                 authorize = self._ports.screening_review_authorizer
@@ -1211,7 +1275,9 @@ class RagEngine:
             decision_sink=p.decision_sink,
             answer_lang=getattr(req, "answer_lang", None),
             history=_turns(req), search_query=search_query,
-            ruleset=req.ruleset, compare_editions=req.compare_editions)
+            ruleset=req.ruleset, compare_editions=req.compare_editions,
+            evidence_filters=self._filters(context, req.evidence_filter),
+            workspace=context.workspace)
 
     @staticmethod
     def _resolve_domain(req: SearchRequest) -> str | None:
@@ -1309,7 +1375,8 @@ class RagEngine:
         failure: BasiliskError | None = None
         try:
             with (diagnostics.tracing(trace), cancel_scope(cancel),
-                  workspace_scope(context.workspace), trace.stage("search")):
+                  workspace_scope(context.workspace), evidence_scope(self._filters(context)),
+                  trace.stage("search")):
                 store = open_index()
                 pool, ids = store.lexical_pool(
                     notebook=req.notebook, system=domain,
@@ -1404,6 +1471,7 @@ class RagEngine:
         if lease.source_id != doc_id or lease.source_version != sha:
             raise AccessRevokedError("work lease does not match the upload")
         active_lease = lease
+        metadata = self._source_metadata(doc_id, context)
 
         def check_write() -> None:
             self._check_lease(active_lease, context, purpose="ingest")
@@ -1414,12 +1482,18 @@ class RagEngine:
             for known in index.list_documents(req.notebook, workspace=_private_workspace(context)):
                 # The same bytes made by today's parser and chunker: no
                 # work. Other versions re-index it in place (P02.M01.S02.T03).
-                if known.workspace == _private_workspace(context) \
-                        and known.sha256 == sha and known.domain == domain \
-                        and known.format == req.format \
-                        and _current_manifest(known, req.ruleset, req.format):
+                if known.workspace != _private_workspace(context) or known.sha256 != sha:
+                    continue
+                stored_metadata = SourceMetadata(**{key: getattr(known, key, None)
+                    for key in ("visibility", "valid_from", "valid_until")})
+                if metadata is not None and metadata != stored_metadata:
+                    raise AccessRevokedError("revoke the source before changing evidence metadata")
+                metadata = metadata or stored_metadata
+                if (known.domain == domain and known.format == req.format
+                        and _current_manifest(known, req.ruleset, req.format, metadata)):
                     check_write()
                     return _document_info(known)
+        metadata = metadata or SourceMetadata()
         report = progress or (lambda stage: None)
         report("parsing")
         with _ingest_errors(), cancel_scope(cancel):
@@ -1429,6 +1503,8 @@ class RagEngine:
                                      allow_scanned=req.allow_scanned,
                                      ruleset=req.ruleset, format=req.format)
         report("embedding")
+        for chunk in parsed.chunks:
+            chunk.update(metadata.index_fields())
         with _ingest_errors(), cancel_scope(cancel):
             check_cancel("index")
             doc = index.add_document(
@@ -1443,7 +1519,7 @@ class RagEngine:
                       "edition": parsed.edition,
                       "content_revision": parsed.content_revision,
                       "rules_pack_version": parsed.rules_pack_version,
-                      "format": parsed.format})
+                      "format": parsed.format, **metadata.index_fields()})
         check_write()
         if context.corpus.sources is not None and doc.doc_id not in context.corpus.sources:
             raise AccessRevokedError("indexed source is outside the current grant")
@@ -1478,14 +1554,14 @@ class RagEngine:
 
         notebook = _notebook_of(context)
         self._check_access(context, "read", sources=context.corpus.sources or ())
+        policies = self._filters(context)
         with _ingest_errors():
             documents = [d for d in index.list_documents(
                 notebook, workspace=_private_workspace(context))
-                if context.corpus.sources is None or d.doc_id in context.corpus.sources]
-            self._check_access(context, "read", hits=[{"metadata": {
-                "sourcebook": d.doc_id, "notebook": notebook,
-                "workspace": d.workspace, "access_revision": d.access_revision}}
-                for d in documents])
+                if (context.corpus.sources is None or d.doc_id in context.corpus.sources)
+                and all(f.matches(_document_metadata(d)) for f in policies)]
+            self._check_access(context, "read", hits=[{"metadata": _document_metadata(d)}
+                                                     for d in documents])
             return [_document_info(d) for d in documents]
 
     def publish_public(self, spec: PublicCorpusSpec, content: bytes, *,
@@ -1545,8 +1621,16 @@ class RagEngine:
                     raise ReviewDeniedError("public publication is no longer authorized")
 
             check_public()
+            metadata = self._source_metadata(spec.source_id, context)
+            if metadata is None:
+                manifest, _ = index._read_manifest_only(get_settings())
+                stored = (manifest or {}).get("documents", {}).get(spec.source_id, {})
+                metadata = SourceMetadata(**{key: stored.get(key)
+                    for key in ("visibility", "valid_from", "valid_until")})
             parsed = ingest_document(content, domain=spec.ruleset.system,
                 doc_id=spec.source_id, ruleset=spec.ruleset, format=spec.format)
+            for chunk in parsed.chunks:
+                chunk.update(metadata.index_fields())
             check_cancel("publish_public")
             try:
                 doc = index.add_document(parsed.chunks, notebook=None, public_spec=spec,
@@ -1556,7 +1640,8 @@ class RagEngine:
                           "parser_version": parsed.parser_version,
                           "chunker_version": parsed.chunker_version,
                           "edition": parsed.edition, "content_revision": parsed.content_revision,
-                          "rules_pack_version": parsed.rules_pack_version, "format": parsed.format})
+                          "rules_pack_version": parsed.rules_pack_version, "format": parsed.format,
+                          **metadata.index_fields()})
             except ValueError:
                 check_cancel("publish_public")
                 raise PublicCorpusConflictError("public namespace conflicts with its publication") \
@@ -1604,12 +1689,13 @@ class RagEngine:
             result = []
             evidence = []
             state = lifecycle.read_state()
+            policies = self._filters(context)
             for source_id, entry in (manifest or {}).get("documents", {}).items():
                 if entry.get("public_spec") is None or (context.corpus.sources is not None
                         and source_id not in context.corpus.sources):
                     continue
-                meta = {**entry, "sourcebook": source_id}
-                if not lifecycle.visible(meta, state):
+                meta = {**entry, "sourcebook": source_id, "system": entry.get("domain")}
+                if not lifecycle.visible(meta, state) or not all(f.matches(meta) for f in policies):
                     continue
                 spec = PublicCorpusSpec.model_validate(entry["public_spec"])
                 if source_id != spec.source_id or entry["sha256"] != spec.source_sha256:
@@ -1656,7 +1742,8 @@ class RagEngine:
         """Capture before queueing an export/derivative; preserve in its job."""
         context = _context(context)
         self._check_access(context, "read", sources=(source_id,))
-        with _ingest_errors(), workspace_scope(context.workspace):
+        with (_ingest_errors(), workspace_scope(context.workspace),
+              evidence_scope(self._filters(context))):
             store = open_index()
             rows = [r for r, keep in zip(store.rows, store.mask(
                 notebook=context.corpus.notebook, system=None, sourcebooks=[source_id],
@@ -1690,7 +1777,8 @@ class RagEngine:
         if context.corpus.sources is not None and request.source_id not in context.corpus.sources:
             return None
         self._check_access(context, "read", sources=(request.source_id,))
-        with _ingest_errors(), workspace_scope(context.workspace):
+        with (_ingest_errors(), workspace_scope(context.workspace),
+              evidence_scope(self._filters(context))):
             store = open_index()
             mask = store.mask(notebook=context.corpus.notebook, system=None,
                               sourcebooks=[request.source_id], content_only=False)
@@ -1878,7 +1966,7 @@ class RagEngine:
                    provider: LLMProvider | None = None) -> bool:
         evidence = (res.hits if provider is None else
                     pack_context(res.hits, context_budget(provider)).used)
-        return (opts.ruleset is not None and not evidence) or abstains(
+        return ((opts.ruleset is not None or opts.evidence_filters) and not evidence) or abstains(
             res.hits, resolve_adapter(domain_filter(opts.system)))
 
     @staticmethod
@@ -1920,6 +2008,8 @@ __all__ = [
     "DomainInfo",
     "EmptyDocumentError",
     "EmptyParseError",
+    "EvidenceFilter",
+    "EvidencePolicyError",
     "ExecutionBudget",
     "ExecutionContext",
     "HistoryTurn",
@@ -1952,6 +2042,8 @@ __all__ = [
     "SearchRequest",
     "SearchResult",
     "SourceLease",
+    "SourceMetadata",
+    "SourceVersion",
     "Status",
     "StreamCitation",
     "StreamDone",

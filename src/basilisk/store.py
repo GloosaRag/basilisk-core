@@ -37,6 +37,7 @@ from typing import Any, Literal, Protocol, TypedDict
 import numpy as np
 import numpy.typing as npt
 
+from .evidence import EvidenceFilter
 from .rulesets import RulesetRef
 
 MANIFEST_FORMAT = 2
@@ -163,6 +164,16 @@ class ExactStore:
         view = ExactStore(self.version, self.vectors[positions],
                           [self.rows[i] for i in positions])
         view._selection_key = (*self.selection_key, (ruleset, compare_editions))
+        return view
+
+    def select_evidence(self, filters: tuple[EvidenceFilter, ...]) -> ExactStore:
+        """Pure. Every serving mode and cache uses the same constrained rows."""
+        positions = [i for i, row in enumerate(self.rows)
+                     if all(f.matches(row.metadata) for f in filters)]
+        view = ExactStore(self.version, self.vectors[positions],
+                          [self.rows[i] for i in positions])
+        view._selection_key = (*self.selection_key,
+                               ("evidence", tuple(f.fingerprint() for f in filters)))
         return view
 
     @property

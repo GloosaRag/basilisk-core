@@ -28,6 +28,7 @@ from . import cancel, diagnostics, lifecycle
 from ._cache import KeyedCache
 from .corpora import current_workspace
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
+from .evidence import current_filters
 from .glossary import Glossary
 from .index import UNKNOWN_LANG
 from .rulesets import RulesetRef
@@ -65,7 +66,10 @@ def open_index() -> ExactStore:
                           [store.rows[i] for i in positions])
         view._selection_key = (*store.selection_key, ("access", state["revision"]))
         store = view
-    return store if workspace is None else store.select_workspace(workspace)
+    if workspace is not None:
+        store = store.select_workspace(workspace)
+    filters = current_filters()
+    return store.select_evidence(filters) if filters else store
 
 
 @dataclass(frozen=True)

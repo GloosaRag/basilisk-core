@@ -770,3 +770,51 @@ before pin upgrade. No backend source/worker/UI change is included here.
 Historical-build erasure/retention and hard interruption of native computation
 remain separate concerns; revoked outputs are refused even if computation ends.
 
+### P03.M01.S01.T01 — Conjunctive evidence filters (preparation)
+
+Context: workspace/source and RulesetRef filtering exist, while visibility,
+exact source versions and explicit applicability dates need the same serving
+boundary. Decision: immutable EvidenceFilter/SourceVersion values; trusted
+service policy AND request narrowing, never an override. Empty selections
+match nothing. Unknown visibility/version cannot satisfy an explicit filter.
+Optional domain dates have inclusive bounds, with no wall-clock default;
+malformed/reversed intervals fail closed. Domain dates do not establish a
+universal authority hierarchy.
+
+A request-local filter scope selects one ExactStore view before dense search,
+lexical pool construction and fan-out language/source planning. Cache keys
+include canonical filter fingerprints; nested scopes only add constraints.
+The shared pipeline reapplies filters after the passage stage and at generation.
+Explicit ruleset filtering is also reapplied after the stage. Existing scoped
+source/content_only flags remain intact. An empty constrained context refuses
+without generation for ordinary and streamed calls.
+
+Stage outputs are restricted to a deep canonical snapshot of the input pool,
+binding chunk id, text and full metadata, independent of score/order. The stage
+cannot inject another source or mutate an input in place to author evidence.
+Tenant/notebook/source/content_only constraints run before and after it; final
+disclosure validates hit-derived source ids as well as requested grants.
+
+All other source-read facades bind the trusted policy scope; metadata-only
+catalogues use the same matching facts. Live disclosure checks refresh policy,
+so a narrowed current policy discards an already-computed answer. Context and
+result DTO wire fields stay unchanged. Search/Ask request options are optional;
+no backend routes/OpenAPI or release pin is changed here.
+
+SourceMetadata is supplied by a trusted per-source service port, not document
+text or an upload policy flag. Metadata persists in rows/document entries.
+Private changes require explicit revoke and fresh ingestion/lease: old results
+are invalidated instead of silently retaining a stale visibility label. Public
+metadata remains immutable under a publication identity. Missing provider keeps
+known metadata; provider failure/untyped output never becomes unrestricted.
+The metadata comparison is independent of domain/parser selection and is
+repeated under the writer lock. Two first ingests with conflicting facts at
+one epoch cannot overwrite each other. A fresh explicit revocation is required.
+
+Alternatives rejected: post-ranking-only filtering, trusting model reranking
+to respect ACLs, a request field that replaces service policy, date inference
+from filenames/languages, or reusing broader BM25 pools. The later rerank stage
+must share the final post-stage boundary; no new ranking model is shipped by
+this task. This is preparatory implementation allowed on stable core contracts;
+P02.GATE still depends on backend tasks and is not declared passed here.
+

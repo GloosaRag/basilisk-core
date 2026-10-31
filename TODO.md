@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `REVIEW` | P03.M01.S01.T01: core implementation of conjunctive visibility,
+  version, edition and date filters; pre-ranking views/cache identities and
+  post-stage guards. Formal closure awaits the global P02.GATE (backend work
+  remains); this is preparatory core work on stable contracts.
 - `DONE` | P02.M03.S02.T03: durable scoped revocation epochs, pre-queue source
   leases and shared writer publication guard; live ACL rechecks for answers,
   streams, brief/owner review; derivative validation and exact scoped citation

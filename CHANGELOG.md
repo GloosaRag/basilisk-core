@@ -7,6 +7,12 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Conjunctive evidence constraints for visibility, exact source versions,
+  ruleset and explicit applicability date (P03.M01.S01.T01 preparation).
+  Trusted policy intersects requests before ranking/source planning and after
+  optional stages; canonical filter fingerprints isolate lexical caches.
+  Source metadata comes from a trusted port; errors fail closed. Formal task
+  closure remains gated by P02.GATE.
 - Durable source revocation epochs and scope/version-bound queued work leases
   (P02.M03.S02.T03). Old ingest/reindex work cannot resurrect a deleted source;
   live ACL checks guard publication and response/stream disclosure. Derivative

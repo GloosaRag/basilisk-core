@@ -246,7 +246,7 @@ _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
                    "bbox_convention", "source_version", "parser_version",
                    "chunker_version", "edition", "unit_type",
                    "content_revision", "rules_pack_version", "line_start",
-                   "line_end", "locator", "format")
+                   "line_end", "locator", "format", "visibility", "valid_from", "valid_until")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -571,12 +571,16 @@ class IndexedDocument:
     format: str = "pdf"
     access_revision: int = 0
     workspace: str | None = None
+    visibility: str | None = None
+    valid_from: str | None = None
+    valid_until: str | None = None
 
 
 # Manifest fields a caller may attach to a document (add_document info).
 _DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings",
                        "source_version", "parser_version", "chunker_version",
-                       "edition", "content_revision", "rules_pack_version", "format")
+                       "edition", "content_revision", "rules_pack_version", "format",
+                       "visibility", "valid_from", "valid_until")
 
 
 def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument:
@@ -595,7 +599,8 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            rules_pack_version=entry.get("rules_pack_version"),
                            format=entry.get("format", "pdf"),
                            access_revision=int(entry.get("access_revision", 0)),
-                           workspace=entry.get("workspace"))
+                           workspace=entry.get("workspace"), visibility=entry.get("visibility"),
+                           valid_from=entry.get("valid_from"), valid_until=entry.get("valid_until"))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
@@ -639,7 +644,8 @@ def _same_manifest(entry: Mapping[str, Any],
         old, new = entry.get(key), (info or {}).get(key)
         if old is not None and new is not None and old != new:
             return False
-    for key in ("domain", "edition", "content_revision", "rules_pack_version", "format"):
+    for key in ("domain", "edition", "content_revision", "rules_pack_version", "format",
+                "visibility", "valid_from", "valid_until"):
         if key in (info or {}) and entry.get(key) != (info or {})[key]:
             return False
     return True
@@ -716,11 +722,20 @@ def add_document(chunks: list[dict], *, notebook: str | None,
                 or entry.get("sha256") != sha or not _same_manifest(entry, info)):
             raise ValueError("public namespace is immutable; publish another version")
 
+    def metadata_revision(documents):
+        entry = documents.get(doc_id)
+        if entry is not None and any(key in (info or {}) and entry.get(key) != (info or {})[key]
+                for key in ("visibility", "valid_from", "valid_until")) \
+                and expected_revision <= entry.get("access_revision", 0):
+            raise lifecycle.SourceRevokedError(
+                "evidence metadata changes require a fresh revocation epoch")
+
     for n, c in enumerate(chunks):
         _validate_chunk(c, doc_id, n)
     settings = get_settings()
     manifest, _ = _read_manifest_only(settings)
     immutable(manifest.get("documents", {}) if manifest else {})
+    metadata_revision(manifest.get("documents", {}) if manifest else {})
     known = _same_bytes(manifest.get("documents", {}), notebook, sha, workspace, namespace) \
         if manifest else None
     if known is not None and _same_manifest(manifest["documents"][known], info) \
@@ -752,6 +767,7 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         immutable(documents)
+        metadata_revision(documents)
         known = _same_bytes(documents, notebook, sha, workspace, namespace)
         if known is not None and _same_manifest(documents[known], info) \
                 and documents[known].get("access_revision", 0) == expected_revision:
