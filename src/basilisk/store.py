@@ -288,6 +288,9 @@ def activate(meta_path: Path, manifest: dict[str, Any]) -> None:
     from .cancel import check
 
     check("index")
+    from .lifecycle import check_publication
+
+    check_publication()
     os.replace(tmp, meta_path)
 
 

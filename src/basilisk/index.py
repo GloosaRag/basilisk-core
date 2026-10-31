@@ -24,14 +24,14 @@ import json
 import logging
 import threading
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from . import cancel
+from . import cancel, lifecycle
 from ._cache import KeyedCache
 from .corpora import PublicCorpusSpec
 from .settings import get_settings
@@ -569,6 +569,8 @@ class IndexedDocument:
     content_revision: str | None = None
     rules_pack_version: str | None = None
     format: str = "pdf"
+    access_revision: int = 0
+    workspace: str | None = None
 
 
 # Manifest fields a caller may attach to a document (add_document info).
@@ -591,7 +593,9 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            edition=entry.get("edition"),
                            content_revision=entry.get("content_revision"),
                            rules_pack_version=entry.get("rules_pack_version"),
-                           format=entry.get("format", "pdf"))
+                           format=entry.get("format", "pdf"),
+                           access_revision=int(entry.get("access_revision", 0)),
+                           workspace=entry.get("workspace"))
 
 
 def _doc_identity(chunks: list[dict]) -> tuple[str, str]:
@@ -675,7 +679,9 @@ def _carry_documents(live, documents: dict[str, dict], manifest: dict,
 def add_document(chunks: list[dict], *, notebook: str | None,
                  info: Mapping[str, Any] | None = None,
                  workspace: str | None = None,
-                 public_spec: PublicCorpusSpec | None = None) -> IndexedDocument:
+                 public_spec: PublicCorpusSpec | None = None,
+                 expected_revision: int | None = None,
+                 before_commit: Callable[[], None] | None = None) -> IndexedDocument:
     """Index one document's chunks into the live index as a new build.
 
     Idempotent by content and manifest: the same bytes (doc_sha256) in
@@ -689,6 +695,15 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     failure before the switch leaves the previous build serving.
     """
     doc_id, sha = _doc_identity(chunks)
+    expected_revision = (lifecycle.revision(doc_id, notebook, workspace)
+                         if expected_revision is None else expected_revision)
+
+    def check_revision():
+        lifecycle.require_revision(doc_id, notebook, workspace, expected_revision)
+        if before_commit is not None:
+            before_commit()
+
+    check_revision()
     namespace = public_spec.namespace if public_spec is not None else None
     if public_spec is not None and (notebook is not None or workspace is not None
             or public_spec.source_id != doc_id or public_spec.source_sha256 != sha):
@@ -708,7 +723,8 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     immutable(manifest.get("documents", {}) if manifest else {})
     known = _same_bytes(manifest.get("documents", {}), notebook, sha, workspace, namespace) \
         if manifest else None
-    if known is not None and _same_manifest(manifest["documents"][known], info):
+    if known is not None and _same_manifest(manifest["documents"][known], info) \
+            and manifest["documents"][known].get("access_revision", 0) == expected_revision:
         # cheap check before the slow encoding
         return _document(known, manifest["documents"][known], created=False)
     if manifest and manifest.get("model") != settings.embedding_model:
@@ -722,6 +738,7 @@ def add_document(chunks: list[dict], *, notebook: str | None,
     rows = [Row(_chunk_doc_id(c, i), c["text"], _row_metadata(c, lang, notebook))
             for i, c in enumerate(chunks)]
     for row in rows:
+        row.metadata["access_revision"] = expected_revision
         if workspace is not None:
             row.metadata["workspace"] = workspace
             row.metadata["corpus_namespace"] = f"private:{workspace}:{notebook}"
@@ -731,11 +748,13 @@ def add_document(chunks: list[dict], *, notebook: str | None,
                 "license": public_spec.license.model_dump(mode="json")})
     with _write_lock(settings.index_dir):
         cancel.check("index")
+        check_revision()
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         immutable(documents)
         known = _same_bytes(documents, notebook, sha, workspace, namespace)
-        if known is not None and _same_manifest(documents[known], info):
+        if known is not None and _same_manifest(documents[known], info) \
+                and documents[known].get("access_revision", 0) == expected_revision:
             # another writer added it meanwhile
             return _document(known, documents[known], created=False)
         keep = list(range(len(live.rows))) if live is not None else []
@@ -754,6 +773,7 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         if len({r.id for r in rows}) != len(rows) or ids & {r.id for r in rows}:
             raise ValueError(f"add_document: duplicate chunk ids in {doc_id!r}")
         entry = {"notebook": notebook, "sha256": sha, "chunks": len(rows),
+                 "access_revision": expected_revision,
                  "lang": lang,
                  "added_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         if workspace is not None:
@@ -767,12 +787,13 @@ def add_document(chunks: list[dict], *, notebook: str | None,
         documents[doc_id] = entry
         all_vectors = (np.vstack([live.vectors[keep].reshape(len(keep), live.dim),
                                   vectors]) if live is not None else vectors)
-        _activate_build(
-            settings, [*old_rows, *rows], all_vectors,
-            list(manifest.get("books", [])) if manifest else [],
-            {**languages, doc_id: lang},
-            source="replace-document" if known else "add-document",
-            documents=documents)
+        with lifecycle.publication_guard(check_revision):
+            _activate_build(
+                settings, [*old_rows, *rows], all_vectors,
+                list(manifest.get("books", [])) if manifest else [],
+                {**languages, doc_id: lang},
+                source="replace-document" if known else "add-document",
+                documents=documents)
     try:  # after the switch: a model problem never affects the index
         ensure_translation_packs({doc_id: lang})
     except Exception as exc:
@@ -797,8 +818,19 @@ def remove_document(doc_id: str, *, notebook: str | None,
         manifest, live = _read_live(settings)
         documents = dict(manifest.get("documents", {})) if manifest else {}
         entry = documents.get(doc_id)
+        storage_workspace = (entry.get("workspace") if entry is not None
+                             and entry.get("notebook") == notebook
+                             and entry.get("workspace") in (None, workspace) else workspace)
+        # A first upload may still be parsing/encoding and have no manifest
+        # entry. Its queued lease must also be invalidated by deletion.
+        if notebook is not None and (entry is None or (
+                entry.get("notebook") == notebook and entry.get("workspace") in (None, workspace)
+                and entry.get("public_spec") is None)):
+            lifecycle.revoke_locked(doc_id, notebook, storage_workspace,
+                                    include_legacy=entry is None)
         if live is None or entry is None or entry.get("notebook") != notebook \
-                or entry.get("workspace") != workspace or entry.get("public_spec") is not None:
+                or entry.get("workspace") not in (None, workspace) \
+                or entry.get("public_spec") is not None:
             return False
         drop = set(_rows_of(live, doc_id, notebook))
         keep = [i for i in range(len(live.rows)) if i not in drop]
@@ -820,9 +852,11 @@ def list_documents(notebook: str | None, *,
     manifest, _ = _read_manifest_only(get_settings())
     if manifest is None:
         return []
+    state = lifecycle.read_state()
     return [_document(d, e, created=False)
             for d, e in manifest.get("documents", {}).items()
-            if e.get("notebook") == notebook and e.get("workspace") == workspace]
+            if e.get("notebook") == notebook and e.get("workspace") in (None, workspace)
+            and lifecycle.visible({**e, "sourcebook": d}, state)]
 
 
 def migrate_from_chroma() -> str:

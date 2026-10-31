@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import cancel, diagnostics
+from . import cancel, diagnostics, lifecycle
 from ._cache import KeyedCache
 from .corpora import current_workspace
 from .domain import ONLY_DOMAIN, DomainRef, domain_filter, list_adapters, resolve_adapter
@@ -57,6 +57,14 @@ def open_index() -> ExactStore:
     store = open_store(settings.index_dir, settings.meta_path,
                        expected_model=settings.embedding_model)
     workspace = current_workspace()
+    state = lifecycle.read_state()
+    if state["sources"]:
+        positions = [i for i, row in enumerate(store.rows)
+                     if lifecycle.visible(row.metadata, state)]
+        view = ExactStore(store.version, store.vectors[positions],
+                          [store.rows[i] for i in positions])
+        view._selection_key = (*store.selection_key, ("access", state["revision"]))
+        store = view
     return store if workspace is None else store.select_workspace(workspace)
 
 

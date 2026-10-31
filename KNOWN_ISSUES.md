@@ -92,6 +92,16 @@ from commits and docs keep pointing at the right entry.
    existing notebook grant model; only new tenant uploads carry explicit
    workspace ownership. No ownership or license is guessed or migrated.
 
+   Revocation rollout (P02.M03.S02.T03): synchronous legacy callers still
+   supply trusted scope snapshots. Current external membership changes need
+   Ports.access_authorizer; the backend must persist pre-queue SourceLease
+   payloads and validate its own DB/blob READY/export transaction. Job calls
+   without a saved lease/live callback fail closed. Core epochs prevent stale
+   write resurrection and hidden citation lookup; they do not physically erase
+   retained historical builds or stop an already-running native/model call.
+   Already disclosed tokens/context cannot be recalled. No backend pin or
+   worker integration is implied by this core-only change.
+
 9. **Debug panel is hungry (web) (fixed 2026-10-21, moved).**
    The core side stays here: `QueryResult` carries `query_lang` and
    `intent_confidence` (`null` when the stage is off/failed). The HTTP side

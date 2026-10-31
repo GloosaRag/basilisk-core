@@ -709,3 +709,64 @@ of a published revision, or per-request mutation of process settings. The
 namespace is a logical immutable publication inside atomic index snapshots;
 shared public bytes are deliberate, private source identity/ACL is separate.
 
+### P02.M03.S02.T03 — Revocation epochs and final disclosure checks
+
+Context: a build may finish after deletion, and a stream may hold older hits
+while membership changes. Decision: a durable source-access.json holds scoped
+monotonic revocation cutoffs, separate from legacy index-manifest wire keys.
+Its keys hash workspace/notebook/source identity; no source text or credentials
+are stored. Deletion writes the cutoff under the same interprocess writer lock
+before removing rows, including a first upload with no entry yet. Failure of
+the later build does not make hidden data readable. Corrupt access state fails
+closed. Future explicit writes use the new epoch; old queued work retains its
+old lease and cannot refresh itself.
+Legacy rows retain their actual storage workspace in derivative leases.
+Existing legacy revoke/delete resolve that stored key under the writer lock;
+an unknown pending notebook source invalidates both current and legacy keys
+in the same registry write. Tenant ingestion never deduplicates against a
+readable legacy source. Live ACL source batches are bounded to512 without
+restricting an otherwise authorized larger source selection or document list.
+
+SourceLease binds source id/hash, scope fingerprint, revision and purpose.
+prepare_ingest captures it before queueing; ingest requires it for trace.job_id
+calls plus a live AccessRequest authorizer. Synchronous calls capture before
+parsing. The shared writer validates revision before/after encoding, under
+lock and at atomic manifest replacement. Its per-operation callback rechecks
+current service ACLs at that final boundary. Guard context is bound only for
+the commit, so a separate nested operation during encoding cannot borrow the
+outer write's guard. No new row is READY through core when its lease is stale.
+Public publication uses prepare_publication and the same mandatory saved-lease
+rule for job_id calls; an old public retry cannot restore a withdrawn namespace.
+
+Rows and document entries carry their access revision. A read-only live view
+removes revoked evidence before exact ranking, source/language planning and
+BM25 construction; cache identity includes the access-state revision. Explicit
+revoke_source requires a live service grant, hides private/public sources and
+clears loaded store/lexical caches. Immutable public content/rights are retained;
+withdrawal changes availability. Restoring the same approved bytes through a
+fresh publication does not revalidate an older derivative lease.
+
+The live service authorizer is never cached. Retrieval and generation check
+before context dispatch and disclosure; ask rechecks after the provider;
+stream checks metadata, dispatch, each token/citation and done and closes the
+provider iterator on denial. Briefing and owner review also recheck before
+returning text. Already released data cannot be recalled. The caller supplies
+current principal/role decisions; synchronous legacy scope remains trusted,
+while queued jobs without a live callback fail closed.
+
+prepare_derivative/validate_derivative bind future export work to current
+version/epoch and read/export permissions. lookup_citation requires source id,
+chunk id, exact version and authorized context; it filters the live scope
+before considering a raw id and preserves STRICT quarantine. No global raw-id
+resolver or source-result cache is introduced. Existing API result/context
+wire fields remain unchanged; lease arguments and DTOs are separate additions.
+
+Alternatives rejected: deleting only vector pointers, trusting a queued old
+scope indefinitely, refreshing leases automatically on retry, caching an allow
+result, or holding writer locks during model work/streaming. A core filesystem
+commit is not a transaction with a backend DB/object store: consumers must wire
+current ACL callbacks, saved job leases and their own final READY/export check
+before pin upgrade. No backend source/worker/UI change is included here.
+Historical-build erasure/retention and hard interruption of native computation
+remain separate concerns; revoked outputs are refused even if computation ends.
+

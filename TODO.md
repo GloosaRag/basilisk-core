@@ -180,6 +180,10 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `DONE` | P02.M03.S02.T03: durable scoped revocation epochs, pre-queue source
+  leases and shared writer publication guard; live ACL rechecks for answers,
+  streams, brief/owner review; derivative validation and exact scoped citation
+  lookup. Backend lease/callback/DB publication wiring required before pin upgrade.
 - `DONE` | P02.M03.S02.T02: immutable licensed public publication namespaces;
   explicit publisher authorization; workspace-bound private ids/dedup and
   pre-ranking views/cache identity; unchanged existing result wire fields.

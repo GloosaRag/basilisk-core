@@ -108,6 +108,47 @@ uploads have explicit workspace ownership. No existing data is migrated or
 relabelled by these APIs. Backend publisher/authentication routes and the
 server's release pin are separate integration work.
 
+### Revocation and queued work
+
+`Ports.access_authorizer(AccessRequest, context)` is the calling service's
+live role/ACL check. It is consulted before generation/publication and again
+before answer/brief/owner-review disclosure; streams check before metadata,
+provider dispatch, tokens, citations and done. Failure or a non-boolean allow
+denies access with `ACCESS_REVOKED`. Synchronous legacy callers still supply
+their authorized corpus directly; current external membership changes require
+this live port. No allow decision is cached.
+
+`delete_document` records a durable scoped revocation epoch before removing
+rows, including a pending first upload without an index entry. Epochs survive
+process restarts, invalidate cached pools/views and prevent an older writer
+from switching a staged build into service. `revoke_source` (live grant
+required) also hides an existing source without rewriting immutable public
+content. No physical erasure of historical build files is promised.
+Legacy notebook revocation uses its actual storage scope; an unpublished
+first upload invalidates both permitted current/legacy keys atomically.
+
+Before queueing ingestion, call `prepare_ingest(request, bytes, context=...)`
+and store its `SourceLease` in the job. Pass it back as `ingest(..., lease=...)`.
+Calls carrying `trace.job_id` require both the saved lease and live authorizer;
+an old queued retry cannot refresh its lease automatically. A fresh synchronous
+upload is a new explicit write intent after deletion; it does not revive old
+job leases. Scope, source hash and purpose are bound to each lease.
+The lease also records the actual storage workspace for legacy derivatives.
+Public publication jobs likewise capture `prepare_publication(spec, context=...)`
+and pass that saved lease to `publish_public(..., lease=...)`.
+
+Derivative/export workers capture `prepare_derivative(source_id, context=...)`
+before queueing and call `validate_derivative(lease, context=...)` immediately
+before READY/export publication. `lookup_citation(CitationLookupRequest,
+context=...)` reads only the current authorized scope and exact source version;
+hidden, stale, foreign and STRICT-quarantined chunks are not returned by id.
+
+Backend adapters must wire the live callback, persist job leases and validate
+their own DB/blob publication transaction before upgrading their pin. This
+core-only change does not modify backend workers/routes. Native computation
+already in progress may finish, but a revoked result is discarded. Tokens
+or provider context released while access was valid cannot be recalled.
+
 ## Quickstart (first answer in ~10 minutes)
 
 Prerequisites: [uv](https://docs.astral.sh/uv/), Python 3.11 (pinned via `.python-version`), ~3 GB free disk for one-time model downloads (cached in `~/.cache/huggingface` afterwards).

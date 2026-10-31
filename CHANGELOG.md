@@ -7,6 +7,12 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Durable source revocation epochs and scope/version-bound queued work leases
+  (P02.M03.S02.T03). Old ingest/reindex work cannot resurrect a deleted source;
+  live ACL checks guard publication and response/stream disclosure. Derivative
+  validation and exact current citation lookup provide worker/export boundaries.
+  Job calls require saved leases and a live authorizer; backend wiring precedes
+  upgrading the core pin. Existing result/context wire fields remain unchanged.
 - Immutable public publication namespaces with caller-verified license/rights
   metadata and a separate publisher grant (P02.M03.S02.T02). Private uploads
   bind ids/dedup/ownership to workspace; request-local views isolate vector,

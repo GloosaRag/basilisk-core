@@ -25,7 +25,7 @@ from urllib.parse import quote
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import __version__, cancel, citations, diagnostics
+from . import __version__, cancel, citations, diagnostics, lifecycle
 from .authority import (
     MAX_CLAIMS,
     AuthorityClaim,
@@ -56,6 +56,7 @@ from .domain import (
     resolve_adapter,
 )
 from .followup import Turn
+from .lifecycle import AccessRequest, SourceLease, SourceRevokedError
 from .llm import (
     LLMProvider,
     Usage,
@@ -180,6 +181,10 @@ class ReviewDeniedError(BasiliskError):
 
 class PublicCorpusConflictError(BasiliskError):
     code = "PUBLIC_CORPUS_CONFLICT"
+
+
+class AccessRevokedError(BasiliskError):
+    code = "ACCESS_REVOKED"
 
 
 def _stopped(e: OperationCancelled) -> BasiliskError:
@@ -526,6 +531,12 @@ class PublicCorpusInfo(_Model):
     created: bool = False
 
 
+class CitationLookupRequest(_Model):
+    chunk_id: str = Field(min_length=1, max_length=512)
+    source_id: str = Field(min_length=1, max_length=128)
+    source_version: str = Field(min_length=1, max_length=128)
+
+
 # Progress of RagEngine.ingest, in order.
 IngestStage = Literal["parsing", "embedding", "ready"]
 
@@ -580,6 +591,9 @@ class Ports:
                                            bool] | None = None
     public_publication_authorizer: Callable[[PublicCorpusSpec, ExecutionContext],
                                             bool] | None = None
+    # Live service-owned role/ACL/tombstone lookup, not a cached user decision.
+    # Queued jobs require this port and a pre-queue SourceLease.
+    access_authorizer: Callable[[AccessRequest, ExecutionContext], bool] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -805,6 +819,8 @@ def _ingest_errors() -> Iterator[None]:
         yield
     except BasiliskError:
         raise
+    except SourceRevokedError:
+        raise AccessRevokedError("source access changed") from None
     except OperationCancelled as e:
         raise _stopped(e) from None
     except UnsupportedFormatError as e:
@@ -843,6 +859,87 @@ class RagEngine:
         if settings is not None:
             configure(settings)
         self._ports = ports or Ports()
+
+    def _check_access(self, context: ExecutionContext, action: Literal[
+                      "read", "ingest", "export", "revoke"], *,
+                      sources: Iterable[str] = (),
+                      hits: list[dict[str, Any]] | None = None,
+                      require_authorizer: bool = False) -> None:
+        """Revalidate before external generation, publication and disclosure.
+
+        Synchronous legacy callers supply an already authorized corpus. Jobs
+        additionally require the backend's live ACL port. No cached allow
+        result is introduced; backend exceptions fail closed without details.
+        """
+        def running() -> None:
+            try:
+                check_cancel("access")
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+
+        running()
+        requested = set(sources)
+        ids = set(requested)
+        ids.update(str((h.get("metadata") or {}).get("sourcebook"))
+                   for h in hits or [] if (h.get("metadata") or {}).get("sourcebook"))
+        if context.corpus.sources is not None and not requested.issubset(context.corpus.sources):
+            raise AccessRevokedError("source is outside the current grant")
+        authorize = self._ports.access_authorizer
+        if authorize is None:
+            if require_authorizer or context.trace.job_id is not None:
+                raise AccessRevokedError("live job authorization is unavailable")
+        else:
+            ordered = sorted(ids)
+            batches = [tuple(ordered[i:i + 512]) for i in range(0, len(ordered), 512)] or [()]
+            for batch in batches:
+                allowed = False
+                try:
+                    allowed = authorize(AccessRequest(action=action, sources=batch),
+                                        context) is True
+                except OperationCancelled as exc:
+                    raise _stopped(exc) from None
+                except Exception as exc:
+                    log.warning("live source access denied (%s)", type(exc).__name__)
+                running()
+                if not allowed:
+                    raise AccessRevokedError("source access is no longer authorized")
+        try:
+            state = lifecycle.read_state()
+            if any(not lifecycle.visible(h.get("metadata") or {}, state) for h in hits or []):
+                raise AccessRevokedError("source access changed")
+        except SourceRevokedError:
+            raise AccessRevokedError("source access state is unavailable") from None
+
+    def prepare_ingest(self, req: IngestRequest, content: bytes, *,
+                       context: ExecutionContext) -> SourceLease:
+        """Prepare before queueing; persist this lease with the job payload."""
+        if req.notebook != _notebook_of(context):
+            raise ScopeError("ingest lease notebook is outside the authorized corpus")
+        sha = hashlib.sha256(content).hexdigest()
+        source_id = _doc_id(req.notebook, sha, _private_workspace(context))
+        self._check_access(context, "ingest", sources=(source_id,))
+        try:
+            revision = lifecycle.revision(source_id, req.notebook, _private_workspace(context))
+        except SourceRevokedError:
+            raise AccessRevokedError("source access state is unavailable") from None
+        return SourceLease(source_id=source_id, source_version=sha,
+            scope_fingerprint=context.fingerprint(), revision=revision, purpose="ingest",
+            storage_workspace=_private_workspace(context))
+
+    def _check_lease(self, lease: SourceLease, context: ExecutionContext, *,
+                     purpose: Literal["ingest", "derive"]) -> None:
+        if lease.purpose != purpose or lease.scope_fingerprint != context.fingerprint():
+            raise AccessRevokedError("work lease is outside the current scope")
+        expected_workspace = (_private_workspace(context)
+                              if context.corpus.notebook is not None else None)
+        if (lease.storage_workspace not in (None, expected_workspace)
+                or (purpose == "ingest" and lease.storage_workspace != expected_workspace)):
+            raise AccessRevokedError("work lease storage is outside the current scope")
+        try:
+            lifecycle.require_revision(lease.source_id, context.corpus.notebook,
+                                       lease.storage_workspace, lease.revision)
+        except SourceRevokedError:
+            raise AccessRevokedError("work lease was invalidated") from None
 
     def list_domains(self) -> list[DomainInfo]:
         return [DomainInfo(id=a.id, title=dict(a.title), version=a.version,
@@ -883,6 +980,7 @@ class RagEngine:
         def result(claims: list[AuthorityClaim], *, reason: str | None = None,
                    build: str | None = None,
                    hits: list[dict[str, Any]] | None = None) -> AuthorityResult:
+            self._check_access(context, "read", hits=hits)
             decision = resolve_authority(request, claims)
             if reason:
                 decision = decision.model_copy(update={"status": "UNKNOWN",
@@ -951,6 +1049,8 @@ class RagEngine:
                 return result(verified, build=store.version, hits=hits)
             except OperationCancelled as exc:
                 raise _stopped(exc) from None
+            except BasiliskError:
+                raise
             except Exception as exc:
                 try:
                     check_cancel("authority")
@@ -991,6 +1091,7 @@ class RagEngine:
                 check_cancel("screening_review")
                 if not allowed:
                     raise ReviewDeniedError("owner screening review is not authorized")
+                self._check_access(context, "read", sources=(request.source_id,))
                 store = open_index()
                 if request.build_id is not None and request.build_id != store.version:
                     raise RetrievalError("screening build changed; restart the review")
@@ -999,6 +1100,7 @@ class RagEngine:
                 rows = sorted((r for r, keep in zip(store.rows, mask, strict=True)
                                if keep), key=lambda row: row.id)
                 hits: list[ScreeningReviewHit] = []
+                evidence: list[dict[str, Any]] = []
                 next_after = None
                 for row in rows:
                     check_cancel("screening_review")
@@ -1014,7 +1116,18 @@ class RagEngine:
                     hits.append(ScreeningReviewHit(**_hit(hit).model_dump(),
                         screening=inspect_hit(hit),
                         source_version=row.metadata.get("source_version")))
+                    evidence.append(hit)
                 check_cancel("screening_review")
+                try:
+                    still_allowed = authorize is not None and authorize(request, context) is True
+                except OperationCancelled:
+                    raise
+                except Exception:
+                    still_allowed = False
+                check_cancel("screening_review")
+                if not still_allowed:
+                    raise ReviewDeniedError("owner screening review is no longer authorized")
+                self._check_access(context, "read", hits=evidence)
                 return ScreeningReviewResult(source_id=request.source_id,
                     build_id=store.version, hits=hits, next_after_chunk_id=next_after)
             except OperationCancelled as exc:
@@ -1116,6 +1229,7 @@ class RagEngine:
         try:
             with (diagnostics.tracing(trace), cancel.scope(token),
                   workspace_scope(context.workspace)):
+                self._check_access(context, "read", sources=req.sources or ())
                 search_query = None
                 if provider is not None and _turns(req):
                     search_query = search_text(req.query, _turns(req), provider,
@@ -1123,10 +1237,13 @@ class RagEngine:
                 opts = self._options(req, resolved, credentials, context,
                                      search_query)
                 res = retrieve(req.query, opts)
+                self._check_access(context, "read", hits=res.hits)
         except BasiliskError:
             raise
         except OperationCancelled as e:
             raise _stopped(e) from None
+        except SourceRevokedError:
+            raise AccessRevokedError("source access state is unavailable") from None
         except IndexFormatError as e:
             # No index, an older format or another encoder (store.py).
             raise IndexNotReadyError(str(e)) from None
@@ -1181,6 +1298,7 @@ class RagEngine:
         domain = _domain_id(req.domain)
         if domain is None:
             raise UnknownDomainError("a briefing needs one domain, not 'all'")
+        self._check_access(context, "read", sources=req.sources or ())
         if provider is None:
             if getattr(credentials, req.provider) is None:
                 raise MissingCredentialsError(
@@ -1199,8 +1317,11 @@ class RagEngine:
                 hits = briefing_passages(pool, ids, req.max_passages)
                 hits = screen_hits(hits, strict=resolve_adapter(
                     domain).grounding is GroundingPolicy.STRICT)
+                self._check_access(context, "read", hits=hits)
         except OperationCancelled as e:
             raise _stopped(e) from None
+        except BasiliskError:
+            raise
         except IndexFormatError as e:
             raise IndexNotReadyError(str(e)) from None
         except Exception as e:
@@ -1221,6 +1342,7 @@ class RagEngine:
                                abstained=True,
                                diagnostics=self._diagnostics(trace, request_id))
         usage: list[Usage] = []
+        self._check_access(context, "read", hits=hits)
         try:
             with trace.stage("generate"):
                 text = answer(BRIEFING_TASK, hits, provider,
@@ -1230,6 +1352,7 @@ class RagEngine:
             failure = _failure(ProviderError, e, credentials)
         if failure is not None:
             raise failure
+        self._check_access(context, "read", hits=hits)
         used = pack_context(hits, context_budget(provider)).used
         checks = _answer_checks(text, used)
         checks.pop("not_found")
@@ -1243,7 +1366,8 @@ class RagEngine:
     def ingest(self, req: IngestRequest, content: bytes, *,
                context: ExecutionContext,
                progress: Callable[[IngestStage], None] | None = None,
-               cancel: CancelToken | None = None) -> DocumentInfo:
+               cancel: CancelToken | None = None,
+               lease: SourceLease | None = None) -> DocumentInfo:
         """Parse and index one upload into its notebook. Blocking (CPU:
         parsing, then encoding) — run it in a worker, not on a request.
 
@@ -1273,13 +1397,28 @@ class RagEngine:
         doc_id = _doc_id(req.notebook, sha, _private_workspace(context))
         if context.corpus.sources is not None and doc_id not in context.corpus.sources:
             raise ScopeError("upload source is outside the authorized source grant")
+        if lease is None:
+            if context.trace.job_id is not None:
+                raise AccessRevokedError("queued ingestion requires its pre-queue lease")
+            lease = self.prepare_ingest(req, content, context=context)
+        if lease.source_id != doc_id or lease.source_version != sha:
+            raise AccessRevokedError("work lease does not match the upload")
+        active_lease = lease
+
+        def check_write() -> None:
+            self._check_lease(active_lease, context, purpose="ingest")
+            self._check_access(context, "ingest", sources=(doc_id,))
+
+        check_write()
         with _ingest_errors():
             for known in index.list_documents(req.notebook, workspace=_private_workspace(context)):
                 # The same bytes made by today's parser and chunker: no
                 # work. Other versions re-index it in place (P02.M01.S02.T03).
-                if known.sha256 == sha and known.domain == domain \
+                if known.workspace == _private_workspace(context) \
+                        and known.sha256 == sha and known.domain == domain \
                         and known.format == req.format \
                         and _current_manifest(known, req.ruleset, req.format):
+                    check_write()
                     return _document_info(known)
         report = progress or (lambda stage: None)
         report("parsing")
@@ -1294,6 +1433,8 @@ class RagEngine:
             check_cancel("index")
             doc = index.add_document(
                 parsed.chunks, notebook=req.notebook, workspace=_private_workspace(context),
+                expected_revision=active_lease.revision,
+                before_commit=check_write,
                 info={"title": parsed.title, "domain": domain,
                       "pages": parsed.pages, "warnings": parsed.warnings,
                       "source_version": parsed.sha256,
@@ -1303,7 +1444,11 @@ class RagEngine:
                       "content_revision": parsed.content_revision,
                       "rules_pack_version": parsed.rules_pack_version,
                       "format": parsed.format})
+        check_write()
+        if context.corpus.sources is not None and doc.doc_id not in context.corpus.sources:
+            raise AccessRevokedError("indexed source is outside the current grant")
         report("ready")
+        check_write()
         return _document_info(doc)
 
     def delete_document(self, doc_id: str, *,
@@ -1317,6 +1462,7 @@ class RagEngine:
         notebook = _notebook_of(context)
         if context.corpus.sources is not None and doc_id not in context.corpus.sources:
             raise DocumentNotFoundError("document is outside the authorized source grant")
+        self._check_access(context, "revoke", sources=(doc_id,))
         with _ingest_errors():
             removed = index.remove_document(doc_id, notebook=notebook,
                                              workspace=_private_workspace(context))
@@ -1331,14 +1477,21 @@ class RagEngine:
         from . import index
 
         notebook = _notebook_of(context)
+        self._check_access(context, "read", sources=context.corpus.sources or ())
         with _ingest_errors():
-            return [_document_info(d) for d in index.list_documents(
+            documents = [d for d in index.list_documents(
                 notebook, workspace=_private_workspace(context))
                 if context.corpus.sources is None or d.doc_id in context.corpus.sources]
+            self._check_access(context, "read", hits=[{"metadata": {
+                "sourcebook": d.doc_id, "notebook": notebook,
+                "workspace": d.workspace, "access_revision": d.access_revision}}
+                for d in documents])
+            return [_document_info(d) for d in documents]
 
     def publish_public(self, spec: PublicCorpusSpec, content: bytes, *,
                        context: ExecutionContext,
-                       cancel: CancelToken | None = None) -> PublicCorpusInfo:
+                       cancel: CancelToken | None = None,
+                       lease: SourceLease | None = None) -> PublicCorpusInfo:
         """Publish caller-verified rights and bytes into an immutable namespace.
 
         No upload flag can promote private content. A separate trusted
@@ -1369,11 +1522,35 @@ class RagEngine:
                 raise ReviewDeniedError("public publication is not authorized")
             if hashlib.sha256(content).hexdigest() != spec.source_sha256:
                 raise PublicCorpusConflictError("publication bytes do not match the approved hash")
+            if lease is None:
+                if context.trace.job_id is not None:
+                    raise AccessRevokedError("queued publication requires its pre-queue lease")
+                lease = self.prepare_publication(spec, context=context)
+            if lease.source_id != spec.source_id or lease.source_version != spec.source_sha256:
+                raise AccessRevokedError("work lease does not match the publication")
+            active_lease = lease
+            self._check_lease(active_lease, context, purpose="ingest")
+            expected_revision = active_lease.revision
+
+            def check_public() -> None:
+                self._check_lease(active_lease, context, purpose="ingest")
+                self._check_access(context, "ingest", sources=(spec.source_id,))
+                try:
+                    current = authorize is not None and authorize(spec, context) is True
+                except OperationCancelled:
+                    raise
+                except Exception:
+                    current = False
+                if not current:
+                    raise ReviewDeniedError("public publication is no longer authorized")
+
+            check_public()
             parsed = ingest_document(content, domain=spec.ruleset.system,
                 doc_id=spec.source_id, ruleset=spec.ruleset, format=spec.format)
             check_cancel("publish_public")
             try:
                 doc = index.add_document(parsed.chunks, notebook=None, public_spec=spec,
+                    expected_revision=expected_revision, before_commit=check_public,
                     info={"domain": spec.ruleset.system, "pages": parsed.pages,
                           "warnings": parsed.warnings, "source_version": parsed.sha256,
                           "parser_version": parsed.parser_version,
@@ -1384,8 +1561,35 @@ class RagEngine:
                 check_cancel("publish_public")
                 raise PublicCorpusConflictError("public namespace conflicts with its publication") \
                     from None
+            lifecycle.require_revision(spec.source_id, None, None, expected_revision)
+            check_public()
             return PublicCorpusInfo(source_id=doc.doc_id, namespace=spec.namespace,
                                     spec=spec, chunks=doc.chunks, created=doc.created)
+
+    def prepare_publication(self, spec: PublicCorpusSpec, *,
+                            context: ExecutionContext) -> SourceLease:
+        """Capture a public write lease before queueing; never refresh on retry."""
+        context = _context(context)
+        if context.corpus.kind != "library":
+            raise ScopeError("public publication lease needs a library corpus")
+        self._check_access(context, "ingest", sources=(spec.source_id,))
+        authorize = self._ports.public_publication_authorizer
+        allowed = False
+        if authorize is not None:
+            try:
+                allowed = authorize(spec, context) is True
+            except OperationCancelled as exc:
+                raise _stopped(exc) from None
+            except Exception as exc:
+                log.warning("public publication lease denied (%s)", type(exc).__name__)
+        if not allowed:
+            raise ReviewDeniedError("public publication is not authorized")
+        try:
+            revision = lifecycle.revision(spec.source_id, None, None)
+        except SourceRevokedError:
+            raise AccessRevokedError("source access state is unavailable") from None
+        return SourceLease(source_id=spec.source_id, source_version=spec.source_sha256,
+            scope_fingerprint=context.fingerprint(), revision=revision, purpose="ingest")
 
     def list_public_corpora(self, *, context: ExecutionContext) -> list[PublicCorpusInfo]:
         """License/edition metadata only for the caller's granted public sources."""
@@ -1394,19 +1598,120 @@ class RagEngine:
         context = _context(context)
         if context.corpus.kind != "library":
             raise ScopeError("public catalogue needs a library corpus")
+        self._check_access(context, "read", sources=context.corpus.sources or ())
         with _ingest_errors():
             manifest, _ = index._read_manifest_only(get_settings())
             result = []
+            evidence = []
+            state = lifecycle.read_state()
             for source_id, entry in (manifest or {}).get("documents", {}).items():
                 if entry.get("public_spec") is None or (context.corpus.sources is not None
                         and source_id not in context.corpus.sources):
+                    continue
+                meta = {**entry, "sourcebook": source_id}
+                if not lifecycle.visible(meta, state):
                     continue
                 spec = PublicCorpusSpec.model_validate(entry["public_spec"])
                 if source_id != spec.source_id or entry["sha256"] != spec.source_sha256:
                     raise IndexNotReadyError("public catalogue identity mismatch")
                 result.append(PublicCorpusInfo(source_id=source_id, namespace=spec.namespace,
                                               spec=spec, chunks=entry["chunks"]))
+                evidence.append({"metadata": meta})
+            self._check_access(context, "read", hits=evidence)
             return result
+
+    def revoke_source(self, source_id: str, *, context: ExecutionContext) -> int:
+        """Invalidate queued/in-flight work and reads, including public withdrawal.
+
+        This requires a live trusted service grant. New synchronous ingest
+        is a separate explicit write intent; queued retries keep their old
+        lease and cannot silently restore the source.
+        """
+        from . import index
+        from .retrieve import _BM25_CACHE
+        from .store import clear_cache
+
+        context = _context(context)
+        self._check_access(context, "revoke", sources=(source_id,), require_authorizer=True)
+        with _ingest_errors(), index._write_lock(get_settings().index_dir):
+            workspace = (_private_workspace(context)
+                         if context.corpus.notebook is not None else None)
+            _, live = index._read_live(get_settings())
+            known = live is not None and any(r.metadata.get("sourcebook") == source_id
+                and r.metadata.get("notebook") == context.corpus.notebook
+                and r.metadata.get("workspace") in (None, workspace) for r in live.rows)
+            if live is not None and any(r.metadata.get("sourcebook") == source_id
+                    and r.metadata.get("notebook") == context.corpus.notebook
+                    and r.metadata.get("workspace") is None for r in live.rows):
+                # Legacy notebooks have no tenant field: their already
+                # authorized global notebook identity owns the stored key.
+                workspace = None
+            epoch = lifecycle.revoke_locked(source_id, context.corpus.notebook,
+                workspace, include_legacy=context.corpus.notebook is not None and not known)
+        clear_cache()
+        _BM25_CACHE.clear()
+        return epoch
+
+    def prepare_derivative(self, source_id: str, *, context: ExecutionContext) -> SourceLease:
+        """Capture before queueing an export/derivative; preserve in its job."""
+        context = _context(context)
+        self._check_access(context, "read", sources=(source_id,))
+        with _ingest_errors(), workspace_scope(context.workspace):
+            store = open_index()
+            rows = [r for r, keep in zip(store.rows, store.mask(
+                notebook=context.corpus.notebook, system=None, sourcebooks=[source_id],
+                content_only=False), strict=True) if keep]
+            versions = {r.metadata.get("source_version") or r.metadata.get("doc_sha256")
+                        for r in rows}
+            if not rows or len(versions) != 1 or None in versions:
+                raise AccessRevokedError("source version is unavailable")
+            lease = SourceLease(source_id=source_id, source_version=str(versions.pop()),
+                scope_fingerprint=context.fingerprint(), purpose="derive",
+                revision=int(rows[0].metadata.get("access_revision", 0)),
+                storage_workspace=rows[0].metadata.get("workspace"))
+            self._check_lease(lease, context, purpose="derive")
+            self._check_access(context, "read", sources=(source_id,), hits=[
+                {"metadata": r.metadata} for r in rows])
+            return lease
+
+    def validate_derivative(self, lease: SourceLease, *, context: ExecutionContext) -> None:
+        """Revalidate current ACL/version/epoch before a worker publishes READY/export."""
+        context = _context(context)
+        self._check_lease(lease, context, purpose="derive")
+        self._check_access(context, "export", sources=(lease.source_id,))
+        current = self.prepare_derivative(lease.source_id, context=context)
+        if current.source_version != lease.source_version or current.revision != lease.revision:
+            raise AccessRevokedError("derivative source changed")
+
+    def lookup_citation(self, request: CitationLookupRequest, *,
+                        context: ExecutionContext) -> Citation | None:
+        """Exact current version and scope, never a global raw chunk-id lookup."""
+        context = _context(context)
+        if context.corpus.sources is not None and request.source_id not in context.corpus.sources:
+            return None
+        self._check_access(context, "read", sources=(request.source_id,))
+        with _ingest_errors(), workspace_scope(context.workspace):
+            store = open_index()
+            mask = store.mask(notebook=context.corpus.notebook, system=None,
+                              sourcebooks=[request.source_id], content_only=False)
+            for row, keep in zip(store.rows, mask, strict=True):
+                if not keep or row.id != request.chunk_id or (
+                        row.metadata.get("source_version") or row.metadata.get("doc_sha256")
+                        ) != request.source_version:
+                    continue
+                hit = {"id": row.id, "text": row.text, "metadata": row.metadata}
+                adapter = resolve_adapter(row.metadata.get("system"))
+                if (adapter.grounding is GroundingPolicy.STRICT
+                        and not screen_hits([hit], strict=True)):
+                    return None
+                page = row.metadata.get("page")
+                marker = (f"[{request.source_id}, p.{page}]" if page is not None else
+                          f"[{request.source_id}, lines.{row.metadata.get('line_start')}-"
+                          f"{row.metadata.get('line_end')}]")
+                found, _ = citations.resolve(marker, [hit])
+                self._check_access(context, "read", sources=(request.source_id,), hits=[hit])
+                return _citation(found[0]) if found else None
+        return None
 
     def search(self, req: SearchRequest,
                credentials: Credentials | None = None, *,
@@ -1469,6 +1774,7 @@ class RagEngine:
         used = self._used(res, provider)
 
         def events() -> Iterator[StreamEvent]:
+            self._check_access(context, "read", hits=res.hits)
             yield StreamMeta(result=SearchResult(
                 **fields, diagnostics=self._diagnostics(trace, request_id)))
             parts: list[str] = []
@@ -1478,6 +1784,7 @@ class RagEngine:
                 with trace.stage("generate"):
                     if token is not None:
                         token.check("generate")
+                    self._check_access(context, "read", hits=used)
                     chunks = generate_stream(req.query, res, provider, opts,
                                              on_usage=usage.append)
                     resolver = citations.StreamResolver(used)
@@ -1485,9 +1792,11 @@ class RagEngine:
                         for chunk in chunks:
                             if token is not None:
                                 token.check("generate")
+                            self._check_access(context, "read", hits=used)
                             parts.append(chunk)
                             yield StreamToken(text=chunk)
                             for c in resolver.feed(chunk):
+                                self._check_access(context, "read", hits=used)
                                 yield StreamCitation(citation=_citation(c))
                     finally:
                         close = getattr(chunks, "close", None)
@@ -1497,11 +1806,14 @@ class RagEngine:
                 raise
             except OperationCancelled as e:
                 raise _stopped(e) from None
+            except BasiliskError as e:
+                failure = _failure(type(e), e, credentials)
             except Exception as e:
                 failure = _failure(ProviderError, e, credentials)
             if failure is not None:
                 raise failure
             answer = "".join(parts)
+            self._check_access(context, "read", hits=res.hits)
             yield StreamDone(result=AskResult(
                 **fields, answer=answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
@@ -1536,6 +1848,7 @@ class RagEngine:
                 raise _stopped(e) from None
         usage: list[Usage] = []
         failure: BasiliskError | None = None
+        self._check_access(context, "read", hits=res.hits)
         try:
             with trace.stage("generate"):
                 text = generate(req.query, res, provider, opts,
@@ -1544,6 +1857,7 @@ class RagEngine:
             failure = _failure(ProviderError, e, credentials)
         if failure is not None:
             raise failure
+        self._check_access(context, "read", hits=res.hits)
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
             provider=req.provider, abstained=self._abstained(res, opts, provider),
@@ -1580,6 +1894,8 @@ class RagEngine:
 
 __all__ = [
     "MAX_K",
+    "AccessRequest",
+    "AccessRevokedError",
     "AskRequest",
     "AskResult",
     "AuthorityClaim",
@@ -1593,6 +1909,7 @@ __all__ = [
     "CancelToken",
     "CancelledError",
     "Citation",
+    "CitationLookupRequest",
     "Credentials",
     "DeadlineExceededError",
     "Diagnostics",
@@ -1634,6 +1951,7 @@ __all__ = [
     "ScreeningSignal",
     "SearchRequest",
     "SearchResult",
+    "SourceLease",
     "Status",
     "StreamCitation",
     "StreamDone",
