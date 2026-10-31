@@ -180,6 +180,13 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
+- `BLOCKED_EXTERNAL` | P03.M04.S01.T01 (#30) and P03.M04.S02.T01 (#34)
+  require open basilisk-server #73–79. Their downstream #31–33/#35–36 wait.
+  Current owner scope is core only; phase-order exception does not close these
+  backend dependencies. P11 core #37/#40 also require open server #217–222 and
+  P10.GATE. Verified GitHub states2026-10-31; no eligible unblocked core task
+  remains after #29. Backend work and release acceptance remain separate.
+
 - `DONE` | P03.M03.S02.T03: generated versioned source guide API, original
   references/source-metadata topics, explicit absence, current read/policy/
   version guards on generation and bounded scoped cache. Actual CPU E5/API
