@@ -176,9 +176,9 @@ provider errors fail closed. To change private evidence metadata, revoke the
 source first and capture fresh work; this invalidates older queries/jobs.
 Published public metadata is immutable and requires a new publication version.
 
-P03.M01.S01.T01 is prepared against stable core contracts. Formal verification
-status still depends on the global P02 gate, including its remaining backend
-tasks; this core implementation does not declare that phase gate passed.
+P03 core tasks are accepted under the owner's recorded 2026-10-31 core-only
+ordering decision. Global P02.GATE, including its remaining backend tasks,
+is separate and is not declared passed by this core implementation.
 
 ### Passage selection ports
 
@@ -211,7 +211,8 @@ including ordinary/streamed generation in a LOOSE domain. Without that service
 policy, the existing optional gate may be off, including in STRICT domains;
 its status stays `off`, while mandatory STRICT local screening still runs.
 No HTTP configuration fields, result wire fields or backend pin are changed.
-This P03 implementation remains preparation while the global phase gate is open.
+Core acceptance follows the owner's recorded ordering exception; the global
+phase gate remains separate.
 
 ### Conflicting evidence
 
@@ -229,7 +230,7 @@ header cost and explicitly reports an incomplete comparison when evidence is
 dropped. Citation lookup/stream resolution and used/dropped counts use exactly
 the same packed set. No new result/context wire fields are added. Language
 fanout splitting, round-robin, exact/BM25 RRF and the raw downstream query are
-unchanged. P03.M01.S01.T03 remains preparation pending dependency/phase closure.
+unchanged. Core acceptance follows the owner's recorded ordering exception.
 
 ## Quickstart (first answer in ~10 minutes)
 

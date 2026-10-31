@@ -889,3 +889,15 @@ channel, silently truncating a minority track, inferring authority from a
 judge label, or claiming hosted answer quality from local fixture generation.
 Global phase/dependency acceptance remains open; this is core preparation.
 
+### 2026-10-31 — Owner-approved core-only ordering
+
+After reviewing ready #18, the owner explicitly authorized closing verified
+P03 core tasks before global P02.GATE while backend stays outside this work:
+«Да, закрывать готовые core по порядку». The decision is recorded in core
+issues18–20 as required by AGENTS.md §13. It supersedes the preparatory/pending
+closure status above for these verified tasks and permits the next P03 core
+tasks to continue in order. It does not close backend work, declare P02.GATE
+passed or authorize production promotion. Each core task still needs actual
+tests, evals, independent review and evidence; the existing Actions-billing
+local-gate exception remains separately recorded.
+

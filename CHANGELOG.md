@@ -9,20 +9,21 @@ pins them. Release flow: `docs/branching.md`.
 ### Added
 - Scoped conflicting-evidence track in generation prompts, with balanced
   context packing and real citation resolution for both ordinary/conflict
-  passages (P03.M01.S01.T03 preparation). False-premise/negative raw queries,
+  passages (P03.M01.S01.T03). False-premise/negative raw queries,
   fanout width, round-robin and RRF remain unchanged; budget omissions are
   explicit, and judge annotations do not establish source authority.
 - PassageGate port wrapping the existing Jev judge; explicit no-op/local
   threshold adapters, bounded deadlines/concurrency and trusted verification
-  requirements (P03.M01.S01.T02 preparation). Optional failure preserves raw
+  requirements (P03.M01.S01.T02). Optional failure preserves raw
   evidence for STANDARD; missing required verification refuses. Local relevance
   and disabled checks never report semantic verification success.
 - Conjunctive evidence constraints for visibility, exact source versions,
-  ruleset and explicit applicability date (P03.M01.S01.T01 preparation).
+  ruleset and explicit applicability date (P03.M01.S01.T01).
   Trusted policy intersects requests before ranking/source planning and after
   optional stages; canonical filter fingerprints isolate lexical caches.
-  Source metadata comes from a trusted port; errors fail closed. Formal task
-  closure remains gated by P02.GATE.
+  Source metadata comes from a trusted port; errors fail closed. Core tasks
+  accepted under the owner's 2026-10-31 ordering exception; global P02.GATE
+  and backend acceptance remain separate.
 - Durable source revocation epochs and scope/version-bound queued work leases
   (P02.M03.S02.T03). Old ingest/reindex work cannot resurrect a deleted source;
   live ACL checks guard publication and response/stream disclosure. Derivative

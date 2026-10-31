@@ -180,17 +180,17 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
-- `REVIEW` | P03.M01.S01.T03: preserve conflict-track evidence in a separate
+- `DONE` | P03.M01.S01.T03: preserve conflict-track evidence in a separate
   prompt block with shared scope/canonical guards, balanced whole-passage
   budget/citation packing. Fanout/RRF/negative-query invariants retained.
-  Preparation while #19/global P02.GATE remain open.
-- `REVIEW` | P03.M01.S01.T02: PassageGate port, existing Jev wrapper,
+  Accepted under the owner's 2026-10-31 core-only ordering exception.
+- `DONE` | P03.M01.S01.T02: PassageGate port, existing Jev wrapper,
   explicit no-op/local threshold adapters and bounded timeout/capability policy.
-  Preparation only; #18 and global P02.GATE remain open.
-- `REVIEW` | P03.M01.S01.T01: core implementation of conjunctive visibility,
+  Accepted under the owner's 2026-10-31 core-only ordering exception.
+- `DONE` | P03.M01.S01.T01: core implementation of conjunctive visibility,
   version, edition and date filters; pre-ranking views/cache identities and
-  post-stage guards. Formal closure awaits the global P02.GATE (backend work
-  remains); this is preparatory core work on stable contracts.
+  post-stage guards. Accepted under the owner's 2026-10-31 core-only ordering
+  exception; global P02.GATE/backend acceptance remains separate.
 - `DONE` | P02.M03.S02.T03: durable scoped revocation epochs, pre-queue source
   leases and shared writer publication guard; live ACL rechecks for answers,
   streams, brief/owner review; derivative validation and exact scoped citation
