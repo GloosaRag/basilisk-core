@@ -206,7 +206,7 @@ class PipelineTest(unittest.TestCase):
             adapter=STRICT, answer_lang="en")[1])
         self.assertEqual(provider.prompts, [])
 
-    def test_existing_search_hit_wire_contract_has_no_new_fields(self):
+    def test_existing_search_hit_wire_contract_gains_only_ocr_fields(self):
         doc = self.upload(RULE)
         result = self.engine.ask(self.req(doc), Credentials(),
             provider=Capturing(), context=CTX)
@@ -214,7 +214,8 @@ class PipelineTest(unittest.TestCase):
         self.assertEqual(set(result.hits[0].model_dump()), {
             "id", "text", "source", "page", "page_type", "lang", "system",
             "edition", "content_revision", "rules_pack_version", "line_start",
-            "line_end", "locator", "score"})
+            "line_end", "locator", "ocr", "ocr_engine", "ocr_engine_version",
+            "ocr_confidence", "ocr_quality", "ocr_lang", "score"})
 
     def test_trusted_authority_confirmation_cannot_bypass_strict_quarantine(self):
         ref = RulesetRef(system=TOY.id, edition="2014")

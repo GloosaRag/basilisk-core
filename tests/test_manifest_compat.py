@@ -21,8 +21,8 @@ from tests.test_store import DIM, DataDirCase, fake_encode
 OLD_KEYS = {"format", "build", "books", "model", "dim", "count",
             "languages", "documents", "adapters", "built_at", "source"}
 NEW_KEYS = {"manifest_schema", "corpus_revision", "content_hash",
-            "chunk_ids", "parser", "chunker", "embedding", "chunk_schema",
-            "index_manifest_id"}
+            "chunk_ids", "parser", "chunker", "embedding", "ocr",
+            "chunk_schema", "index_manifest_id"}
 
 
 class OldManifestCase(DataDirCase):

@@ -119,6 +119,26 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(c.bbox_convention, "pdf-top-left")
         self.assertEqual(c.acl_scope, "notebook:demo")
 
+    def test_ocr_metadata_resolves_into_the_citation(self):
+        scanned = passage(4, "Grappl1ng rules.", 3, label="3")
+        scanned["metadata"].update({
+            "ocr": True, "ocr_engine": "rapidocr",
+            "ocr_engine_version": "1.2.3", "ocr_confidence": 0.55,
+            "ocr_quality": "low", "ocr_lang": "eslav"})
+        found, _ = citations.resolve("[srd51, p.3]", [scanned])
+        c = found[0]
+        self.assertEqual(
+            (c.ocr, c.ocr_engine, c.ocr_engine_version, c.ocr_confidence,
+             c.ocr_quality, c.ocr_lang),
+            (True, "rapidocr", "1.2.3", 0.55, "low", "eslav"))
+
+    def test_old_rows_default_to_not_ocr(self):
+        found, _ = citations.resolve("[srd51, p.74]", CTX)
+        c = found[0]
+        self.assertFalse(c.ocr)
+        self.assertIsNone(c.ocr_engine)
+        self.assertIsNone(c.ocr_quality)
+
 
 class NotSectionEnrichmentCitationTest(unittest.TestCase):
     """The citation is the stored chunk text, not section enrichment

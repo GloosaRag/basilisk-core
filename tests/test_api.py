@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from basilisk import llm, settings
+from basilisk import citations, llm, settings
 from basilisk.api import (
     AskRequest,
     AuthorizedCorpus,
@@ -31,6 +31,9 @@ from basilisk.api import (
     ScannedDocumentError,
     SearchRequest,
     UnknownDomainError,
+    _citation,
+    _document_info,
+    _hit,
     build_default_ocr_engine,
 )
 from basilisk.credentials import Credentials
@@ -160,6 +163,68 @@ class AskTest(unittest.TestCase):
             engine().ask(AskRequest(query="q", use_intent=False),
                          Credentials(), provider=Recorder(fail=True), context=LIBRARY)
         self.assertEqual(cm.exception.code, "PROVIDER_ERROR")
+
+
+OCR_META = {"sourcebook": "scan", "page": 3,
+            "page_type": "Content", "lang": "en", "ocr": True,
+            "ocr_engine": "rapidocr", "ocr_engine_version": "1.2.3",
+            "ocr_confidence": 0.55, "ocr_quality": "low", "ocr_lines": 9,
+            "ocr_lang": "eslav"}
+OCR_HITS = [{"id": "scan-p3-0", "text": "Grappling rules.", "score": 0.8,
+             "metadata": dict(OCR_META)}]
+
+
+class OcrRecorder(llm.LLMProvider):
+    model = "fake-1"
+
+    def complete(self, system_prompt, user_prompt):
+        return "Grappling uses Athletics. Sources: [scan, p.3]"
+
+
+class OcrProvenanceApiTest(unittest.TestCase):
+    def test_hit_maps_ocr_fields(self):
+        hit = _hit(OCR_HITS[0])
+        self.assertIs(hit.ocr, True)
+        self.assertEqual(
+            (hit.ocr_engine, hit.ocr_engine_version, hit.ocr_confidence,
+             hit.ocr_quality, hit.ocr_lang),
+            ("rapidocr", "1.2.3", 0.55, "low", "eslav"))
+
+    def test_old_hit_defaults_to_not_ocr(self):
+        hit = _hit(HITS[0])
+        self.assertIs(hit.ocr, False)
+        self.assertIsNone(hit.ocr_quality)
+
+    def test_citation_maps_ocr_fields(self):
+        source = citations.Citation(
+            marker="[scan, p.iii]", chunk_id="scan-p3-0", source_id="scan",
+            title="scan", page_label="iii", section=None, quote="q", bbox=None,
+            ocr=True, ocr_engine="rapidocr", ocr_engine_version="1.2.3",
+            ocr_confidence=0.55, ocr_quality="low", ocr_lang="eslav")
+        out = _citation(source)
+        self.assertEqual(
+            (out.ocr, out.ocr_engine, out.ocr_engine_version, out.ocr_confidence,
+             out.ocr_quality, out.ocr_lang),
+            (True, "rapidocr", "1.2.3", 0.55, "low", "eslav"))
+
+    def test_document_info_maps_ocr_page_counts(self):
+        doc = IndexedDocument(doc_id="scan", notebook="nb-1", sha256="h" * 64,
+                              chunks=2, lang="en", ocr_pages=2,
+                              ocr_low_quality_pages=1)
+        info = _document_info(doc)
+        self.assertEqual((info.ocr_pages, info.ocr_low_quality_pages), (2, 1))
+
+    def test_low_quality_citation_yields_a_notice(self):
+        res = engine(hits=OCR_HITS).ask(
+            AskRequest(query="grapple?", use_intent=False), Credentials(),
+            provider=OcrRecorder(), context=LIBRARY)
+        self.assertEqual(len(res.notices), 1)
+        notice = res.notices[0]
+        self.assertEqual(
+            (notice.code, notice.source_id, notice.page_label, notice.chunk_id),
+            ("OCR_LOW_QUALITY", "scan", "3", "scan-p3-0"))
+        self.assertIn("recognized by OCR", notice.message)
+        self.assertEqual(res.citations[0].ocr_quality, "low")
 
 
 class DomainsAndStatusTest(unittest.TestCase):

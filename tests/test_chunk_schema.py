@@ -101,6 +101,7 @@ class SchemaTwoTest(unittest.TestCase):
             self.assertEqual(c["parser_version"], ingest.PARSER_VERSION)
             self.assertEqual(c["chunker_version"], "chars-800-120")
             self.assertIsNone(c["edition"])
+            self.assertIs(c["ocr"], False)  # a text page is never OCR
 
     def test_section_path_and_edition_do_not_move_text_or_offsets(self):
         blocks = [ingest.PageBlock(BODY, (50, 60, 550, 200))]
@@ -400,6 +401,20 @@ class IndexKeepsSchemaTwoTest(unittest.TestCase):
         scoped = index._row_metadata(old, "en", "nb-1")
         self.assertEqual(scoped["acl_scope"], "notebook:nb-1")
         self.assertEqual(scoped["notebook"], "nb-1")
+
+    def test_row_metadata_keeps_every_ocr_key(self):
+        from basilisk import index
+
+        chunk = {"system": "dnd-5e", "sourcebook": "scan", "page": 3,
+                 "ocr": True, "ocr_engine": "rapidocr",
+                 "ocr_engine_version": "1.2.3", "ocr_confidence": 0.55,
+                 "ocr_quality": "low", "ocr_lines": 9, "ocr_lang": "eslav"}
+        meta = index._row_metadata(chunk, "en")
+        self.assertEqual(
+            (meta["ocr"], meta["ocr_engine"], meta["ocr_engine_version"],
+             meta["ocr_confidence"], meta["ocr_quality"], meta["ocr_lines"],
+             meta["ocr_lang"]),
+            (True, "rapidocr", "1.2.3", 0.55, "low", 9, "eslav"))
 
 
 if __name__ == "__main__":

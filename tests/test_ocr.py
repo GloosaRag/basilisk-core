@@ -68,6 +68,77 @@ class OcrSeamTest(unittest.TestCase):
         self.assertTrue(issubclass(ocr.OcrError, RuntimeError))
 
 
+def _line(text: str, score: float | None) -> ocr.OcrLine:
+    return ocr.OcrLine(text, (0.0, 0.0, 1.0, 1.0), score)
+
+
+class OcrQualityTest(unittest.TestCase):
+    LONG = "x" * 60
+
+    def test_high_quality_high_mean_and_few_low_lines(self):
+        q = ocr.ocr_quality([_line(self.LONG, 0.95), _line(self.LONG, 0.9)],
+                            self.LONG * 2)
+        self.assertEqual(q, ocr.OcrQuality(confidence=0.925, quality="high",
+                                           lines=2))
+
+    def test_medium_quality_between_the_bands(self):
+        q = ocr.ocr_quality([_line(self.LONG, 0.8), _line(self.LONG, 0.8)],
+                            self.LONG * 2)
+        self.assertEqual((q.confidence, q.quality), (0.8, "medium"))
+
+    def test_low_when_mean_is_low(self):
+        q = ocr.ocr_quality([_line(self.LONG, 0.7), _line(self.LONG, 0.7)],
+                            self.LONG * 2)
+        self.assertEqual((q.confidence, q.quality), (0.7, "low"))
+
+    def test_low_when_low_share_is_too_high(self):
+        # mean 0.8375 is above OCR_LOW_MEAN but a quarter of lines is low.
+        lines = [_line(self.LONG, 0.95), _line(self.LONG, 0.95),
+                 _line(self.LONG, 0.95), _line(self.LONG, 0.5)]
+        q = ocr.ocr_quality(lines, self.LONG * 4)
+        self.assertEqual(q.quality, "low")
+
+    def test_low_when_text_is_too_short(self):
+        q = ocr.ocr_quality([_line("tiny", 0.99)], "tiny")
+        self.assertEqual(q.quality, "low")
+
+    def test_no_scores_never_invents_a_confidence(self):
+        q = ocr.ocr_quality([_line(self.LONG, None)], self.LONG)
+        self.assertEqual((q.confidence, q.quality, q.lines), (None, None, 1))
+
+    def test_empty_page(self):
+        q = ocr.ocr_quality([], "")
+        self.assertEqual(q, ocr.OcrQuality(confidence=None, quality=None,
+                                           lines=0))
+
+    def test_confidence_is_weighted_by_line_length(self):
+        short = _line("y" * 10, 0.9)
+        long = _line("x" * 90, 0.7)
+        q = ocr.ocr_quality([short, long], "y" * 10 + "x" * 90)
+        self.assertEqual(q.confidence, 0.72)  # unweighted would be 0.8
+        self.assertEqual(q.quality, "low")
+
+    def test_unweighted_fallback_when_every_text_is_empty(self):
+        q = ocr.ocr_quality([_line("", 0.5), _line("", 0.9)], "")
+        self.assertEqual((q.confidence, q.quality), (0.7, "low"))
+
+    def test_threshold_edges_are_inclusive(self):
+        at_low = ocr.ocr_quality([_line(self.LONG, ocr.OCR_LOW_MEAN)],
+                                 self.LONG)
+        self.assertEqual(at_low.quality, "medium")
+        at_high = ocr.ocr_quality([_line(self.LONG, ocr.OCR_HIGH_MEAN)],
+                                  self.LONG)
+        self.assertEqual(at_high.quality, "high")
+
+    def test_engine_version_is_optional(self):
+        with patch("basilisk.ocr.importlib.metadata.version",
+                   return_value="1.2.3"):
+            self.assertEqual(ocr.ocr_engine_version(), "1.2.3")
+        with patch("basilisk.ocr.importlib.metadata.version",
+                   side_effect=Exception("missing")):
+            self.assertIsNone(ocr.ocr_engine_version())
+
+
 class OcrLinesToBlocksTest(unittest.TestCase):
     def test_rect_maps_with_independent_scales(self):
         line = ocr.OcrLine("a", (10.0, 20.0, 30.0, 40.0))

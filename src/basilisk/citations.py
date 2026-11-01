@@ -56,6 +56,13 @@ class Citation:
     line_start: int | None = None
     line_end: int | None = None
     locator: str | None = None
+    # OCR provenance (P02.M02.S02.T02): additive, defaulted for old rows.
+    ocr: bool = False
+    ocr_engine: str | None = None
+    ocr_engine_version: str | None = None
+    ocr_confidence: float | None = None
+    ocr_quality: str | None = None
+    ocr_lang: str | None = None
 
 
 def neutralize(text: str) -> str:
@@ -156,7 +163,13 @@ def resolve(answer: str, passages: Iterable[dict[str, Any]]
             rules_pack_version=meta.get("rules_pack_version"),
             bbox_convention=meta.get("bbox_convention"),
             acl_scope=meta.get("acl_scope"), line_start=meta.get("line_start"),
-            line_end=meta.get("line_end"), locator=meta.get("locator")))
+            line_end=meta.get("line_end"), locator=meta.get("locator"),
+            ocr=bool(meta.get("ocr", False)),
+            ocr_engine=meta.get("ocr_engine"),
+            ocr_engine_version=meta.get("ocr_engine_version"),
+            ocr_confidence=meta.get("ocr_confidence"),
+            ocr_quality=meta.get("ocr_quality"),
+            ocr_lang=meta.get("ocr_lang")))
     return found, invalid
 
 

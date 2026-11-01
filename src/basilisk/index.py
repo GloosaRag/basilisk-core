@@ -265,7 +265,9 @@ _ROW_EXTRA_KEYS = ("doc_id", "doc_sha256", "page_label", "char_start",
                    "bbox_convention", "source_version", "parser_version",
                    "chunker_version", "edition", "unit_type",
                    "content_revision", "rules_pack_version", "line_start",
-                   "line_end", "locator", "format", "visibility", "valid_from", "valid_until")
+                   "line_end", "locator", "format", "visibility", "valid_from",
+                   "valid_until", "ocr", "ocr_engine", "ocr_engine_version",
+                   "ocr_confidence", "ocr_quality", "ocr_lines", "ocr_lang")
 
 
 def manifest_book_path(path: str | Path, data_dir: Path) -> str:
@@ -329,6 +331,17 @@ def _manifest_config(model: str, dim: int, revision: str | None = None) -> dict[
         PARSER_VERSION,
         chunker_version,
     )
+    from .ocr import (
+        OCR_ENGINE,
+        OCR_HIGH_LOW_SHARE,
+        OCR_HIGH_MEAN,
+        OCR_LANG,
+        OCR_LOW_MEAN,
+        OCR_LOW_SCORE,
+        OCR_LOW_SHARE,
+        OCR_MIN_CHARS,
+        ocr_engine_version,
+    )
 
     return {
         "manifest_schema": MANIFEST_SCHEMA,
@@ -338,6 +351,14 @@ def _manifest_config(model: str, dim: int, revision: str | None = None) -> dict[
                     "size": CHUNK_SIZE, "overlap": CHUNK_OVERLAP},
         "embedding": EmbeddingSpec.for_model(model, dim, revision).model_dump(
             mode="json", exclude_none=True),
+        # The OCR profile is part of the config id: a different engine,
+        # language or quality policy must not reuse the old revision.
+        "ocr": {"engine": OCR_ENGINE, "lang": OCR_LANG,
+                "version": ocr_engine_version(), "dpi": 300,
+                "low_score": OCR_LOW_SCORE, "low_mean": OCR_LOW_MEAN,
+                "high_mean": OCR_HIGH_MEAN, "low_share": OCR_LOW_SHARE,
+                "high_low_share": OCR_HIGH_LOW_SHARE,
+                "min_chars": OCR_MIN_CHARS},
         "chunk_schema": CHUNK_SCHEMA,
     }
 
@@ -384,6 +405,7 @@ def _manifest(build_id: str, books: list[str], model: str, dim: int,
             "parser": config["parser"],
             "chunker": config["chunker"],
             "embedding": config["embedding"],
+            "ocr": config["ocr"],
             "chunk_schema": config["chunk_schema"],
             "index_manifest_id": _index_manifest_id(config)}
 
@@ -423,7 +445,8 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
         languages, source, documents, rows=check.rows,
         embedding_revision=settings.embedding_revision)
     if provenance is not None:
-        for field in ("parser", "chunker", "chunk_schema", "manifest_schema"):
+        for field in ("parser", "chunker", "ocr", "chunk_schema",
+                      "manifest_schema"):
             if field in provenance:
                 manifest[field] = deepcopy(provenance[field])
             else:
@@ -439,7 +462,8 @@ def _activate_build(settings, rows: list, vectors: np.ndarray, books: list[str],
             manifest["embedding"] = deepcopy(embedding_source["embedding"])
     if provenance is not None or embedding_source is not None:
         manifest["index_manifest_id"] = _index_manifest_id({key: manifest.get(key) for key in
-            ("manifest_schema", "parser", "chunker", "embedding", "chunk_schema")})
+            ("manifest_schema", "parser", "chunker", "embedding", "ocr",
+             "chunk_schema")})
     if (settings.index_dir / PROTECTED).exists():
         manifest = base_manifest(seal_manifest(settings.index_dir, manifest, check))
     activate(settings.meta_path, manifest)
@@ -615,6 +639,8 @@ class IndexedDocument:
     content_revision: str | None = None
     rules_pack_version: str | None = None
     format: str = "pdf"
+    ocr_pages: int = 0
+    ocr_low_quality_pages: int = 0
     access_revision: int = 0
     workspace: str | None = None
     visibility: str | None = None
@@ -626,6 +652,7 @@ class IndexedDocument:
 _DOCUMENT_INFO_KEYS = ("title", "domain", "pages", "warnings",
                        "source_version", "parser_version", "chunker_version",
                        "edition", "content_revision", "rules_pack_version", "format",
+                       "ocr_pages", "ocr_low_quality_pages",
                        "visibility", "valid_from", "valid_until")
 
 
@@ -644,6 +671,9 @@ def _document(doc_id: str, entry: dict, created: bool = True) -> IndexedDocument
                            content_revision=entry.get("content_revision"),
                            rules_pack_version=entry.get("rules_pack_version"),
                            format=entry.get("format", "pdf"),
+                           ocr_pages=int(entry.get("ocr_pages", 0)),
+                           ocr_low_quality_pages=int(
+                               entry.get("ocr_low_quality_pages", 0)),
                            access_revision=int(entry.get("access_revision", 0)),
                            workspace=entry.get("workspace"), visibility=entry.get("visibility"),
                            valid_from=entry.get("valid_from"), valid_until=entry.get("valid_until"))
