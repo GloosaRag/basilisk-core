@@ -102,7 +102,8 @@ class HybridRRFTest(unittest.TestCase):
              patch.object(retrieve, "_bm25_for_system",
                           return_value=(bm25, pool, pool_ids)), \
              patch.object(retrieve, "_content_words", return_value="query"):
-            hits = retrieve.hybrid_search("query", k=3, depth=3)
+            hits = retrieve.hybrid_search("query", k=3, depth=3,
+                                              store=MagicMock())
         # RRF(60): vec x=1/61, y=1/62; bm25 y+=1/61, z=1/62, x+=1/63.
         # y (both sides) > x (both sides) > z (bm25-only).
         self.assertEqual([h["id"] for h in hits], ["y", "x", "z"])
@@ -119,7 +120,8 @@ class HybridRRFTest(unittest.TestCase):
         with patch.object(retrieve, "search", return_value=vec_hits), \
              patch.object(retrieve, "_bm25_for_system",
                           return_value=(None, [], [])):
-            hits = retrieve.hybrid_search("query", k=2, depth=3)
+            hits = retrieve.hybrid_search("query", k=2, depth=3,
+                                              store=MagicMock())
         self.assertEqual(hits, vec_hits[:2])
 
     def test_zero_score_docs_get_no_bm25_vote(self):
@@ -135,7 +137,8 @@ class HybridRRFTest(unittest.TestCase):
              patch.object(retrieve, "_bm25_for_system",
                           return_value=(bm25, pool, ["x", "y", "z"])), \
              patch.object(retrieve, "_content_words", return_value="query"):
-            hits = retrieve.hybrid_search("query", k=3, depth=3)
+            hits = retrieve.hybrid_search("query", k=3, depth=3,
+                                              store=MagicMock())
         self.assertEqual(sorted(h["id"] for h in hits), ["x", "y"])
         x = next(h for h in hits if h["id"] == "x")
         self.assertAlmostEqual(x["score"], 1.0 / 61)  # vector vote only
