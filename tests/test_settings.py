@@ -78,6 +78,7 @@ class OcrSettingsTest(unittest.TestCase):
         self.assertEqual(s.ocr_dpi, 300)
         self.assertEqual(s.ocr_max_pixels, 20_000_000)
         self.assertEqual(s.ocr_max_pages, 50)
+        self.assertFalse(s.ocr_strict_budget)
         self.assertEqual(s.ocr_page_timeout_s, 60)
         self.assertEqual(s.ocr_cpu_s, 300)
         self.assertEqual(s.ocr_memory_mb, 2048)
@@ -90,6 +91,7 @@ class OcrSettingsTest(unittest.TestCase):
             "BASILISK_OCR_DPI": "200",
             "BASILISK_OCR_MAX_PIXELS": "1000000",
             "BASILISK_OCR_MAX_PAGES": "5",
+            "BASILISK_OCR_STRICT_BUDGET": "1",
             "BASILISK_OCR_PAGE_TIMEOUT_S": "10",
             "BASILISK_OCR_CPU_S": "20",
             "BASILISK_OCR_MEMORY_MB": "512",
@@ -100,6 +102,7 @@ class OcrSettingsTest(unittest.TestCase):
         self.assertEqual(s.ocr_dpi, 200)
         self.assertEqual(s.ocr_max_pixels, 1_000_000)
         self.assertEqual(s.ocr_max_pages, 5)
+        self.assertTrue(s.ocr_strict_budget)
         self.assertEqual(s.ocr_page_timeout_s, 10)
         self.assertEqual(s.ocr_cpu_s, 20)
         self.assertEqual(s.ocr_memory_mb, 512)
@@ -112,6 +115,7 @@ class OcrSettingsTest(unittest.TestCase):
             "BASILISK_OCR_DPI": "",
             "BASILISK_OCR_MAX_PIXELS": " ",
             "BASILISK_OCR_MAX_PAGES": "",
+            "BASILISK_OCR_STRICT_BUDGET": " ",
             "BASILISK_OCR_PAGE_TIMEOUT_S": "",
             "BASILISK_OCR_CPU_S": "",
             "BASILISK_OCR_MEMORY_MB": "",
@@ -121,6 +125,7 @@ class OcrSettingsTest(unittest.TestCase):
         self.assertTrue(s.ocr_enabled)
         self.assertEqual((s.ocr_dpi, s.ocr_max_pixels, s.ocr_max_pages),
                          (300, 20_000_000, 50))
+        self.assertFalse(s.ocr_strict_budget)
         self.assertEqual((s.ocr_page_timeout_s, s.ocr_cpu_s,
                           s.ocr_memory_mb, s.ocr_threads), (60, 300, 2048, 1))
         self.assertIsNone(s.ocr_model_dir)
@@ -128,6 +133,8 @@ class OcrSettingsTest(unittest.TestCase):
     def test_bad_bool_names_the_variable(self):
         with self.assertRaisesRegex(ValueError, "BASILISK_OCR_ENABLED"):
             Settings.from_env(env={"BASILISK_OCR_ENABLED": "maybe"})
+        with self.assertRaisesRegex(ValueError, "BASILISK_OCR_STRICT_BUDGET"):
+            Settings.from_env(env={"BASILISK_OCR_STRICT_BUDGET": "maybe"})
 
     def test_bad_int_names_the_variable(self):
         with self.assertRaisesRegex(ValueError, "BASILISK_OCR_DPI"):

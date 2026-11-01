@@ -29,6 +29,7 @@ from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
 from .ocr import (
     OCR_ENGINE,
     OCR_LANG,
+    OcrBudgetExceeded,
     OcrEngine,
     OcrError,
     OcrQuality,
@@ -521,10 +522,11 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
               matter_judge: bool = False,
               parser: str = DEFAULT_PARSER,
               ruleset: RulesetRef | None = None, *,
-              ocr_engine: OcrEngine | None = None,
+               ocr_engine: OcrEngine | None = None,
               ocr_max_pages: int | None = None,
               ocr_dpi: int | None = None,
-              ocr_max_pixels: int | None = None) -> list[dict]:
+              ocr_max_pixels: int | None = None,
+              strict_ocr_budget: bool = False) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -545,8 +547,11 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
         ocr_max_pages: per-document OCR page cap; None -> settings.ocr_max_pages
         ocr_dpi: OCR render resolution; None -> settings.ocr_dpi
         ocr_max_pixels: per-page render cap; None -> settings.ocr_max_pixels
+        strict_ocr_budget: raise OcrBudgetExceeded when the OCR page budget
+            is hit instead of warning and skipping the rest
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
+        OcrBudgetExceeded: strict_ocr_budget and the OCR page cap is hit
     Returns:
         List of chunk dicts, schema CHUNK_SCHEMA: "text", "system",
         "sourcebook", "page" (0-based index), "page_type" plus "schema",
@@ -577,7 +582,8 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             decision_sink=decision_sink, matter_judge=matter_judge,
             parser=parser, ruleset=ruleset,
             ocr_engine=ocr_engine, ocr_max_pages=ocr_max_pages,
-            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels)
+            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels,
+            strict_ocr_budget=strict_ocr_budget)
         return parsed.chunks
     finally:
         doc.close()
@@ -646,7 +652,8 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                ocr_engine: OcrEngine | None = None,
                ocr_max_pages: int | None = None,
                ocr_dpi: int | None = None,
-               ocr_max_pixels: int | None = None) -> _Parsed:
+               ocr_max_pixels: int | None = None,
+               strict_ocr_budget: bool = False) -> _Parsed:
     """Chunks of an open PDF; the caller owns `doc`. Shared by parse_pdf
     (a file) and ingest_document (bytes or a file).
 
@@ -724,7 +731,13 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
         if kind == "image" and ocr_engine is not None:
             if stop_ocr:
                 continue
-            if ocr_calls >= budget:  # cap reached: skip the rest
+            if ocr_calls >= budget:  # cap reached
+                if strict_ocr_budget:
+                    # Abort before any index build: the caller never sees
+                    # a partial document.
+                    raise OcrBudgetExceeded(
+                        f"OCR page budget ({budget}) exceeded for "
+                        f"{sourcebook}; ingest refused before indexing")
                 warnings.add("OCR_PAGE_BUDGET")
                 if not budget_warned:
                     budget_warned = True
@@ -1200,10 +1213,11 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     parser: str = DEFAULT_PARSER,
                     ruleset: RulesetRef | None = None,
                     format: str = "pdf",
-                    ocr_engine: OcrEngine | None = None,
+                     ocr_engine: OcrEngine | None = None,
                     ocr_max_pages: int | None = None,
                     ocr_dpi: int | None = None,
-                    ocr_max_pixels: int | None = None) -> IngestResult:
+                    ocr_max_pixels: int | None = None,
+                    strict_ocr_budget: bool = False) -> IngestResult:
     """Parse one explicit-format upload into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
@@ -1215,7 +1229,10 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     and adds the PARSER_FALLBACK warning (parser_version says which ran).
     ocr_engine is injected by the caller (None -> text-only, as before);
     ocr_max_pages/ocr_dpi/ocr_max_pixels override the settings budgets.
-    Raises UnsupportedFormatError, ScannedPdfError, EmptyDocumentError
+    strict_ocr_budget refuses the document (OcrBudgetExceeded) when the OCR
+    page cap is hit instead of keeping its text pages.
+    Raises UnsupportedFormatError, ScannedPdfError, OcrBudgetExceeded,
+    EmptyDocumentError
     (all ValueError) and ValueError for a bad doc_id, domain or parser.
     """
     adapter = resolve_adapter(domain)
@@ -1249,7 +1266,8 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
             allow_scanned=allow_scanned, jev_api_key=None, decision_sink=None,
             matter_judge=False, parser=parser, ruleset=ruleset,
             ocr_engine=ocr_engine, ocr_max_pages=ocr_max_pages,
-            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels)
+            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels,
+            strict_ocr_budget=strict_ocr_budget)
     finally:
         doc.close()
     chunks, share = parsed.chunks, parsed.scanned_share
@@ -1351,8 +1369,9 @@ def main(argv: list[str] | None = None) -> None:
                            decision_sink=cli_sink(),
                            matter_judge=args.jev_matter,
                            parser=args.parser, ruleset=ruleset,
-                           ocr_engine=ocr_engine)
-    except ScannedPdfError as e:
+                           ocr_engine=ocr_engine,
+                           strict_ocr_budget=settings.ocr_strict_budget)
+    except (ScannedPdfError, OcrBudgetExceeded) as e:
         raise SystemExit(f"ingest refused: {e}") from None
     finally:
         if ocr_engine is not None:

@@ -35,6 +35,9 @@ Env vars (all optional):
   BASILISK_OCR_DPI          render resolution for OCR pages; default 300
   BASILISK_OCR_MAX_PIXELS   per-page render cap, px; default 20000000
   BASILISK_OCR_MAX_PAGES    pages OCRed per document; default 50
+  BASILISK_OCR_STRICT_BUDGET  1/0 — refuse the whole document when the OCR
+                          page budget is hit (default 0: warn and skip the
+                          remaining scan pages, keeping the text pages)
   BASILISK_OCR_PAGE_TIMEOUT_S  wall-clock cap per OCR page; default 60
   BASILISK_OCR_CPU_S        CPU seconds for the whole OCR child; default 300
   BASILISK_OCR_MEMORY_MB    address-space cap for the OCR child; default 2048
@@ -119,6 +122,7 @@ class Settings:
     ocr_dpi: int = 300
     ocr_max_pixels: int = 20_000_000
     ocr_max_pages: int = 50
+    ocr_strict_budget: bool = False  # True: a hit budget refuses the document
     ocr_page_timeout_s: int = 60
     ocr_cpu_s: int = 300
     ocr_memory_mb: int = 2048
@@ -220,6 +224,9 @@ class Settings:
             ocr_max_pages=_env_int_default(
                 "BASILISK_OCR_MAX_PAGES",
                 env.get("BASILISK_OCR_MAX_PAGES"), 50),
+            ocr_strict_budget=_env_bool(
+                "BASILISK_OCR_STRICT_BUDGET",
+                env.get("BASILISK_OCR_STRICT_BUDGET"), False),
             ocr_page_timeout_s=_env_int_default(
                 "BASILISK_OCR_PAGE_TIMEOUT_S",
                 env.get("BASILISK_OCR_PAGE_TIMEOUT_S"), 60),
