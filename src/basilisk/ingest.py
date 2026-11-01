@@ -26,6 +26,12 @@ import pymupdf
 
 from . import cancel
 from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
+from .ocr import (
+    OcrEngine,
+    OcrError,
+    OcrUnavailable,
+    ocr_lines_to_blocks,
+)
 from .rulesets import RulesetRef
 from .screening import screen_text, screening_metadata
 
@@ -435,6 +441,71 @@ def _check_text_layer(doc, allow_scanned: bool) -> float:
     return share
 
 
+def _refuse_scanned(share: float) -> None:
+    """Raise the same refusal _check_text_layer uses (engine-present path)."""
+    raise ScannedPdfError(
+        f"{share:.0%} of pages are scans/OCR layers; OCR text poisons "
+        "retrieval (KNOWN_ISSUES.md #4). Use a native-digital PDF, or "
+        "pass allow_scanned=True (--allow-scanned) to ingest anyway.")
+
+
+def _check_ocr_layer(kinds: list[str], allow_scanned: bool) -> float:
+    """Refusal check when an OCR engine is injected. Pure.
+
+    Hidden OCR-layer pages are never re-OCR'd, so a book that is mostly
+    hidden OCR text gains nothing and still refuses. Image pages are OCR
+    candidates, so they do not refuse here; a failed engine falls back to
+    the old refusal after the page loop. Returns the scanned share.
+    """
+    share = scanned_share(kinds)
+    real = sum(k != "empty" for k in kinds)
+    hidden = sum(k == "ocr" for k in kinds)
+    hidden_share = hidden / real if real else 0.0
+    if hidden_share > SCANNED_MAX_SHARE and not allow_scanned:
+        _refuse_scanned(hidden_share)
+    if share:
+        log.warning("%.0f%% of pages are scans/OCR layers (OCR applied "
+                    "where possible)", share * 100)
+    return share
+
+
+def _ocr_limits(dpi: int | None, max_pixels: int | None,
+                max_pages: int | None) -> tuple[int, int, int]:
+    """Resolve the OCR render/page budgets once (explicit wins, None ->
+    settings). Explicit values never read the global settings."""
+    if dpi is not None and max_pixels is not None and max_pages is not None:
+        return dpi, max_pixels, max_pages
+    from .settings import get_settings
+
+    settings = get_settings()
+    return (settings.ocr_dpi if dpi is None else dpi,
+            settings.ocr_max_pixels if max_pixels is None else max_pixels,
+            settings.ocr_max_pages if max_pages is None else max_pages)
+
+
+def _render_page(page, dpi: int, max_pixels: int) -> pymupdf.Pixmap:
+    """Render the DISPLAYED page (rotation/crop applied) as an RGB raster,
+    downscaling the zoom so width*height stays within max_pixels."""
+    zoom = dpi / 72
+    width = float(page.rect.width) * zoom
+    height = float(page.rect.height) * zoom
+    if width * height > max_pixels:
+        zoom *= (max_pixels / (width * height)) ** 0.5
+    return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom),
+                           colorspace=pymupdf.csRGB, alpha=False)
+
+
+def _ocr_page_blocks(page, engine: OcrEngine, *, dpi: int,
+                     max_pixels: int) -> list[PageBlock]:
+    """OCR one image-only page into PageBlocks (engine errors propagate)."""
+    pix = _render_page(page, dpi, max_pixels)
+    lines = engine.recognize(pix.tobytes("png"))
+    pairs = ocr_lines_to_blocks(
+        lines, (pix.width, pix.height),
+        (page.rect.width, page.rect.height))
+    return [PageBlock(text, bbox) for text, bbox in pairs]
+
+
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
               chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHUNK_OVERLAP,
               allow_scanned: bool = False,
@@ -442,7 +513,11 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
               decision_sink=None,
               matter_judge: bool = False,
               parser: str = DEFAULT_PARSER,
-              ruleset: RulesetRef | None = None) -> list[dict]:
+              ruleset: RulesetRef | None = None, *,
+              ocr_engine: OcrEngine | None = None,
+              ocr_max_pages: int | None = None,
+              ocr_dpi: int | None = None,
+              ocr_max_pixels: int | None = None) -> list[dict]:
     """Read a PDF and return a list of chunks with metadata.
 
     Args:
@@ -459,6 +534,10 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             page text leaves the machine, key or not (TZ C4.4)
         parser: block parser, one of PARSERS; "docling" falls back to
             PyMuPDF (logged) when it is missing or fails
+        ocr_engine: injected OCR engine; None keeps the old text-only path
+        ocr_max_pages: per-document OCR page cap; None -> settings.ocr_max_pages
+        ocr_dpi: OCR render resolution; None -> settings.ocr_dpi
+        ocr_max_pixels: per-page render cap; None -> settings.ocr_max_pixels
     Raises:
         ScannedPdfError: mostly scanned PDF and allow_scanned is False
     Returns:
@@ -489,7 +568,9 @@ def parse_pdf(path: str | Path, system: str, sourcebook: str,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=jev_api_key,
             decision_sink=decision_sink, matter_judge=matter_judge,
-            parser=parser, ruleset=ruleset)
+            parser=parser, ruleset=ruleset,
+            ocr_engine=ocr_engine, ocr_max_pages=ocr_max_pages,
+            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels)
         return parsed.chunks
     finally:
         doc.close()
@@ -525,6 +606,8 @@ class _Parsed:
     parser_version: str
     # The asked-for parser failed and PyMuPDF parsed instead.
     fell_back: bool = False
+    # OCR page-budget warning codes (P02.M02.S02.T01).
+    warnings: frozenset[str] = frozenset()
 
 
 def _docling_blocks(doc, keep_hyphen, profile: TextProfile | None
@@ -548,14 +631,36 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                chunk_size: int, chunk_overlap: int, allow_scanned: bool,
                jev_api_key: str | None, decision_sink,
                matter_judge: bool, parser: str = DEFAULT_PARSER,
-               ruleset: RulesetRef | None = None) -> _Parsed:
+               ruleset: RulesetRef | None = None,
+               ocr_engine: OcrEngine | None = None,
+               ocr_max_pages: int | None = None,
+               ocr_dpi: int | None = None,
+               ocr_max_pixels: int | None = None) -> _Parsed:
     """Chunks of an open PDF; the caller owns `doc`. Shared by parse_pdf
-    (a file) and ingest_document (bytes or a file)."""
+    (a file) and ingest_document (bytes or a file).
+
+    With an injected OCR engine, image-only pages are OCRed; text pages and
+    hidden OCR layers keep the old extraction path (no duplicate text)."""
     if ruleset is not None and ruleset.system != system:
         raise ValueError("ruleset system must match the source domain")
     # An adapter's edition is a capability hint, not verified book metadata.
     ref = ruleset or RulesetRef(system=system)
-    share = _check_text_layer(doc, allow_scanned)
+    warnings: set[str] = set()
+    if ocr_engine is None:
+        kinds = None
+        share = _check_text_layer(doc, allow_scanned)
+        dpi = max_pixels = budget = 0
+    else:
+        dpi, max_pixels, budget = _ocr_limits(
+            ocr_dpi, ocr_max_pixels, ocr_max_pages)
+        try:
+            kinds = [page_text_kind(doc.load_page(n))
+                     for n in range(len(doc))]
+        except Exception as e:
+            log.warning("text-layer check skipped (%s)", type(e).__name__)
+            kinds, share = None, 0.0
+        else:
+            share = _check_ocr_layer(kinds, allow_scanned)
     # Matter scan: boundary pages (while-scan both ends) get a page_type,
     # every chunk carries it as metadata. Nothing is deleted here —
     # filtering by page_type happens at query time. Default: local rules.
@@ -582,21 +687,65 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                         if parser == "docling" else (None, PARSER_VERSION))
 
     chunks: list[dict] = []
+    ocr_calls = 0
+    ocr_done = 0
+    stop_ocr = False
+    budget_warned = False
     units = UnitState()
     for n in range(len(doc)):
         cancel.check("ingest")
         page = doc.load_page(n)
-        blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
-                                      adapter.text_profile)
-        if docling is not None:  # the printed number still comes from PyMuPDF
-            blocks = docling.get(n, [])
+        kind = kinds[n] if kinds is not None else None
+        if kind == "empty":
+            continue
+        ocr_page = False
+        if kind == "image" and ocr_engine is not None:
+            if stop_ocr:
+                continue
+            if ocr_calls >= budget:  # cap reached: skip the rest
+                warnings.add("OCR_PAGE_BUDGET")
+                if not budget_warned:
+                    budget_warned = True
+                    log.warning(
+                        "OCR page budget (%d) reached for %s; remaining "
+                        "scan pages are skipped", budget, sourcebook)
+                continue
+            ocr_calls += 1
+            try:
+                blocks = _ocr_page_blocks(page, ocr_engine, dpi=dpi,
+                                          max_pixels=max_pixels)
+            except OcrUnavailable as e:
+                log.warning("OCR unavailable (%s); scan pages are skipped",
+                            type(e).__name__)
+                stop_ocr = True
+                continue
+            except (OcrError, OSError) as e:
+                log.warning("OCR failed on page %d (%s); page skipped",
+                            n, type(e).__name__)
+                continue
+            except Exception as e:  # fail-safe: never kill the ingest job
+                log.warning("OCR failed on page %d (%s); page skipped",
+                            n, type(e).__name__)
+                continue
+            ocr_page = True
+            printed = None
+        else:
+            blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
+                                          adapter.text_profile)
+            if docling is not None:  # the printed number still comes from PyMuPDF
+                blocks = docling.get(n, [])
         labels, units = block_units([b.text for b in blocks],
                                     adapter.unit_patterns, adapter.unit_lines,
                                     adapter.text_profile, units)
         text = "\n\n".join(b.text for b in blocks)
         if len(text) < 100:
             continue
-        page_type = matter.get(n, {}).get("page_type", "Content")
+        if ocr_page:
+            # The matter scan read the empty page; tag the text OCR found.
+            page_type = heuristic_page_type(text, adapter)
+            ocr_done += 1
+        else:
+            page_type = matter.get(n, {}).get("page_type", "Content")
         for fields in page_chunks(
                 text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                 page_index=page.number, label=page_label(page, printed),
@@ -609,8 +758,14 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                            "content_revision": ref.content_revision,
                            "rules_pack_version": ref.rules_pack_version})
 
+    # Fail-safe: a dead engine on a mostly-scanned book is today's refusal;
+    # a document where OCR did work keeps its text pages.
+    if (ocr_done == 0 and not allow_scanned
+            and share > SCANNED_MAX_SHARE):
+        _refuse_scanned(share)
     return _Parsed(chunks, share, version,
-                   fell_back=parser == "docling" and docling is None)
+                   fell_back=parser == "docling" and docling is None,
+                   warnings=frozenset(warnings))
 
 
 def _judge_matter(doc, sourcebook: str, adapter: DomainAdapter,
@@ -919,7 +1074,8 @@ class IngestResult:
     pages: int | None
     chunks: list[dict]
     # Codes for the UI: PARTLY_SCANNED (some pages are scans/OCR layers),
-    # FEW_TEXT_PAGES (most pages had too little text to index).
+    # FEW_TEXT_PAGES (most pages had too little text to index),
+    # OCR_PAGE_BUDGET (the OCR page cap stopped scanning further pages).
     warnings: tuple[str, ...] = ()
     # Provenance kept in the manifest (P02.M01.S01.T01).
     source_version: str | None = None
@@ -1004,7 +1160,11 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
                     allow_scanned: bool = False,
                     parser: str = DEFAULT_PARSER,
                     ruleset: RulesetRef | None = None,
-                    format: str = "pdf") -> IngestResult:
+                    format: str = "pdf",
+                    ocr_engine: OcrEngine | None = None,
+                    ocr_max_pages: int | None = None,
+                    ocr_dpi: int | None = None,
+                    ocr_max_pixels: int | None = None) -> IngestResult:
     """Parse one explicit-format upload into schema-3 chunks — no global paths,
     nothing written; the caller indexes the result (TZ A2.1).
 
@@ -1014,6 +1174,8 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
     machine during an upload. Cancellable between pages (cancel.check).
     `parser` is one of PARSERS; a Docling failure falls back to PyMuPDF
     and adds the PARSER_FALLBACK warning (parser_version says which ran).
+    ocr_engine is injected by the caller (None -> text-only, as before);
+    ocr_max_pages/ocr_dpi/ocr_max_pixels override the settings budgets.
     Raises UnsupportedFormatError, ScannedPdfError, EmptyDocumentError
     (all ValueError) and ValueError for a bad doc_id, domain or parser.
     """
@@ -1046,7 +1208,9 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
             doc, adapter, system=adapter.id, sourcebook=doc_id, doc_sha=sha,
             chunk_size=chunk_size, chunk_overlap=chunk_overlap,
             allow_scanned=allow_scanned, jev_api_key=None, decision_sink=None,
-            matter_judge=False, parser=parser, ruleset=ruleset)
+            matter_judge=False, parser=parser, ruleset=ruleset,
+            ocr_engine=ocr_engine, ocr_max_pages=ocr_max_pages,
+            ocr_dpi=ocr_dpi, ocr_max_pixels=ocr_max_pixels)
     finally:
         doc.close()
     chunks, share = parsed.chunks, parsed.scanned_share
@@ -1065,6 +1229,7 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
         warnings.append("PARSER_FALLBACK")
     if any(c["screening_status"] == "suspicious" for c in chunks):
         warnings.append("SUSPICIOUS_CONTENT")
+    warnings.extend(sorted(parsed.warnings))
     return IngestResult(doc_id=doc_id, sha256=sha, title=label, pages=pages,
                         chunks=chunks, warnings=tuple(warnings),
                         source_version=sha, parser_version=parsed.parser_version,
@@ -1090,11 +1255,17 @@ def main(argv: list[str] | None = None) -> None:
 
     from .credentials import Credentials
     from .decisions import cli_sink
+    from .ocr import build_default_ocr_engine
     from .settings import get_settings
 
     load_dotenv()
     _logging.basicConfig(level=_logging.INFO, format="%(message)s")
-    parser = argparse.ArgumentParser(description="PDF -> JSONL chunks")
+    parser = argparse.ArgumentParser(
+        description="PDF -> JSONL chunks",
+        epilog="OCR of pages without a text layer is configured with "
+               "BASILISK_OCR_* settings (BASILISK_OCR_ENABLED, "
+               "BASILISK_OCR_MODEL_DIR, BASILISK_OCR_DPI, "
+               "BASILISK_OCR_MAX_PAGES, ...); no flag is needed.")
     parser.add_argument("pdf", help="path to the PDF")
     parser.add_argument("--source-id", required=True,
                         help="short book id, e.g. mybook (lowercase, -, _)")
@@ -1127,8 +1298,10 @@ def main(argv: list[str] | None = None) -> None:
                              rules_pack_version=args.rules_pack_version)
     except ValueError as e:
         parser.error(str(e))
+    settings = get_settings()
     out = (Path(args.out) if args.out else
-           get_settings().processed_dir / f"{args.source_id}.jsonl")
+           settings.processed_dir / f"{args.source_id}.jsonl")
+    ocr_engine = build_default_ocr_engine(settings)
     try:
         chunks = parse_pdf(args.pdf, system=domain, sourcebook=args.source_id,
                            allow_scanned=args.allow_scanned,
@@ -1136,9 +1309,13 @@ def main(argv: list[str] | None = None) -> None:
                                         if args.jev_matter else None),
                            decision_sink=cli_sink(),
                            matter_judge=args.jev_matter,
-                           parser=args.parser, ruleset=ruleset)
+                           parser=args.parser, ruleset=ruleset,
+                           ocr_engine=ocr_engine)
     except ScannedPdfError as e:
         raise SystemExit(f"ingest refused: {e}") from None
+    finally:
+        if ocr_engine is not None:
+            ocr_engine.close()
     save_jsonl(chunks, out)
 
 

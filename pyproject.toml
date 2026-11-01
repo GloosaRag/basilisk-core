@@ -37,6 +37,15 @@ migrate = ["chromadb>=0.5"]
 docling = [
     "docling>=2.145",
 ]
+# Page-level OCR for scans (`pip install basilisk[ocr]`). Lazy imports keep
+# onnx/cv2/numpy out of a plain install (ocr.py, ocr_sandbox.py). Headless
+# opencv <4.12 because 4.12+ needs numpy>=2 (docs/adr/0003-numpy-pin.md).
+ocr = [
+    "rapidocr==3.10.0",
+    "onnxruntime==1.31.1",
+    "opencv-python-headless==4.11.0.86",
+    "numpy<2",
+]
 
 [project.scripts]
 basilisk = "basilisk.cli:run"
@@ -125,6 +134,8 @@ files = [
     "src/basilisk/embedding.py",
     "src/basilisk/enrichment.py",
     "src/basilisk/source_guides.py",
+    "src/basilisk/ocr.py",
+    "src/basilisk/ocr_sandbox.py",
 ]
 # Imports from not-yet-strict modules are checked at their call sites only.
 follow_imports = "silent"
@@ -133,5 +144,6 @@ follow_imports = "silent"
 module = ["chromadb.*", "rank_bm25.*", "fast_langdetect.*", "stopwordsiso.*",
           "pymupdf.*", "typesafe_sdk.*", "sentence_transformers.*",
           "transformers.*", "model2vec.*", "langchain_text_splitters.*",
-          "huggingface_hub.*", "docling.*"]
+          "huggingface_hub.*", "docling.*", "rapidocr", "rapidocr.*",
+          "onnxruntime", "onnxruntime.*", "cv2", "cv2.*"]
 ignore_missing_imports = true
