@@ -24,9 +24,17 @@ SCAN_LINES = (
                 (0.0, 24.0, 10.0, 34.0)),
 )
 
+# Same text with engine scores: high enough to pass the OCR quality gate.
+SCORED_LINES = tuple(
+    ocr.OcrLine(line.text, line.bbox, 0.93) for line in SCAN_LINES)
+LOW_LINES = tuple(
+    ocr.OcrLine(line.text, line.bbox, 0.50) for line in SCAN_LINES)
+
 
 class FakeEngine:
     """One recognize() call per page; no model, no network."""
+
+    engine_info = ("fake", "1.0")
 
     def __init__(self, lines=SCAN_LINES, error: Exception | None = None):
         self.lines = lines
@@ -97,6 +105,8 @@ class MixedPdfRoutingTest(unittest.TestCase):
         self.assertEqual(text_ocr, text_plain)  # old path, byte for byte
         self.assertTrue(any(c["page"] == 1 for c in res.chunks))
         self.assertEqual({c["page"] for c in res.chunks}, {0, 1})
+        self.assertTrue(all(c["ocr"] is False
+                            for c in res.chunks if c["page"] == 0))
         for chunk in (c for c in res.chunks if c["page"] == 1):
             self.assertEqual(chunk["schema"], ingest.CHUNK_SCHEMA)
             self.assertEqual(chunk["bbox_convention"], ingest.BBOX_CONVENTION)
@@ -127,6 +137,7 @@ class MixedPdfRoutingTest(unittest.TestCase):
         self.assertIn("Grappl1ng", joined_ocr)
         self.assertEqual(joined_ocr.count("Grappl1ng"),
                          joined_plain.count("Grappl1ng"))
+        self.assertTrue(all(c["ocr"] is False for c in res.chunks))
 
     def test_rotated_page_bbox_lands_in_page_rect(self):
         data = mixed_pdf(images=1, rotation=90)
@@ -145,6 +156,53 @@ class MixedPdfRoutingTest(unittest.TestCase):
                 self.assertGreaterEqual(y0, -0.5)
                 self.assertLessEqual(x1, rect.width + 0.5)
                 self.assertLessEqual(y1, rect.height + 0.5)
+
+
+class OcrProvenanceTest(unittest.TestCase):
+    """OCR chunks carry the engine, version, scores and quality (T02)."""
+
+    def _scan(self, lines):
+        return ingest.ingest_document(
+            mixed_pdf(text_pages=0, images=1), domain="dnd-5e",
+            doc_id="prov", ocr_engine=FakeEngine(lines=lines))
+
+    def test_high_scores_carry_every_ocr_field(self):
+        res = self._scan(SCORED_LINES)
+        self.assertEqual((res.ocr_pages, res.ocr_low_quality_pages), (1, 0))
+        self.assertNotIn("OCR_LOW_QUALITY", res.warnings)
+        self.assertTrue(res.chunks)
+        for chunk in res.chunks:
+            self.assertIs(chunk["ocr"], True)
+            self.assertEqual(chunk["ocr_engine"], "fake")
+            self.assertEqual(chunk["ocr_engine_version"], "1.0")
+            self.assertIsNotNone(chunk["ocr_confidence"])
+            self.assertEqual(chunk["ocr_quality"], "high")
+            self.assertEqual(chunk["ocr_lines"], 3)
+            self.assertEqual(chunk["ocr_lang"], ocr.OCR_LANG)
+
+    def test_low_scores_add_one_warning_and_count_the_page(self):
+        res = self._scan(LOW_LINES)
+        self.assertEqual((res.ocr_pages, res.ocr_low_quality_pages), (1, 1))
+        self.assertIn("OCR_LOW_QUALITY", res.warnings)
+        self.assertEqual({c["ocr_quality"] for c in res.chunks}, {"low"})
+
+    def test_no_scores_leave_confidence_and_quality_none(self):
+        res = self._scan(SCAN_LINES)
+        self.assertEqual((res.ocr_pages, res.ocr_low_quality_pages), (1, 0))
+        for chunk in res.chunks:
+            self.assertIsNone(chunk["ocr_confidence"])
+            self.assertIsNone(chunk["ocr_quality"])
+            self.assertEqual(chunk["ocr"], True)
+
+    def test_text_page_is_not_ocr(self):
+        res = ingest.ingest_document(
+            mixed_pdf(text_pages=1, images=1), domain="dnd-5e",
+            doc_id="plain", ocr_engine=FakeEngine(lines=SCORED_LINES))
+        text_chunks = [c for c in res.chunks if c["page"] == 0]
+        self.assertTrue(text_chunks)
+        for chunk in text_chunks:
+            self.assertIs(chunk["ocr"], False)
+            self.assertNotIn("ocr_engine", chunk)
 
 
 class OcrRenderBudgetTest(unittest.TestCase):

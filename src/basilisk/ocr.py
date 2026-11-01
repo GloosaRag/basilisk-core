@@ -14,16 +14,29 @@ undoes exactly that, producing the ``pdf_points_top_left`` frame that
 
 from __future__ import annotations
 
+import importlib.metadata
 import importlib.util
 import logging
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
     from .settings import Settings
 
 log = logging.getLogger(__name__)
+
+# Provenance written beside every OCR chunk (P02.M02.S02.T02). The quality
+# thresholds are the ingest policy the index manifest pins, so a different
+# profile produces a new index revision.
+OCR_ENGINE = "rapidocr"
+OCR_LANG = "eslav"
+OCR_LOW_SCORE = 0.60
+OCR_LOW_MEAN = 0.75
+OCR_HIGH_MEAN = 0.85
+OCR_LOW_SHARE = 0.20
+OCR_HIGH_LOW_SHARE = 0.05
+OCR_MIN_CHARS = 40
 
 Point = tuple[float, float]
 BBox = tuple[float, float, float, float]
@@ -54,8 +67,25 @@ class OcrLine:
     confidence: float | None = None
 
 
+@dataclass(frozen=True)
+class OcrQuality:
+    """Quality of one OCR page, derived from the engine's line scores.
+
+    ``confidence``/``quality`` are None when the engine reported no scores:
+    an unknown confidence is never invented.
+    """
+
+    confidence: float | None
+    quality: Literal["high", "medium", "low"] | None
+    lines: int
+
+
 class OcrEngine(Protocol):
-    """Injected engine seam; one instance per document, reused per page."""
+    """Injected engine seam; one instance per document, reused per page.
+
+    An engine may also expose ``engine_info: tuple[str, str] | None``
+    (name, version); it is optional and read with getattr.
+    """
 
     def recognize(self, frame: bytes) -> list[OcrLine]:
         """OCR one encoded page image (PNG bytes)."""
@@ -76,6 +106,49 @@ def ocr_available() -> bool:
         return importlib.util.find_spec("rapidocr") is not None
     except (ImportError, ValueError):
         return False
+
+
+def ocr_engine_version() -> str | None:
+    """Installed rapidocr version, or None when it is not installed. Pure.
+
+    importlib.metadata never imports the package, so onnxruntime and cv2 stay
+    out of the core process.
+    """
+    try:
+        return importlib.metadata.version("rapidocr")
+    except Exception:
+        return None
+
+
+def ocr_quality(lines: Iterable[OcrLine], text: str) -> OcrQuality:
+    """Quality of one OCR page from its line scores and text. Pure.
+
+    Only scored lines take part. ``confidence`` is the score mean weighted by
+    line length (unweighted when every text is empty); ``low_share`` is the
+    share of scored lines below OCR_LOW_SCORE. No scores at all means no
+    confidence and no quality: it is never invented.
+    """
+    line_list = list(lines)
+    count = sum(1 for line in line_list if line.text.strip())
+    scored = [line for line in line_list if line.confidence is not None]
+    if not scored:
+        return OcrQuality(confidence=None, quality=None, lines=count)
+    weights = [len(line.text) for line in scored]
+    total = sum(weights)
+    scores = [line.confidence for line in scored
+              if line.confidence is not None]
+    mean = (sum(s * w for s, w in zip(scores, weights, strict=True)) / total
+            if total else sum(scores) / len(scores))
+    confidence = round(mean, 4)
+    low_share = sum(score < OCR_LOW_SCORE for score in scores) / len(scores)
+    if (mean < OCR_LOW_MEAN or low_share > OCR_LOW_SHARE
+            or len(text.strip()) < OCR_MIN_CHARS):
+        quality: Literal["high", "medium", "low"] = "low"
+    elif mean >= OCR_HIGH_MEAN and low_share <= OCR_HIGH_LOW_SHARE:
+        quality = "high"
+    else:
+        quality = "medium"
+    return OcrQuality(confidence=confidence, quality=quality, lines=count)
 
 
 def build_default_ocr_engine(settings: Settings) -> OcrEngine | None:

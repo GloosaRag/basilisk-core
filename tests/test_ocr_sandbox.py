@@ -61,7 +61,8 @@ while True:
     if size == 0:
         break
     data = sys.stdin.buffer.read(size)
-    out = {"page": page, "ok": True, "lines": [
+    out = {"page": page, "ok": True, "engine": "rapidocr",
+           "version": "9.9.9", "lines": [
         {"text": str(len(data)), "bbox_px": [1, 2, 3, 4], "score": 0.75},
         {"text": "no-score", "bbox_px": [5, 6, 7, 8], "score": None},
     ]}
@@ -244,6 +245,7 @@ class ProtocolTest(unittest.TestCase):
             self.assertEqual(lines[0].bbox, (1.0, 2.0, 3.0, 4.0))
             self.assertAlmostEqual(lines[0].confidence, 0.75)
             self.assertIsNone(lines[1].confidence)
+            self.assertEqual(engine.engine_info, ("rapidocr", "9.9.9"))
             # The second frame reuses the same child and gets a new ordinal.
             self.assertEqual(engine.recognize(b"xy")[0].text, "2")
         finally:
@@ -272,6 +274,9 @@ class ProtocolTest(unittest.TestCase):
         reply = ocr_sandbox._recognize(_FakeEngine(), b"x", 4)
         self.assertEqual(reply["page"], 4)
         self.assertTrue(reply["ok"])
+        # The child names its engine and its installed version.
+        self.assertEqual(reply["engine"], "rapidocr")
+        self.assertEqual(reply["version"], ocr.ocr_engine_version())
 
     def test_recognize_turns_an_engine_error_into_a_code(self):
         self.assertEqual(

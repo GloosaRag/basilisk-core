@@ -38,7 +38,14 @@ import time
 from collections.abc import Sequence
 from typing import IO, Any, BinaryIO
 
-from basilisk.ocr import OcrError, OcrLine, OcrTimeout, OcrUnavailable
+from basilisk.ocr import (
+    OCR_ENGINE,
+    OcrError,
+    OcrLine,
+    OcrTimeout,
+    OcrUnavailable,
+    ocr_engine_version,
+)
 
 log = logging.getLogger(__name__)
 
@@ -229,7 +236,8 @@ def _recognize(engine: Any, frame: bytes, page: int) -> dict[str, Any]:
     """One page -> one protocol reply. Never raises for engine errors."""
     try:
         out = engine(frame, use_cls=False)
-        return {"page": page, "ok": True, "lines": _output_lines(out)}
+        return {"page": page, "ok": True, "lines": _output_lines(out),
+                "engine": OCR_ENGINE, "version": ocr_engine_version()}
     except Exception:
         return {"page": page, "ok": False, "code": _ERROR}
 
@@ -330,6 +338,8 @@ class SandboxOcrEngine:
         self.memory_mb = memory_mb
         self._command = list(command) if command else [
             sys.executable, "-I", "-m", "basilisk.ocr_sandbox"]
+        # (name, version) the child reported; None until a page succeeds.
+        self.engine_info: tuple[str, str] | None = None
         self._proc: subprocess.Popen[bytes] | None = None
         self._replies: queue.Queue[bytes | None] | None = None
         self._next_page = 0
@@ -465,6 +475,10 @@ class SandboxOcrEngine:
                 self._kill()
                 raise OcrSandboxError(
                     "OCR child sent invalid lines") from None
+            engine, version = data.get("engine"), data.get("version")
+            if (isinstance(engine, str) and engine
+                    and isinstance(version, str) and version):
+                self.engine_info = (engine, version)
             self._next_page = expected + 1
             return lines
         if data.get("code") == _UNAVAILABLE:

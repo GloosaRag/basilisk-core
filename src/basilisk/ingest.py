@@ -27,10 +27,15 @@ import pymupdf
 from . import cancel
 from .domain import DomainAdapter, TextProfile, UnitPattern, resolve_adapter
 from .ocr import (
+    OCR_ENGINE,
+    OCR_LANG,
     OcrEngine,
     OcrError,
+    OcrQuality,
     OcrUnavailable,
+    ocr_engine_version,
     ocr_lines_to_blocks,
+    ocr_quality,
 )
 from .rulesets import RulesetRef
 from .screening import screen_text, screening_metadata
@@ -496,14 +501,16 @@ def _render_page(page, dpi: int, max_pixels: int) -> pymupdf.Pixmap:
 
 
 def _ocr_page_blocks(page, engine: OcrEngine, *, dpi: int,
-                     max_pixels: int) -> list[PageBlock]:
+                     max_pixels: int) -> tuple[list[PageBlock], OcrQuality]:
     """OCR one image-only page into PageBlocks (engine errors propagate)."""
     pix = _render_page(page, dpi, max_pixels)
     lines = engine.recognize(pix.tobytes("png"))
     pairs = ocr_lines_to_blocks(
         lines, (pix.width, pix.height),
         (page.rect.width, page.rect.height))
-    return [PageBlock(text, bbox) for text, bbox in pairs]
+    blocks = [PageBlock(text, bbox) for text, bbox in pairs]
+    text = "\n\n".join(block.text for block in blocks)
+    return blocks, ocr_quality(lines, text)
 
 
 def parse_pdf(path: str | Path, system: str, sourcebook: str,
@@ -608,6 +615,10 @@ class _Parsed:
     fell_back: bool = False
     # OCR page-budget warning codes (P02.M02.S02.T01).
     warnings: frozenset[str] = frozenset()
+    # OCR provenance (P02.M02.S02.T02): pages recognized, and how many of
+    # them came back low quality.
+    ocr_pages: int = 0
+    ocr_low_quality_pages: int = 0
 
 
 def _docling_blocks(doc, keep_hyphen, profile: TextProfile | None
@@ -686,9 +697,19 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
     docling, version = (_docling_blocks(doc, keep_hyphen, adapter.text_profile)
                         if parser == "docling" else (None, PARSER_VERSION))
 
+    # One engine identity per document; a fake or old engine without
+    # engine_info still reports the package it stands in for.
+    engine_info = (getattr(ocr_engine, "engine_info", None)
+                   if ocr_engine is not None else None)
+    if ocr_engine is not None and engine_info is None:
+        engine_info = (OCR_ENGINE, ocr_engine_version())
+    ocr_engine_name, ocr_version = engine_info or (None, None)
+
     chunks: list[dict] = []
     ocr_calls = 0
     ocr_done = 0
+    ocr_pages = 0
+    ocr_low_quality_pages = 0
     stop_ocr = False
     budget_warned = False
     units = UnitState()
@@ -699,6 +720,7 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
         if kind == "empty":
             continue
         ocr_page = False
+        quality: OcrQuality | None = None
         if kind == "image" and ocr_engine is not None:
             if stop_ocr:
                 continue
@@ -712,8 +734,8 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                 continue
             ocr_calls += 1
             try:
-                blocks = _ocr_page_blocks(page, ocr_engine, dpi=dpi,
-                                          max_pixels=max_pixels)
+                blocks, quality = _ocr_page_blocks(
+                    page, ocr_engine, dpi=dpi, max_pixels=max_pixels)
             except OcrUnavailable as e:
                 log.warning("OCR unavailable (%s); scan pages are skipped",
                             type(e).__name__)
@@ -728,6 +750,10 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
                             n, type(e).__name__)
                 continue
             ocr_page = True
+            ocr_pages += 1
+            if quality.quality == "low":
+                ocr_low_quality_pages += 1
+                warnings.add("OCR_LOW_QUALITY")
             printed = None
         else:
             blocks, printed = page_blocks(page, drop_keys, keep_hyphen,
@@ -744,15 +770,23 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
             # The matter scan read the empty page; tag the text OCR found.
             page_type = heuristic_page_type(text, adapter)
             ocr_done += 1
+            ocr_fields: dict = {
+                "ocr": True, "ocr_engine": ocr_engine_name,
+                "ocr_engine_version": ocr_version,
+                "ocr_confidence": quality.confidence if quality else None,
+                "ocr_quality": quality.quality if quality else None,
+                "ocr_lines": quality.lines if quality else 0,
+                "ocr_lang": OCR_LANG}
         else:
             page_type = matter.get(n, {}).get("page_type", "Content")
+            ocr_fields = {"ocr": False}
         for fields in page_chunks(
                 text, blocks, doc_id=sourcebook, doc_sha256=doc_sha,
                 page_index=page.number, label=page_label(page, printed),
                 chunk_size=chunk_size, chunk_overlap=chunk_overlap,
                 profile=adapter.text_profile, edition=ref.edition,
                 parser_version=version, block_labels=labels):
-            chunks.append({**fields, "system": system,
+            chunks.append({**fields, **ocr_fields, "system": system,
                            "sourcebook": sourcebook,
                            "page": page.number, "page_type": page_type,
                            "content_revision": ref.content_revision,
@@ -765,7 +799,9 @@ def _parse_doc(doc, adapter: DomainAdapter, *, system: str, sourcebook: str,
         _refuse_scanned(share)
     return _Parsed(chunks, share, version,
                    fell_back=parser == "docling" and docling is None,
-                   warnings=frozenset(warnings))
+                   warnings=frozenset(warnings),
+                   ocr_pages=ocr_pages,
+                   ocr_low_quality_pages=ocr_low_quality_pages)
 
 
 def _judge_matter(doc, sourcebook: str, adapter: DomainAdapter,
@@ -1085,6 +1121,9 @@ class IngestResult:
     content_revision: str | None = None
     rules_pack_version: str | None = None
     format: str = "pdf"
+    # OCR provenance (P02.M02.S02.T02): 0 when no page was OCRed.
+    ocr_pages: int = 0
+    ocr_low_quality_pages: int = 0
 
 
 def _ingest_pageless(data: bytes, *, format, domain: str, doc_id: str,
@@ -1236,7 +1275,9 @@ def ingest_document(source: bytes | str | Path, *, domain: str | None,
                         chunker_version=chunker_version(chunk_size, chunk_overlap),
                         edition=ruleset.edition if ruleset else None,
                         content_revision=ruleset.content_revision if ruleset else None,
-                        rules_pack_version=ruleset.rules_pack_version if ruleset else None)
+                        rules_pack_version=ruleset.rules_pack_version if ruleset else None,
+                        ocr_pages=parsed.ocr_pages,
+                        ocr_low_quality_pages=parsed.ocr_low_quality_pages)
 
 
 def main(argv: list[str] | None = None) -> None:

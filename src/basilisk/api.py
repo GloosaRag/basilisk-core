@@ -360,6 +360,13 @@ class Hit(_Model):
     line_start: int | None = None
     line_end: int | None = None
     locator: str | None = None
+    # OCR provenance (P02.M02.S02.T02): False/None for text pages.
+    ocr: bool = False
+    ocr_engine: str | None = None
+    ocr_engine_version: str | None = None
+    ocr_confidence: float | None = None
+    ocr_quality: str | None = None
+    ocr_lang: str | None = None
     score: float
 
 
@@ -506,6 +513,24 @@ class Citation(_Model):
     line_start: int | None = None
     line_end: int | None = None
     locator: str | None = None
+    # OCR provenance (P02.M02.S02.T02): additive optional fields.
+    ocr: bool = False
+    ocr_engine: str | None = None
+    ocr_engine_version: str | None = None
+    ocr_confidence: float | None = None
+    ocr_quality: str | None = None
+    ocr_lang: str | None = None
+
+
+class CitationNotice(_Model):
+    """A warning about a cited passage that survived resolution, e.g. a
+    page recognized by OCR whose text may contain errors."""
+
+    code: str
+    source_id: str
+    page_label: str | None
+    chunk_id: str | None
+    message: str
 
 
 class AskResult(SearchResult):
@@ -523,6 +548,7 @@ class AskResult(SearchResult):
     # that match none of them (a page the model made up).
     citations: list[Citation] = Field(default_factory=list)
     invalid_citations: list[str] = Field(default_factory=list)
+    notices: list[CitationNotice] = Field(default_factory=list)
 
 
 class BriefResult(_Model):
@@ -537,6 +563,7 @@ class BriefResult(_Model):
     abstained: bool = False  # no passage: fixed refusal, no provider call
     citations: list[Citation] = Field(default_factory=list)
     invalid_citations: list[str] = Field(default_factory=list)
+    notices: list[CitationNotice] = Field(default_factory=list)
     diagnostics: Diagnostics | None = None
 
 
@@ -658,6 +685,9 @@ class DocumentInfo(_Model):
     content_revision: str | None = None
     rules_pack_version: str | None = None
     format: DocumentFormat = "pdf"
+    # OCR provenance (P02.M02.S02.T02): 0 for old manifests.
+    ocr_pages: int = 0
+    ocr_low_quality_pages: int = 0
     acl_scope: str | None = None
 
 
@@ -782,14 +812,30 @@ def _citation(c: citations.Citation) -> Citation:
                     rules_pack_version=c.rules_pack_version,
                     bbox_convention=c.bbox_convention,
                     acl_scope=c.acl_scope, line_start=c.line_start,
-                    line_end=c.line_end, locator=c.locator)
+                    line_end=c.line_end, locator=c.locator,
+                    ocr=c.ocr, ocr_engine=c.ocr_engine,
+                    ocr_engine_version=c.ocr_engine_version,
+                    ocr_confidence=c.ocr_confidence, ocr_quality=c.ocr_quality,
+                    ocr_lang=c.ocr_lang)
+
+
+def _notices(resolved: list[Citation]) -> list[CitationNotice]:
+    """One OCR warning per cited low-quality passage. Pure."""
+    return [CitationNotice(
+        code="OCR_LOW_QUALITY", source_id=c.source_id,
+        page_label=c.page_label, chunk_id=c.chunk_id,
+        message=(f"Page {c.page_label} of {c.title} was recognized by OCR; "
+                 "text may contain errors."))
+        for c in resolved if c.ocr_quality == "low"]
 
 
 def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
     found, invalid = citations.resolve(answer, used)
-    return {"citations": [_citation(c) for c in found],
+    resolved = [_citation(c) for c in found]
+    return {"citations": resolved,
             "invalid_citations": invalid,
-            "not_found": citations.says_not_found(answer)}
+            "not_found": citations.says_not_found(answer),
+            "notices": _notices(resolved)}
 
 
 def _plain(value: Any) -> Any:
@@ -856,6 +902,8 @@ def _document_info(d: Any) -> DocumentInfo:
         content_revision=getattr(d, "content_revision", None),
         rules_pack_version=getattr(d, "rules_pack_version", None),
         format=getattr(d, "format", "pdf"),
+        ocr_pages=getattr(d, "ocr_pages", 0),
+        ocr_low_quality_pages=getattr(d, "ocr_low_quality_pages", 0),
         acl_scope=("library" if d.notebook is None
                    else f"notebook:{d.notebook}"))
 
@@ -1006,6 +1054,12 @@ def _hit(h: dict[str, Any]) -> Hit:
                rules_pack_version=meta.get("rules_pack_version"),
                line_start=meta.get("line_start"), line_end=meta.get("line_end"),
                locator=meta.get("locator"),
+               ocr=bool(meta.get("ocr", False)),
+               ocr_engine=meta.get("ocr_engine"),
+               ocr_engine_version=meta.get("ocr_engine_version"),
+               ocr_confidence=meta.get("ocr_confidence"),
+               ocr_quality=meta.get("ocr_quality"),
+               ocr_lang=meta.get("ocr_lang"),
                score=float(h.get("score") or 0.0))
 
 
@@ -2009,7 +2063,10 @@ class RagEngine:
                       "edition": parsed.edition,
                       "content_revision": parsed.content_revision,
                       "rules_pack_version": parsed.rules_pack_version,
-                      "format": parsed.format, **metadata.index_fields()})
+                      "format": parsed.format,
+                      "ocr_pages": parsed.ocr_pages,
+                      "ocr_low_quality_pages": parsed.ocr_low_quality_pages,
+                      **metadata.index_fields()})
         check_write()
         if context.corpus.sources is not None and doc.doc_id not in context.corpus.sources:
             raise AccessRevokedError("indexed source is outside the current grant")

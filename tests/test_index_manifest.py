@@ -12,7 +12,7 @@ import types
 import unittest
 from unittest import mock
 
-from basilisk import index, ingest, store
+from basilisk import index, ingest, ocr, store
 from basilisk.store import MANIFEST_FORMAT, Row
 from tests.test_incremental_index import doc_chunks
 from tests.test_store import DIM, DataDirCase, fake_encode
@@ -69,6 +69,13 @@ class ManifestPayloadTest(unittest.TestCase):
             "tokenizer": "intfloat/multilingual-e5-small",
             "backend": "sentence-transformers", "normalization": "l2",
             "query_prefix": index.E5_QUERY_PREFIX})
+        self.assertEqual(m["ocr"], {
+            "engine": ocr.OCR_ENGINE, "lang": ocr.OCR_LANG,
+            "version": ocr.ocr_engine_version(), "dpi": 300,
+            "low_score": ocr.OCR_LOW_SCORE, "low_mean": ocr.OCR_LOW_MEAN,
+            "high_mean": ocr.OCR_HIGH_MEAN, "low_share": ocr.OCR_LOW_SHARE,
+            "high_low_share": ocr.OCR_HIGH_LOW_SHARE,
+            "min_chars": ocr.OCR_MIN_CHARS})
 
     def test_no_rows_mean_empty_hashes(self):
         m = make_manifest(rows=None)
@@ -134,6 +141,7 @@ class IndexManifestIdTest(unittest.TestCase):
         changed = {
             "parser": lambda c: c["parser"].__setitem__("version", "other-parser"),
             "chunker": lambda c: c["chunker"].__setitem__("version", "chars-1-0"),
+            "ocr": lambda c: c["ocr"].__setitem__("engine", "other-ocr"),
             "chunk_schema": lambda c: c.__setitem__("chunk_schema", 99),
         }
         for name, mutate in changed.items():
