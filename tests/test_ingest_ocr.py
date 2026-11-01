@@ -10,7 +10,11 @@ from unittest import mock
 import pymupdf
 
 from basilisk import ingest, ocr
-from basilisk.ingest import ScannedPdfError
+from basilisk.ingest import (
+    EmptyDocumentError,
+    ScannedPdfError,
+    UnsupportedFormatError,
+)
 
 RULE = ("A creature that is grappled has its speed reduced to zero, and it "
         "can use its action to escape the grapple with an Athletics check. ")
@@ -247,6 +251,66 @@ class OcrBudgetTest(unittest.TestCase):
         self.assertIn("OCR_PAGE_BUDGET", res.warnings)
         self.assertEqual(
             sum("budget" in line for line in logs.output), 1)
+
+    def test_strict_budget_refuses_the_whole_document(self):
+        data = mixed_pdf(images=2)
+        engine = FakeEngine()
+        with self.assertRaises(ocr.OcrBudgetExceeded) as cm:
+            ingest.ingest_document(
+                data, domain="dnd-5e", doc_id="strict",
+                ocr_engine=engine, ocr_max_pages=1,
+                strict_ocr_budget=True)
+        self.assertIn("OCR page budget (1) exceeded", str(cm.exception))
+        self.assertEqual(engine.calls, 1)
+
+
+class MalformedPdfTest(unittest.TestCase):
+    """Damaged or locked bytes fail cleanly; a bad page never kills the rest."""
+
+    def test_truncated_random_and_encrypted_pdfs_are_refused(self):
+        valid = mixed_pdf(text_pages=1)
+        doc = pymupdf.open()
+        try:
+            page = doc.new_page()
+            page.insert_textbox(pymupdf.Rect(50, 50, 550, 750), RULE * 4,
+                                fontsize=9)
+            locked = doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256,
+                                 user_pw="secret", owner_pw="secret")
+        finally:
+            doc.close()
+        cases = {
+            "truncated": valid[:len(valid) // 2],
+            "random": bytes(range(256)) * 4,
+            "encrypted": locked,
+        }
+        for name, data in cases.items():
+            with self.subTest(name=name), self.assertRaises(
+                    (UnsupportedFormatError, EmptyDocumentError)):
+                ingest.ingest_document(data, domain="dnd-5e", doc_id="bad")
+
+    def test_corrupt_image_page_keeps_text_pages(self):
+        data = mixed_pdf(text_pages=2, images=1)
+        engine = FakeEngine(error=ocr.OcrError("corrupt image"))
+        with self.assertLogs("basilisk.ingest", level="WARNING"):
+            res = ingest.ingest_document(data, domain="dnd-5e",
+                                         doc_id="corrupt", ocr_engine=engine)
+        self.assertEqual(engine.calls, 1)
+        self.assertEqual({c["page"] for c in res.chunks}, {0, 1})
+
+
+class IdempotentRetryTest(unittest.TestCase):
+    def test_repeat_ingest_keeps_chunk_ids_and_ocr_counters(self):
+        data = mixed_pdf(text_pages=1, images=2)
+        engine = FakeEngine()
+        first = ingest.ingest_document(data, domain="dnd-5e", doc_id="idem",
+                                       ocr_engine=engine)
+        second = ingest.ingest_document(data, domain="dnd-5e", doc_id="idem",
+                                        ocr_engine=engine)
+        self.assertEqual([c["chunk_id"] for c in first.chunks],
+                         [c["chunk_id"] for c in second.chunks])
+        self.assertEqual((first.ocr_pages, first.ocr_low_quality_pages),
+                         (second.ocr_pages, second.ocr_low_quality_pages))
+        self.assertEqual((first.ocr_pages, first.ocr_low_quality_pages), (2, 0))
 
 
 class OcrDegradeTest(unittest.TestCase):

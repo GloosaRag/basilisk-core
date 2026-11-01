@@ -192,6 +192,12 @@ class ScannedDocumentError(BasiliskError, ValueError):
     code = "SCANNED_DOCUMENT"
 
 
+class OcrBudgetError(BasiliskError):
+    """The upload needs more OCR pages than the configured budget."""
+
+    code = "OCR_PAGE_LIMIT"
+
+
 class EmptyDocumentError(BasiliskError, ValueError):
     code = "EMPTY_DOCUMENT"
 
@@ -1021,6 +1027,7 @@ def _ingest_errors() -> Iterator[None]:
     """Core failures of ingest/delete -> facade error codes."""
     from .ingest import EmptyDocumentError as NoText
     from .ingest import ScannedPdfError, UnsupportedFormatError
+    from .ocr import OcrBudgetExceeded
 
     try:
         yield
@@ -1034,6 +1041,8 @@ def _ingest_errors() -> Iterator[None]:
         raise UnsupportedDocumentError(str(e)) from None
     except ScannedPdfError as e:
         raise ScannedDocumentError(str(e)) from None
+    except OcrBudgetExceeded as e:
+        raise OcrBudgetError(str(e)) from None
     except NoText as e:
         raise EmptyDocumentError(str(e)) from None
     except IndexFormatError as e:
@@ -2040,7 +2049,8 @@ class RagEngine:
                                          ocr_engine=ocr_engine,
                                          ocr_dpi=settings.ocr_dpi,
                                          ocr_max_pixels=settings.ocr_max_pixels,
-                                         ocr_max_pages=settings.ocr_max_pages)
+                                         ocr_max_pages=settings.ocr_max_pages,
+                                         strict_ocr_budget=settings.ocr_strict_budget)
         finally:
             # Owned here: the child process must die with this upload,
             # including on a timeout, cancellation or parse error.

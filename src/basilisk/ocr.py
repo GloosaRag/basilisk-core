@@ -58,6 +58,10 @@ class OcrTimeout(OcrError):
     """The OCR child did not answer within the page deadline."""
 
 
+class OcrBudgetExceeded(OcrError):
+    """The document needs more OCR pages than its configured budget."""
+
+
 @dataclass(frozen=True)
 class OcrLine:
     """One recognized line, in SOURCE-IMAGE pixels (top-left, y down)."""

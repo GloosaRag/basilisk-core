@@ -63,7 +63,7 @@ class OcrSeamTest(unittest.TestCase):
             self.assertFalse(ocr.ocr_available())
 
     def test_error_types_are_recoverable(self):
-        for exc in (ocr.OcrUnavailable, ocr.OcrTimeout):
+        for exc in (ocr.OcrUnavailable, ocr.OcrTimeout, ocr.OcrBudgetExceeded):
             self.assertTrue(issubclass(exc, ocr.OcrError))
         self.assertTrue(issubclass(ocr.OcrError, RuntimeError))
 
