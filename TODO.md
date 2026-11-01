@@ -131,7 +131,7 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `DONE` | #2 compound hyphens kept (Word `-\xad‐‑` run -> `-`, junk in
   754 chunks -> 0; `hyphen_vocab` for lone ASCII `-` at breaks)
 - `DONE` | #4 scanned/OCR-layer PDFs refused (`ScannedPdfError`,
-  `--allow-scanned`)
+  `--allow-scanned`) — guard kept; selective OCR added 2026-11-01, below
 - `DONE` | #9 debug panel fields (`query_lang`, `intent_confidence`,
   `gate_summary`) · #10 pre-warm logs + `/health` per-pair details ·
   #11 closed (criterion lived outside the repo)
@@ -177,6 +177,17 @@ Architecture ideas live in `ARCHITECTURE.md`.
   worker, conversations on these calls (frontend waits for the new design)
 - `DONE` | Conversation history (A7.4): follow-up rewrite for retrieval,
   last turns in the answer prompt; empty history = unchanged prompt
+
+## Done: selective OCR for image-only pages ✅ (2026-11-01, P02.M02.S02.T01 / #55)
+
+- `DONE` | `text` pages keep the old path; hidden OCR layers are reused
+  and never re-OCR'd; `empty` pages are skipped; only `image` pages are
+  OCR candidates when the optional `ocr` extra + seeded eslav model exist
+- `DONE` | Sandboxed child (`python -I -m basilisk.ocr_sandbox`), rlimits,
+  no network/writes, per-page deadline; page/DPI/pixel/time/CPU/RAM
+  budgets via `BASILISK_OCR_*`; no engine -> old `ScannedPdfError` guard
+- `TODO` | Real OCR quality run (seed models + a real scan) and server pin
+  bump; T02 / #56 and T03 / #57 are the follow-ups below
 
 ## Next
 
@@ -265,6 +276,13 @@ Architecture ideas live in `ARCHITECTURE.md`.
   explicit comparison and no-generation refusal for empty rules evidence.
   Legacy/general retrieval is preserved; existing sources need verified
   metadata before they participate in rules mode.
+
+- `TODO` | T02 / #56 — OCR provenance + quality: mark chunks `ocr=true`,
+  record engine/version and per-line confidence, surface quality in UI /
+  Rules QA; no chunk-schema change until the contract is agreed
+- `TODO` | T03 / #57 — OCR benchmark + hardening: page/time/CPU/RAM
+  benchmark (including `max_side_len` 2000 vs 3000), malformed-PDF fault
+  tests, quota/reservation, crash-resume without duplicate chunks
 - `TODO` | Decide on `evals/baseline.json` after the ingest cleanup (hyb
   Fireball UA entries) — maintainer call, see KNOWN_ISSUES #14
 - `DONE` | P02.M03.S01.T02: immutable versioned per-adapter glossary,

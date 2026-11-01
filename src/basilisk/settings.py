@@ -29,6 +29,17 @@ Env vars (all optional):
   BASILISK_INGEST_PROFILE   baseline (default: PyMuPDF, 800/120) | experimental
                           (lets Docling and other chunk sizes through); one
                           switch back to the proven default (P02.M01.S02.T03)
+  BASILISK_OCR_ENABLED      1/0 — OCR pages without a usable text layer
+                          (default 1; the engine is only built when the
+                          optional `ocr` extra is importable)
+  BASILISK_OCR_DPI          render resolution for OCR pages; default 300
+  BASILISK_OCR_MAX_PIXELS   per-page render cap, px; default 20000000
+  BASILISK_OCR_MAX_PAGES    pages OCRed per document; default 50
+  BASILISK_OCR_PAGE_TIMEOUT_S  wall-clock cap per OCR page; default 60
+  BASILISK_OCR_CPU_S        CPU seconds for the whole OCR child; default 300
+  BASILISK_OCR_MEMORY_MB    address-space cap for the OCR child; default 2048
+  BASILISK_OCR_THREADS      onnxruntime intra-op threads; default 1
+  BASILISK_OCR_MODEL_DIR    offline model dir; unset -> wheel-bundled models
 """
 
 from __future__ import annotations
@@ -74,6 +85,19 @@ def _env_int(name: str, value: str | None, default: int | None) -> int | None:
     return n
 
 
+def _env_int_default(name: str, value: str | None, default: int) -> int:
+    """_env_int with a non-None default; 0 is kept so boundaries can reject
+    it instead of being silently replaced. Pure."""
+    parsed = _env_int(name, value, default)
+    return default if parsed is None else parsed
+
+
+def _path_or_none(value: str | None) -> Path | None:
+    """Blank or unset env value -> None; otherwise a Path. Pure."""
+    raw = (value or "").strip()
+    return Path(raw).expanduser() if raw else None
+
+
 @dataclass(frozen=True)
 class Settings:
     """Immutable core configuration; paths are always absolute."""
@@ -89,6 +113,17 @@ class Settings:
     torch_threads: int | None = None  # None: torch decides
     ingest_profile: str = "baseline"  # INGEST_PROFILES
     embedding_revision: str | None = None  # immutable HF model/tokenizer snapshot
+    # OCR of pages without a usable text layer (mixed PDFs); budgets are
+    # fail-safe: hitting one stops OCR and keeps the text pages.
+    ocr_enabled: bool = True
+    ocr_dpi: int = 300
+    ocr_max_pixels: int = 20_000_000
+    ocr_max_pages: int = 50
+    ocr_page_timeout_s: int = 60
+    ocr_cpu_s: int = 300
+    ocr_memory_mb: int = 2048
+    ocr_threads: int = 1
+    ocr_model_dir: Path | None = None
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
@@ -107,12 +142,21 @@ class Settings:
         if self.ingest_profile not in INGEST_PROFILES:
             raise ValueError(f"ingest_profile must be one of {INGEST_PROFILES}, "
                              f"got {self.ingest_profile!r}")
+        for name in ("ocr_dpi", "ocr_max_pixels", "ocr_max_pages",
+                     "ocr_page_timeout_s", "ocr_cpu_s", "ocr_memory_mb",
+                     "ocr_threads"):
+            value = getattr(self, name)
+            if value < 1:
+                raise ValueError(f"{name} must be >= 1, got {value}")
         if self.translate_budget_ms < 0:
             raise ValueError(
                 f"translate_budget_ms must be >= 0, got {self.translate_budget_ms}")
         # Resolve once: a later chdir() must not move the index.
         object.__setattr__(self, "data_dir",
                            Path(self.data_dir).expanduser().resolve())
+        if self.ocr_model_dir is not None:
+            object.__setattr__(self, "ocr_model_dir",
+                               Path(self.ocr_model_dir).expanduser().resolve())
 
     @property
     def index_dir(self) -> Path:
@@ -166,6 +210,27 @@ class Settings:
                                    env.get("BASILISK_TORCH_THREADS"), None) or None,
             ingest_profile=(env.get("BASILISK_INGEST_PROFILE", "").strip().lower()
                             or "baseline"),
+            ocr_enabled=_env_bool("BASILISK_OCR_ENABLED",
+                                  env.get("BASILISK_OCR_ENABLED"), True),
+            ocr_dpi=_env_int_default("BASILISK_OCR_DPI",
+                                     env.get("BASILISK_OCR_DPI"), 300),
+            ocr_max_pixels=_env_int_default(
+                "BASILISK_OCR_MAX_PIXELS",
+                env.get("BASILISK_OCR_MAX_PIXELS"), 20_000_000),
+            ocr_max_pages=_env_int_default(
+                "BASILISK_OCR_MAX_PAGES",
+                env.get("BASILISK_OCR_MAX_PAGES"), 50),
+            ocr_page_timeout_s=_env_int_default(
+                "BASILISK_OCR_PAGE_TIMEOUT_S",
+                env.get("BASILISK_OCR_PAGE_TIMEOUT_S"), 60),
+            ocr_cpu_s=_env_int_default("BASILISK_OCR_CPU_S",
+                                       env.get("BASILISK_OCR_CPU_S"), 300),
+            ocr_memory_mb=_env_int_default(
+                "BASILISK_OCR_MEMORY_MB",
+                env.get("BASILISK_OCR_MEMORY_MB"), 2048),
+            ocr_threads=_env_int_default("BASILISK_OCR_THREADS",
+                                         env.get("BASILISK_OCR_THREADS"), 1),
+            ocr_model_dir=_path_or_none(env.get("BASILISK_OCR_MODEL_DIR")),
         )
 
 

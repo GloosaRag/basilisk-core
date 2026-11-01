@@ -36,3 +36,7 @@ which slowed every install and the server's Docker build.
 
 - Installs no longer compile C++ (`uv sync` pulls wheels only).
 - numpy 2 is one approved, measured step away instead of blocked.
+- **2026-11-01:** the optional `ocr` extra pins
+  `opencv-python-headless==4.11.0.86` (`<4.12`) because 4.12+ requires
+  `numpy>=2`, which this ADR forbids. No decision change; a numpy 2
+  upgrade must also re-check that pin.

@@ -69,6 +69,96 @@ class FromEnvTest(unittest.TestCase):
             Settings(data_dir=Path("/x"), embedding_model="  ")
 
 
+class OcrSettingsTest(unittest.TestCase):
+    """P02.M02.S02.T01: BASILISK_OCR_* budgets, fail-safe defaults."""
+
+    def test_defaults(self):
+        s = Settings(data_dir=Path("/tmp/ocr-defaults"))
+        self.assertTrue(s.ocr_enabled)
+        self.assertEqual(s.ocr_dpi, 300)
+        self.assertEqual(s.ocr_max_pixels, 20_000_000)
+        self.assertEqual(s.ocr_max_pages, 50)
+        self.assertEqual(s.ocr_page_timeout_s, 60)
+        self.assertEqual(s.ocr_cpu_s, 300)
+        self.assertEqual(s.ocr_memory_mb, 2048)
+        self.assertEqual(s.ocr_threads, 1)
+        self.assertIsNone(s.ocr_model_dir)
+
+    def test_env_overrides(self):
+        s = Settings.from_env(env={
+            "BASILISK_OCR_ENABLED": "0",
+            "BASILISK_OCR_DPI": "200",
+            "BASILISK_OCR_MAX_PIXELS": "1000000",
+            "BASILISK_OCR_MAX_PAGES": "5",
+            "BASILISK_OCR_PAGE_TIMEOUT_S": "10",
+            "BASILISK_OCR_CPU_S": "20",
+            "BASILISK_OCR_MEMORY_MB": "512",
+            "BASILISK_OCR_THREADS": "2",
+            "BASILISK_OCR_MODEL_DIR": "/models/ocr",
+        })
+        self.assertFalse(s.ocr_enabled)
+        self.assertEqual(s.ocr_dpi, 200)
+        self.assertEqual(s.ocr_max_pixels, 1_000_000)
+        self.assertEqual(s.ocr_max_pages, 5)
+        self.assertEqual(s.ocr_page_timeout_s, 10)
+        self.assertEqual(s.ocr_cpu_s, 20)
+        self.assertEqual(s.ocr_memory_mb, 512)
+        self.assertEqual(s.ocr_threads, 2)
+        self.assertEqual(s.ocr_model_dir, Path("/models/ocr").resolve())
+
+    def test_blank_values_use_defaults(self):
+        s = Settings.from_env(env={
+            "BASILISK_OCR_ENABLED": "  ",
+            "BASILISK_OCR_DPI": "",
+            "BASILISK_OCR_MAX_PIXELS": " ",
+            "BASILISK_OCR_MAX_PAGES": "",
+            "BASILISK_OCR_PAGE_TIMEOUT_S": "",
+            "BASILISK_OCR_CPU_S": "",
+            "BASILISK_OCR_MEMORY_MB": "",
+            "BASILISK_OCR_THREADS": "",
+            "BASILISK_OCR_MODEL_DIR": "  ",
+        })
+        self.assertTrue(s.ocr_enabled)
+        self.assertEqual((s.ocr_dpi, s.ocr_max_pixels, s.ocr_max_pages),
+                         (300, 20_000_000, 50))
+        self.assertEqual((s.ocr_page_timeout_s, s.ocr_cpu_s,
+                          s.ocr_memory_mb, s.ocr_threads), (60, 300, 2048, 1))
+        self.assertIsNone(s.ocr_model_dir)
+
+    def test_bad_bool_names_the_variable(self):
+        with self.assertRaisesRegex(ValueError, "BASILISK_OCR_ENABLED"):
+            Settings.from_env(env={"BASILISK_OCR_ENABLED": "maybe"})
+
+    def test_bad_int_names_the_variable(self):
+        with self.assertRaisesRegex(ValueError, "BASILISK_OCR_DPI"):
+            Settings.from_env(env={"BASILISK_OCR_DPI": "high"})
+
+    def test_non_positive_values_rejected(self):
+        for name in ("ocr_dpi", "ocr_max_pixels", "ocr_max_pages",
+                     "ocr_page_timeout_s", "ocr_cpu_s", "ocr_memory_mb",
+                     "ocr_threads"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, name):
+                    Settings(data_dir=Path("/tmp/ocr-bad"), **{name: 0})
+
+    def test_env_zero_int_rejected_not_silently_defaulted(self):
+        with self.assertRaisesRegex(ValueError, "ocr_dpi"):
+            Settings.from_env(env={"BASILISK_OCR_DPI": "0"})
+
+    def test_model_dir_is_expanded_and_absolute(self):
+        rel = Settings(data_dir=Path("/tmp/ocr"), ocr_model_dir=Path("models"))
+        self.assertTrue(rel.ocr_model_dir.is_absolute())
+        self.assertEqual(rel.ocr_model_dir, Path("models").resolve())
+        home = Settings(data_dir=Path("/tmp/ocr"),
+                        ocr_model_dir=Path("~/ocr-models"))
+        self.assertEqual(home.ocr_model_dir, (Path.home() / "ocr-models").resolve())
+
+    def test_ocr_fields_are_frozen(self):
+        s = Settings(data_dir=Path("/tmp/ocr"))
+        with self.assertRaises(AttributeError):
+            s.ocr_enabled = False
+
+
 class OverrideTest(unittest.TestCase):
     def test_override_restores_previous(self):
         before = settings.get_settings()

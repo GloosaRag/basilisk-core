@@ -34,13 +34,27 @@ from commits and docs keep pointing at the right entry.
    (`docs/reports/parser-docling-vs-pymupdf.md`). Column headers stay
    unattached with either parser.
 
-4. **Scanned / OCR PDFs are not supported (guarded 2026-10-21).**
-   OCR layers contain misread words (`OM` for `DM`) that poison
-   embeddings — no regex can fix that. Ingest now detects image-only pages
-   and invisible OCR text (render mode 3) and refuses a PDF when more than
-   half of its non-blank pages are scans (`ScannedPdfError`; override with
-   `--allow-scanned`). OCR itself is still not supported.
-   Workaround: use native-digital PDFs (Word -> PDF exports like SRD 5.1).
+4. **Scanned / OCR PDFs: selective OCR, no quality proof yet (partial,
+   2026-11-01).**
+   Ingest classifies every page as `text`, `ocr` (hidden OCR layer),
+   `image` or `empty`. With the optional `ocr` extra installed and an
+   engine injected (`RagEngine.ingest` builds one when
+   `BASILISK_OCR_ENABLED=1`), only `image` pages are OCRed. `text` pages
+   keep the old extraction path; pages whose text already sits in a
+   hidden OCR layer are reused and never re-OCR'd (no duplicate text);
+   `empty` pages are skipped. Without an engine the old guard is
+   unchanged: more than half of the non-blank pages being scans/OCR
+   layers raises `ScannedPdfError` (`--allow-scanned` overrides), and a
+   mostly-hidden-OCR-layer PDF still needs `allow_scanned`.
+   Residual limits: no real OCR quality run yet — rapidocr is not
+   installed in dev/CI and no model was seeded, so confidence and
+   embedding impact are unmeasured. `BASILISK_OCR_MODEL_DIR` must hold
+   the three wheel-bundled `.onnx` files plus the eslav recognizer for
+   offline uk/ru/en; otherwise the child reports `OCR_UNAVAILABLE` and
+   ingest degrades to the old refusal. `basilisk-server` does not use OCR
+   yet (no core tag / pin bump). Provenance and quality signals
+   (T02 / #56) and benchmark, quota and crash-resume (T03 / #57) remain
+   open. Workaround for now: native-digital PDFs still give the best text.
 
 5. **No user uploads yet (multi-book search itself works).**
    The index holds both bundled books and `--books` picks which to search,

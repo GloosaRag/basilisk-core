@@ -81,6 +81,7 @@ from .llm import (
     refusal,
     uses_line_locators,
 )
+from .ocr import OcrEngine, build_default_ocr_engine
 from .parsers import (
     DocumentFormat,
     DocumentParseError,
@@ -1972,12 +1973,25 @@ class RagEngine:
         metadata = metadata or SourceMetadata()
         report = progress or (lambda stage: None)
         report("parsing")
-        with _ingest_errors(), cancel_scope(cancel):
-            parsed = ingest_document(content, domain=domain,
-                                     doc_id=doc_id,
-                                     title=req.title,
-                                     allow_scanned=req.allow_scanned,
-                                     ruleset=req.ruleset, format=req.format)
+        ocr_engine: OcrEngine | None = None
+        try:
+            with _ingest_errors(), cancel_scope(cancel):
+                settings = get_settings()
+                ocr_engine = build_default_ocr_engine(settings)
+                parsed = ingest_document(content, domain=domain,
+                                         doc_id=doc_id,
+                                         title=req.title,
+                                         allow_scanned=req.allow_scanned,
+                                         ruleset=req.ruleset, format=req.format,
+                                         ocr_engine=ocr_engine,
+                                         ocr_dpi=settings.ocr_dpi,
+                                         ocr_max_pixels=settings.ocr_max_pixels,
+                                         ocr_max_pages=settings.ocr_max_pages)
+        finally:
+            # Owned here: the child process must die with this upload,
+            # including on a timeout, cancellation or parse error.
+            if ocr_engine is not None:
+                ocr_engine.close()
         report("embedding")
         for chunk in parsed.chunks:
             chunk.update(metadata.index_fields())

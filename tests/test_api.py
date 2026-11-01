@@ -4,11 +4,13 @@ Everything external is faked through Ports / an injected provider — no
 index, no models, no paid API calls.
 """
 
+import hashlib
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pydantic import ValidationError
 
@@ -17,17 +19,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from basilisk import llm, settings
 from basilisk.api import (
     AskRequest,
+    AuthorizedCorpus,
     ExecutionContext,
     IndexNotReadyError,
+    IngestRequest,
     MissingCredentialsError,
     Ports,
     ProviderError,
     RagEngine,
     RetrievalError,
+    ScannedDocumentError,
     SearchRequest,
     UnknownDomainError,
+    build_default_ocr_engine,
 )
 from basilisk.credentials import Credentials
+from basilisk.index import IndexedDocument
+from basilisk.ingest import IngestResult, ScannedPdfError
 from basilisk.settings import Settings
 
 LIBRARY = ExecutionContext.local()
@@ -170,6 +178,118 @@ class DomainsAndStatusTest(unittest.TestCase):
                 st = RagEngine().status()
         self.assertTrue(st.index_ready)
         self.assertEqual((st.index_chunks, st.domains), (12, ["dnd-5e"]))
+
+
+class DefaultOcrEngineTest(unittest.TestCase):
+    """build_default_ocr_engine gates on settings and the optional package."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+
+    def settings(self, **kw):
+        return Settings(data_dir=self.data, **kw)
+
+    def test_disabled_never_probes_the_package(self):
+        with mock.patch("basilisk.ocr.ocr_available") as available:
+            self.assertIsNone(
+                build_default_ocr_engine(self.settings(ocr_enabled=False)))
+        available.assert_not_called()
+
+    def test_missing_package_returns_none(self):
+        with mock.patch("basilisk.ocr.ocr_available", return_value=False):
+            self.assertIsNone(build_default_ocr_engine(self.settings()))
+
+    def test_available_builds_the_sandbox_from_settings(self):
+        models = self.data / "models"
+        with mock.patch("basilisk.ocr.ocr_available", return_value=True):
+            engine = build_default_ocr_engine(self.settings(
+                ocr_model_dir=models, ocr_threads=2, ocr_page_timeout_s=7,
+                ocr_cpu_s=11, ocr_memory_mb=256))
+        self.assertIsNotNone(engine)
+        assert engine is not None
+        self.assertEqual(engine.model_dir, str(models.resolve()))
+        self.assertEqual((engine.threads, engine.page_timeout_s,
+                          engine.cpu_s, engine.memory_mb), (2, 7, 11, 256))
+        # Constructing starts no child: no model is loaded or downloaded.
+        self.assertIsNone(engine._proc)
+        engine.close()
+
+
+class FakeOcrEngine:
+    def __init__(self):
+        self.closed = 0
+
+    def recognize(self, frame):
+        return []
+
+    def close(self):
+        self.closed += 1
+
+
+class IngestOcrWiringTest(unittest.TestCase):
+    """RagEngine.ingest owns the default engine: passes it, always closes."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        ctx = settings.override(Settings(data_dir=Path(tmp.name) / "data"))
+        ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+        self.context = ExecutionContext.local(
+            AuthorizedCorpus.of_notebook("nb-1"))
+        self.req = IngestRequest(notebook="nb-1")
+        self.content = b"%PDF-1.7\n"
+        self.sha = hashlib.sha256(self.content).hexdigest()
+
+    def _upload(self, engine, error=None):
+        parsed = IngestResult(doc_id="doc-x", sha256=self.sha, title="t",
+                              pages=1, chunks=[{"text": "x"}],
+                              source_version=self.sha)
+        doc = IndexedDocument(doc_id="doc-x", notebook="nb-1", sha256=self.sha,
+                              chunks=1, lang="en", title="t",
+                              domain="dnd-5e", pages=1)
+        with mock.patch("basilisk.api.build_default_ocr_engine",
+                        return_value=engine) as build, \
+                mock.patch("basilisk.ingest.ingest_document") as parse, \
+                mock.patch("basilisk.index.list_documents",
+                           return_value=[]), \
+                mock.patch("basilisk.index.add_document", return_value=doc):
+            if error is not None:
+                parse.side_effect = error
+            else:
+                parse.return_value = parsed
+            out = RagEngine().ingest(self.req, self.content,
+                                     context=self.context)
+        return out, build, parse
+
+    def test_no_engine_keeps_the_old_path(self):
+        out, build, parse = self._upload(None)
+        self.assertEqual(out.chunks, 1)
+        build.assert_called_once()
+        self.assertIsNone(parse.call_args.kwargs["ocr_engine"])
+
+    def test_budgets_come_from_the_same_settings(self):
+        _, _, parse = self._upload(None)
+        s = settings.get_settings()
+        self.assertEqual(
+            (parse.call_args.kwargs["ocr_dpi"],
+             parse.call_args.kwargs["ocr_max_pixels"],
+             parse.call_args.kwargs["ocr_max_pages"]),
+            (s.ocr_dpi, s.ocr_max_pixels, s.ocr_max_pages))
+
+    def test_engine_is_passed_and_closed_exactly_once(self):
+        fake = FakeOcrEngine()
+        _, _, parse = self._upload(fake)
+        self.assertIs(parse.call_args.kwargs["ocr_engine"], fake)
+        self.assertEqual(fake.closed, 1)
+
+    def test_engine_is_closed_when_parsing_fails(self):
+        fake = FakeOcrEngine()
+        with self.assertRaises(ScannedDocumentError):
+            self._upload(fake, error=ScannedPdfError("mostly scans"))
+        self.assertEqual(fake.closed, 1)
 
 
 if __name__ == "__main__":

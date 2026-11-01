@@ -440,6 +440,29 @@ unknown domain · 3 index not ready · 4 missing API key.
 Web: this repo is the core only. The web app lives in separate repos —
 `basilisk-server` (FastAPI backend, imports `basilisk.api`) and `basilisk-client` (React UI).
 
+## Scanned PDFs (optional OCR)
+
+Native-digital PDFs need nothing extra. For scans, install the optional
+`ocr` extra (rapidocr + onnxruntime + headless opencv; imports stay lazy,
+so a plain install never loads them):
+
+```bash
+uv sync --extra ocr
+```
+
+Offline uk/ru/en recognition needs a seeded model directory: put the three
+wheel-bundled `.onnx` files plus `eslav_PP-OCRv5_rec_mobile.onnx` (7.9 MB)
+in one directory and point `BASILISK_OCR_MODEL_DIR` at it. Without the
+seed the OCR child reports `OCR_UNAVAILABLE` (no network, no writes) and
+ingest falls back to the old refusal on mostly-scanned PDFs
+(mixed documents keep their text pages).
+
+Mixed PDFs OCR only `image` pages (no text layer). Text pages keep the
+normal extraction path; a hidden OCR layer is reused, never re-OCR'd; blank
+pages are skipped. Budgets and the other `BASILISK_OCR_*` knobs are
+documented in `src/basilisk/settings.py`; residual limits are in
+`KNOWN_ISSUES.md` #4.
+
 ## Evals & tests (the culture of this repo)
 
 - `evals/golden_qa.json` — **41 queries** (UA/EN/RU: factual, procedural, lists with min_recall, false-premise, negatives, garbage, cross-book). Every change is measured against it.
