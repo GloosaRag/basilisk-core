@@ -3,4 +3,4 @@
 Consumers import the public facade `basilisk.api` (ADR-0002, TZ C10.1).
 """
 
-__version__ = "0.8.0rc2"
+__version__ = "0.8.0rc3"
