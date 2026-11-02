@@ -298,7 +298,7 @@ wheels = [
 
 [[package]]
 name = "basilisk"
-version = "0.7.0rc3"
+version = "0.8.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "fast-langdetect" },
