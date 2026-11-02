@@ -196,7 +196,7 @@ class EngineTest(unittest.TestCase):
 
     def request(self):
         return AskRequest(query="What is the limit?", domain=TOY.id,
-                          use_intent=False)
+                          use_intent=False, mode="standard")
 
     def test_standard_answer_carries_support(self):
         checker = Verifier(verdict(0, "supported", [{

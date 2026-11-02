@@ -126,6 +126,7 @@ from .verification import (
     EvidenceSpan,
     VerificationResult,
     VerificationUsage,
+    publish_strict,
 )
 from .verification import verify as verify_claims
 
@@ -344,6 +345,9 @@ class AskRequest(SearchRequest):
     # last turns as reference. [] = a single question (unchanged prompt).
     history: list[HistoryTurn] = Field(default_factory=list,
                                        max_length=MAX_HISTORY_TURNS)
+    # None: the domain's grounding. An explicit mode may only strengthen
+    # it, never weaken it (TZ A1.3/A6.3).
+    mode: Literal["loose", "standard", "strict"] | None = None
 
 
 class BriefRequest(_Model):
@@ -565,6 +569,8 @@ class AskResult(SearchResult):
     # Claim support per answer segment (P03.M02.S01.T01). None for a
     # LOOSE answer, which never runs the verifier.
     verification: VerificationResult | None = None
+    # Effective grounding mode (P03.M02.S01.T02).
+    mode: Literal["loose", "standard", "strict"] = "loose"
 
 
 class BriefResult(_Model):
@@ -611,6 +617,7 @@ class StreamMeta(_Model):
 
     type: Literal["meta"] = "meta"
     result: SearchResult
+    mode: Literal["loose", "standard", "strict"] = "loose"
 
 
 class StreamToken(_Model):
@@ -854,14 +861,67 @@ def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
             "notices": _notices(resolved)}
 
 
+_MODE_ORDER = {"loose": 0, "standard": 1, "strict": 2}
+
+
+def _effective_mode(requested: str | None,
+                    domain: GroundingPolicy) -> GroundingPolicy:
+    """A request may strengthen the domain's mode, never weaken it. Pure."""
+    if requested is None:
+        return domain
+    mode = GroundingPolicy(requested)
+    return (mode if _MODE_ORDER[mode.value] >= _MODE_ORDER[domain.value]
+            else domain)
+
+
 def _verification(answer: str, used: list[dict[str, Any]],
                   provider: LLMProvider | None,
-                  mode: GroundingPolicy) -> VerificationResult | None:
-    """Claim support when a verifier is supplied, else None. Never raises:
-    an unavailable verifier is a result the mode decides how to publish."""
-    if provider is None or mode is GroundingPolicy.LOOSE:
+                  verifier: LLMProvider | None,
+                  mode: GroundingPolicy,
+                  explicit: bool) -> VerificationResult | None:
+    """Claim support for an explicit non-LOOSE mode. Never raises: an
+    unavailable verifier is a result the mode decides how to publish."""
+    if not explicit or mode is GroundingPolicy.LOOSE:
         return None
-    return verify_claims(answer, used, provider, mode=mode)
+    checker = verifier or provider
+    if checker is None:
+        return VerificationResult(status="unavailable",
+                                  reason="no verifier")
+    return verify_claims(answer, used, checker, mode=mode)
+
+
+def _publish_mode(answer: str, used: list[dict[str, Any]],
+                  mode: GroundingPolicy,
+                  verification: VerificationResult | None,
+                  answer_lang: str | None) -> dict[str, Any]:
+    """The answer the mode allows to publish. Pure."""
+    if mode is GroundingPolicy.LOOSE or verification is None:
+        return {"answer": answer, **_answer_checks(answer, used),
+                "verification": verification}
+    if mode is GroundingPolicy.STANDARD:
+        checks = _answer_checks(answer, used)
+        if verification.status == "unavailable":
+            return {"answer": answer, **checks, "verification": verification}
+        if not checks["citations"] or checks["invalid_citations"]:
+            final = refusal(answer_lang)
+            return {"answer": final, **_answer_checks(final, used),
+                    "verification": verification.model_copy(
+                        update={"status": "refused"}),
+                    "abstained": True}
+        return {"answer": answer, **checks, "verification": verification}
+    if (verification.status in ("unavailable", "refused")
+            or not any(claim.status == "supported"
+                       for claim in verification.claims)):
+        final = refusal(answer_lang)
+        return {"answer": final, **_answer_checks(final, used),
+                "verification": verification, "abstained": True}
+    final, invalidated = publish_strict(answer, verification.claims)
+    if not final:
+        final = refusal(answer_lang)
+    return {"answer": final, **_answer_checks(final, used),
+            "verification": verification.model_copy(
+                update={"invalidated_claims": invalidated}),
+            "abstained": not final}
 
 
 def _plain(value: Any) -> Any:
@@ -2438,12 +2498,15 @@ class RagEngine:
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
         used = self._used(res, provider)
-        mode = resolve_adapter(domain).grounding
+        mode = _effective_mode(req.mode, resolve_adapter(domain).grounding)
+        explicit = req.mode is not None
+        stream_tokens = not (explicit and mode is GroundingPolicy.STRICT)
 
         def events() -> Iterator[StreamEvent]:
             self._check_access(context, "read", hits=res.hits)
             yield StreamMeta(result=SearchResult(
-                **fields, diagnostics=self._diagnostics(trace, request_id)))
+                **fields, diagnostics=self._diagnostics(trace, request_id)),
+                mode=mode.value)
             parts: list[str] = []
             usage: list[Usage] = []
             failure: BasiliskError | None = None
@@ -2461,10 +2524,11 @@ class RagEngine:
                                 token.check("generate")
                             self._check_access(context, "read", hits=used)
                             parts.append(chunk)
-                            yield StreamToken(text=chunk)
-                            for c in resolver.feed(chunk):
-                                self._check_access(context, "read", hits=used)
-                                yield StreamCitation(citation=_citation(c))
+                            if stream_tokens:
+                                yield StreamToken(text=chunk)
+                                for c in resolver.feed(chunk):
+                                    self._check_access(context, "read", hits=used)
+                                    yield StreamCitation(citation=_citation(c))
                     finally:
                         close = getattr(chunks, "close", None)
                         if close is not None:
@@ -2482,12 +2546,20 @@ class RagEngine:
             answer = "".join(parts)
             self._check_access(context, "read", hits=res.hits)
             with trace.stage("verify"):
-                checked = _verification(answer, used, verifier, mode)
+                checked = _verification(answer, used, provider, verifier,
+                                        mode, explicit)
+            if checked is not None and checked.status == "unavailable":
+                trace.degrade("verification")
+            published = _publish_mode(
+                answer, used, mode, checked,
+                opts.answer_lang or res.query_lang)
+            final_answer = published.pop("answer")
+            abstained = published.pop(
+                "abstained", self._abstained(res, opts, provider))
             yield StreamDone(result=AskResult(
-                **fields, answer=answer, provider=req.provider,
+                **fields, answer=final_answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
-                abstained=self._abstained(res, opts, provider),
-                **_answer_checks(answer, used), verification=checked,
+                abstained=abstained, mode=mode.value, **published,
                 diagnostics=self._diagnostics(
                     trace, request_id, usage=_token_usage(usage),
                     **answer_info)))
@@ -2529,13 +2601,22 @@ class RagEngine:
             raise failure
         self._check_access(context, "read", hits=res.hits)
         used = self._used(res, provider)
-        mode = resolve_adapter(domain).grounding
+        mode = _effective_mode(req.mode, resolve_adapter(domain).grounding)
+        explicit = req.mode is not None
         with trace.stage("verify"):
-            checked = _verification(text, used, verifier, mode)
+            checked = _verification(text, used, provider, verifier,
+                                    mode, explicit)
+        if checked is not None and checked.status == "unavailable":
+            trace.degrade("verification")
+        published = _publish_mode(
+            text, used, mode, checked, opts.answer_lang or res.query_lang)
+        final_answer = published.pop("answer")
+        abstained = published.pop(
+            "abstained", self._abstained(res, opts, provider))
         return AskResult(
-            **self._result_fields(req, res, domain), answer=text,
-            provider=req.provider, abstained=self._abstained(res, opts, provider),
-            **_answer_checks(text, used), verification=checked,
+            **self._result_fields(req, res, domain), answer=final_answer,
+            provider=req.provider, abstained=abstained, mode=mode.value,
+            **published,
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
             diagnostics=self._diagnostics(
