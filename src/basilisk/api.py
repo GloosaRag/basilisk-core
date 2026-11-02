@@ -48,6 +48,7 @@ from .credentials import ENV_NAMES, Credentials
 from .domain import (
     ONLY_DOMAIN,
     DomainRef,
+    GroundingPolicy,
     domain_filter,
     get_adapter,
     list_adapters,
@@ -88,6 +89,13 @@ from .retrieve import open_index
 from .rulesets import RulesetRef
 from .settings import Settings, configure, get_settings
 from .store import IndexFormatError
+from .verification import (
+    ClaimVerdict,
+    EvidenceSpan,
+    VerificationResult,
+    VerificationUsage,
+)
+from .verification import verify as verify_claims
 
 log = logging.getLogger(__name__)
 
@@ -363,6 +371,9 @@ class AskResult(SearchResult):
     # that match none of them (a page the model made up).
     citations: list[Citation] = Field(default_factory=list)
     invalid_citations: list[str] = Field(default_factory=list)
+    # Claim support per answer segment (P03.M02.S01.T01). None for a
+    # LOOSE answer, which never runs the verifier.
+    verification: VerificationResult | None = None
 
 
 class BriefResult(_Model):
@@ -576,6 +587,16 @@ def _answer_checks(answer: str, used: list[dict[str, Any]]) -> dict[str, Any]:
     return {"citations": [_citation(c) for c in found],
             "invalid_citations": invalid,
             "not_found": citations.says_not_found(answer)}
+
+
+def _verification(answer: str, used: list[dict[str, Any]],
+                  provider: LLMProvider | None,
+                  mode: GroundingPolicy) -> VerificationResult | None:
+    """Claim support when a verifier is supplied, else None. Never raises:
+    an unavailable verifier is a result the mode decides how to publish."""
+    if provider is None or mode is GroundingPolicy.LOOSE:
+        return None
+    return verify_claims(answer, used, provider, mode=mode)
 
 
 def _plain(value: Any) -> Any:
@@ -1224,7 +1245,8 @@ class RagEngine:
     def ask_stream(self, req: AskRequest, credentials: Credentials,
                    provider: LLMProvider | None = None, *,
                    context: ExecutionContext,
-                   cancel: CancelToken | None = None
+                   cancel: CancelToken | None = None,
+                   verifier: LLMProvider | None = None
                    ) -> Iterator[StreamEvent]:
         """Streaming ask: StreamMeta, StreamToken..., StreamDone.
 
@@ -1249,6 +1271,7 @@ class RagEngine:
         model = str(getattr(provider, "model", type(provider).__name__))
         answer_info = self._answer_info(res, provider, opts)
         used = self._used(res, provider)
+        mode = resolve_adapter(domain).grounding
 
         def events() -> Iterator[StreamEvent]:
             yield StreamMeta(result=SearchResult(
@@ -1284,11 +1307,13 @@ class RagEngine:
             if failure is not None:
                 raise failure
             answer = "".join(parts)
+            with trace.stage("verify"):
+                checked = _verification(answer, used, verifier, mode)
             yield StreamDone(result=AskResult(
                 **fields, answer=answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
                 abstained=self._abstained(res, opts, provider),
-                **_answer_checks(answer, used),
+                **_answer_checks(answer, used), verification=checked,
                 diagnostics=self._diagnostics(
                     trace, request_id, usage=_token_usage(usage),
                     **answer_info)))
@@ -1298,7 +1323,8 @@ class RagEngine:
     def ask(self, req: AskRequest, credentials: Credentials,
             provider: LLMProvider | None = None, *,
             context: ExecutionContext,
-            cancel: CancelToken | None = None) -> AskResult:
+            cancel: CancelToken | None = None,
+            verifier: LLMProvider | None = None) -> AskResult:
         """Retrieve, then answer with `req.provider` and its key from
         `credentials` (or an injected provider, e.g. a test fake).
         `cancel` is honored up to the provider call; a generation in one
@@ -1326,10 +1352,14 @@ class RagEngine:
             failure = _failure(ProviderError, e, credentials)
         if failure is not None:
             raise failure
+        used = self._used(res, provider)
+        mode = resolve_adapter(domain).grounding
+        with trace.stage("verify"):
+            checked = _verification(text, used, verifier, mode)
         return AskResult(
             **self._result_fields(req, res, domain), answer=text,
             provider=req.provider, abstained=self._abstained(res, opts, provider),
-            **_answer_checks(text, self._used(res, provider)),
+            **_answer_checks(text, used), verification=checked,
             model=str(getattr(provider, "model", type(provider).__name__)),
             latency_ms=int((time.monotonic() - t0) * 1000),
             diagnostics=self._diagnostics(
@@ -1375,6 +1405,7 @@ __all__ = [
     "CancelToken",
     "CancelledError",
     "Citation",
+    "ClaimVerdict",
     "Credentials",
     "DeadlineExceededError",
     "Diagnostics",
@@ -1385,6 +1416,7 @@ __all__ = [
     "DomainInfo",
     "EmptyDocumentError",
     "EmptyParseError",
+    "EvidenceSpan",
     "ExecutionBudget",
     "ExecutionContext",
     "HistoryTurn",
@@ -1418,6 +1450,8 @@ __all__ = [
     "TraceContext",
     "UnknownDomainError",
     "UnsupportedDocumentError",
+    "VerificationResult",
+    "VerificationUsage",
     "WarmupReport",
     "parse_document",
     "resolve_authority",
