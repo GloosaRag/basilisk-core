@@ -625,6 +625,21 @@ class StreamToken(_Model):
     text: str
 
 
+class StreamStatus(_Model):
+    """Stream progress: STANDARD tokens are provisional; verification is
+    running. The final payload is always `done`."""
+
+    type: Literal["status"] = "status"
+    phase: Literal["provisional", "verifying"]
+
+
+class StreamVerified(_Model):
+    """A verified STRICT segment; only this text may be shown as verified."""
+
+    type: Literal["verified_segment"] = "verified_segment"
+    text: str
+
+
 class StreamCitation(_Model):
     """A citation whose marker just completed in the token stream."""
 
@@ -639,7 +654,10 @@ class StreamDone(_Model):
     result: AskResult
 
 
-StreamEvent = StreamMeta | StreamToken | StreamCitation | StreamDone
+StreamEvent = (
+    StreamMeta | StreamToken | StreamStatus | StreamVerified
+    | StreamCitation | StreamDone
+)
 
 
 class DomainInfo(_Model):
@@ -2507,6 +2525,8 @@ class RagEngine:
             yield StreamMeta(result=SearchResult(
                 **fields, diagnostics=self._diagnostics(trace, request_id)),
                 mode=mode.value)
+            if explicit and mode is GroundingPolicy.STANDARD:
+                yield StreamStatus(phase="provisional")
             parts: list[str] = []
             usage: list[Usage] = []
             failure: BasiliskError | None = None
@@ -2545,6 +2565,8 @@ class RagEngine:
                 raise failure
             answer = "".join(parts)
             self._check_access(context, "read", hits=res.hits)
+            if explicit:
+                yield StreamStatus(phase="verifying")
             with trace.stage("verify"):
                 checked = _verification(answer, used, provider, verifier,
                                         mode, explicit)
@@ -2556,6 +2578,8 @@ class RagEngine:
             final_answer = published.pop("answer")
             abstained = published.pop(
                 "abstained", self._abstained(res, opts, provider))
+            if explicit and mode is GroundingPolicy.STRICT and not abstained:
+                yield StreamVerified(text=final_answer)
             yield StreamDone(result=AskResult(
                 **fields, answer=final_answer, provider=req.provider,
                 model=model, latency_ms=int((time.monotonic() - t0) * 1000),
@@ -2745,7 +2769,9 @@ __all__ = [
     "StreamDone",
     "StreamEvent",
     "StreamMeta",
+    "StreamStatus",
     "StreamToken",
+    "StreamVerified",
     "SubqueryEvidence",
     "SubqueryPlan",
     "TermInfo",
