@@ -332,6 +332,23 @@ def verify(answer: str, passages: Sequence[Mapping[str, Any]],
         usage=_usage(out.usage))
 
 
+def publish_strict(answer: str,
+                   verdicts: Sequence[ClaimVerdict]) -> tuple[str, list[str]]:
+    """Only the supported answer segments, and the claims they replace.
+    Pure. Separators between kept segments are normalized to one newline;
+    citations are resolved again by the caller on the published text."""
+    by_index = {verdict.segment_index: verdict for verdict in verdicts}
+    kept: list[str] = []
+    invalidated: list[str] = []
+    for segment in segments(answer):
+        verdict = by_index.get(segment.index)
+        if verdict is not None and verdict.status == "supported":
+            kept.append(segment.text)
+        else:
+            invalidated.append(segment.text)
+    return "\n".join(kept), invalidated
+
+
 __all__ = [
     "AnswerSegment",
     "ClaimStatus",
@@ -341,6 +358,7 @@ __all__ = [
     "VerificationStatus",
     "VerificationUsage",
     "find_quote",
+    "publish_strict",
     "segments",
     "validate",
     "verify",

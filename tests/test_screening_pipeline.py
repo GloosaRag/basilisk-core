@@ -156,7 +156,7 @@ class PipelineTest(unittest.TestCase):
         doc = self.upload(text, format="txt")
         query = self.req(doc)
         self.assertEqual(self.engine.search(SearchRequest(**query.model_dump(
-            exclude={"provider", "answer_lang", "history"})), context=CTX).hits, [])
+            exclude={"provider", "answer_lang", "history", "mode"})), context=CTX).hits, [])
         req = ScreeningReviewRequest(source_id=doc.doc_id)
         reviewed = self.engine.review_screening(req, context=CTX)
         self.assertTrue(reviewed.hits)
