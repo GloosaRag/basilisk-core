@@ -152,9 +152,38 @@ class ModeTest(unittest.TestCase):
             context=LIBRARY))
         self.assertEqual(events[0].mode, "strict")
         self.assertEqual(events[-1].result.mode, "strict")
-        self.assertNotIn("token", [event.type for event in events])
+        self.assertEqual([event.type for event in events],
+                         ["meta", "status", "verified_segment", "done"])
+        self.assertEqual(events[1].phase, "verifying")
+        self.assertEqual(events[2].text, "The limit is 5 users [toy, p.3].")
         self.assertEqual(events[-1].result.answer,
                          "The limit is 5 users [toy, p.3].")
+
+    def test_standard_marks_tokens_provisional(self):
+        checker = Verifier(claims(supported(0, "The limit is 5 users.")))
+        events = list(self.engine().ask_stream(
+            AskRequest(query="What is the limit?", domain=TOY.id,
+                       use_intent=False, mode="standard"),
+            Credentials(), provider=Answerer("The limit is 5 users [toy, p.3]."),
+            verifier=checker, context=LIBRARY))
+        kinds = [event.type for event in events]
+        self.assertEqual(kinds[0], "meta")
+        self.assertEqual(events[1].type, "status")
+        self.assertEqual(events[1].phase, "provisional")
+        self.assertIn("token", kinds)
+        self.assertEqual(events[-2].type, "status")
+        self.assertEqual(events[-2].phase, "verifying")
+        self.assertEqual(events[-1].type, "done")
+
+    def test_strict_down_stream_refuses_without_verified_segment(self):
+        events = list(self.engine().ask_stream(
+            AskRequest(query="What is the limit?", domain=STRICT.id,
+                       use_intent=False, mode="strict"),
+            Credentials(), provider=Answerer(), verifier=Down(""),
+            context=LIBRARY))
+        self.assertEqual([event.type for event in events],
+                         ["meta", "status", "done"])
+        self.assertEqual(events[-1].result.answer, llm.NOT_FOUND["en"])
 
     def test_no_explicit_mode_keeps_the_legacy_path(self):
         checker = Verifier(claims(supported(0, "The limit is 5 users.")))
