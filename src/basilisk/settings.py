@@ -71,8 +71,7 @@ def _env_bool(name: str, value: str | None, default: bool) -> bool:
         return True
     if v in _FALSE:
         return False
-    raise ValueError(f"{name} must be one of 1/0/true/false/yes/no/on/off, "
-                     f"got {value!r}")
+    raise ValueError(f"{name} must be one of 1/0/true/false/yes/no/on/off, got {value!r}")
 
 
 def _env_int(name: str, value: str | None, default: int | None) -> int | None:
@@ -109,6 +108,9 @@ class Settings:
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
     decision_log: bool = True
     hf_offline: bool = True
+    # T04: ready-answer cache (off by default; a product decision).
+    answer_cache: bool = False
+    answer_cache_size: int = 256
     default_domain: str | None = None
     translate_beams: int | None = 1  # None: the model's generation config
     translate_int8: bool = False  # opt-in: platform-dependent output
@@ -131,36 +133,43 @@ class Settings:
 
     def __post_init__(self) -> None:
         if not self.embedding_model.strip():
-            raise ValueError(
-                f"embedding_model must be non-empty, got {self.embedding_model!r}")
+            raise ValueError(f"embedding_model must be non-empty, got {self.embedding_model!r}")
         if self.embedding_revision is not None and not re.fullmatch(
-                r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.embedding_revision):
+            r"(?:[0-9a-f]{40}|[0-9a-f]{64})", self.embedding_revision
+        ):
             raise ValueError("embedding_revision must be an immutable lowercase commit hash")
         if self.embedding_revision is not None and not re.fullmatch(
-                r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", self.embedding_model):
+            r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*", self.embedding_model
+        ):
             raise ValueError("pinned embedding revisions require a canonical Hub model id")
         for name in ("translate_beams", "torch_threads"):
             value = getattr(self, name)
             if value is not None and value < 1:
                 raise ValueError(f"{name} must be >= 1 or None, got {value}")
         if self.ingest_profile not in INGEST_PROFILES:
-            raise ValueError(f"ingest_profile must be one of {INGEST_PROFILES}, "
-                             f"got {self.ingest_profile!r}")
-        for name in ("ocr_dpi", "ocr_max_pixels", "ocr_max_pages",
-                     "ocr_page_timeout_s", "ocr_cpu_s", "ocr_memory_mb",
-                     "ocr_threads"):
+            raise ValueError(
+                f"ingest_profile must be one of {INGEST_PROFILES}, got {self.ingest_profile!r}"
+            )
+        for name in (
+            "ocr_dpi",
+            "ocr_max_pixels",
+            "ocr_max_pages",
+            "ocr_page_timeout_s",
+            "ocr_cpu_s",
+            "ocr_memory_mb",
+            "ocr_threads",
+        ):
             value = getattr(self, name)
             if value < 1:
                 raise ValueError(f"{name} must be >= 1, got {value}")
         if self.translate_budget_ms < 0:
-            raise ValueError(
-                f"translate_budget_ms must be >= 0, got {self.translate_budget_ms}")
+            raise ValueError(f"translate_budget_ms must be >= 0, got {self.translate_budget_ms}")
         # Resolve once: a later chdir() must not move the index.
-        object.__setattr__(self, "data_dir",
-                           Path(self.data_dir).expanduser().resolve())
+        object.__setattr__(self, "data_dir", Path(self.data_dir).expanduser().resolve())
         if self.ocr_model_dir is not None:
-            object.__setattr__(self, "ocr_model_dir",
-                               Path(self.ocr_model_dir).expanduser().resolve())
+            object.__setattr__(
+                self, "ocr_model_dir", Path(self.ocr_model_dir).expanduser().resolve()
+            )
 
     @property
     def index_dir(self) -> Path:
@@ -184,8 +193,7 @@ class Settings:
         return self.data_dir / "decisions.jsonl"
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None,
-                 cwd: Path | None = None) -> Settings:
+    def from_env(cls, env: Mapping[str, str] | None = None, cwd: Path | None = None) -> Settings:
         """Build from BASILISK_* vars; relative data dirs anchor at `cwd`."""
         env = os.environ if env is None else env
         base = Path.cwd() if cwd is None else Path(cwd)
@@ -198,45 +206,53 @@ class Settings:
             data_dir=data_dir,
             embedding_model=model or DEFAULT_EMBEDDING_MODEL,
             embedding_revision=env.get("BASILISK_EMBEDDING_REVISION", "").strip() or None,
-            decision_log=_env_bool("BASILISK_DECISION_LOG",
-                                   env.get("BASILISK_DECISION_LOG"), True),
-            hf_offline=_env_bool("BASILISK_HF_OFFLINE",
-                                 env.get("BASILISK_HF_OFFLINE"), True),
+            decision_log=_env_bool("BASILISK_DECISION_LOG", env.get("BASILISK_DECISION_LOG"), True),
+            hf_offline=_env_bool("BASILISK_HF_OFFLINE", env.get("BASILISK_HF_OFFLINE"), True),
+            answer_cache=_env_bool(
+                "BASILISK_ANSWER_CACHE", env.get("BASILISK_ANSWER_CACHE"), False
+            ),
+            answer_cache_size=_env_int(
+                "BASILISK_ANSWER_CACHE_SIZE", env.get("BASILISK_ANSWER_CACHE_SIZE"), 256
+            )
+            or 256,
             default_domain=env.get("BASILISK_DOMAIN", "").strip() or None,
-            translate_beams=_env_int("BASILISK_TRANSLATE_BEAMS",
-                                     env.get("BASILISK_TRANSLATE_BEAMS"), 1) or None,
-            translate_int8=_env_bool("BASILISK_TRANSLATE_INT8",
-                                     env.get("BASILISK_TRANSLATE_INT8"), False),
+            translate_beams=_env_int(
+                "BASILISK_TRANSLATE_BEAMS", env.get("BASILISK_TRANSLATE_BEAMS"), 1
+            )
+            or None,
+            translate_int8=_env_bool(
+                "BASILISK_TRANSLATE_INT8", env.get("BASILISK_TRANSLATE_INT8"), False
+            ),
             translate_budget_ms=_env_int(
-                "BASILISK_TRANSLATE_BUDGET_MS",
-                env.get("BASILISK_TRANSLATE_BUDGET_MS"), 2000) or 0,
-            torch_threads=_env_int("BASILISK_TORCH_THREADS",
-                                   env.get("BASILISK_TORCH_THREADS"), None) or None,
-            ingest_profile=(env.get("BASILISK_INGEST_PROFILE", "").strip().lower()
-                            or "baseline"),
-            ocr_enabled=_env_bool("BASILISK_OCR_ENABLED",
-                                  env.get("BASILISK_OCR_ENABLED"), True),
-            ocr_dpi=_env_int_default("BASILISK_OCR_DPI",
-                                     env.get("BASILISK_OCR_DPI"), 300),
+                "BASILISK_TRANSLATE_BUDGET_MS", env.get("BASILISK_TRANSLATE_BUDGET_MS"), 2000
+            )
+            or 0,
+            torch_threads=_env_int(
+                "BASILISK_TORCH_THREADS", env.get("BASILISK_TORCH_THREADS"), None
+            )
+            or None,
+            ingest_profile=(env.get("BASILISK_INGEST_PROFILE", "").strip().lower() or "baseline"),
+            ocr_enabled=_env_bool("BASILISK_OCR_ENABLED", env.get("BASILISK_OCR_ENABLED"), True),
+            ocr_dpi=_env_int_default("BASILISK_OCR_DPI", env.get("BASILISK_OCR_DPI"), 300),
             ocr_max_pixels=_env_int_default(
-                "BASILISK_OCR_MAX_PIXELS",
-                env.get("BASILISK_OCR_MAX_PIXELS"), 20_000_000),
+                "BASILISK_OCR_MAX_PIXELS", env.get("BASILISK_OCR_MAX_PIXELS"), 20_000_000
+            ),
             ocr_max_pages=_env_int_default(
-                "BASILISK_OCR_MAX_PAGES",
-                env.get("BASILISK_OCR_MAX_PAGES"), 50),
+                "BASILISK_OCR_MAX_PAGES", env.get("BASILISK_OCR_MAX_PAGES"), 50
+            ),
             ocr_strict_budget=_env_bool(
-                "BASILISK_OCR_STRICT_BUDGET",
-                env.get("BASILISK_OCR_STRICT_BUDGET"), False),
+                "BASILISK_OCR_STRICT_BUDGET", env.get("BASILISK_OCR_STRICT_BUDGET"), False
+            ),
             ocr_page_timeout_s=_env_int_default(
-                "BASILISK_OCR_PAGE_TIMEOUT_S",
-                env.get("BASILISK_OCR_PAGE_TIMEOUT_S"), 60),
-            ocr_cpu_s=_env_int_default("BASILISK_OCR_CPU_S",
-                                       env.get("BASILISK_OCR_CPU_S"), 300),
+                "BASILISK_OCR_PAGE_TIMEOUT_S", env.get("BASILISK_OCR_PAGE_TIMEOUT_S"), 60
+            ),
+            ocr_cpu_s=_env_int_default("BASILISK_OCR_CPU_S", env.get("BASILISK_OCR_CPU_S"), 300),
             ocr_memory_mb=_env_int_default(
-                "BASILISK_OCR_MEMORY_MB",
-                env.get("BASILISK_OCR_MEMORY_MB"), 2048),
-            ocr_threads=_env_int_default("BASILISK_OCR_THREADS",
-                                         env.get("BASILISK_OCR_THREADS"), 1),
+                "BASILISK_OCR_MEMORY_MB", env.get("BASILISK_OCR_MEMORY_MB"), 2048
+            ),
+            ocr_threads=_env_int_default(
+                "BASILISK_OCR_THREADS", env.get("BASILISK_OCR_THREADS"), 1
+            ),
             ocr_model_dir=_path_or_none(env.get("BASILISK_OCR_MODEL_DIR")),
         )
 

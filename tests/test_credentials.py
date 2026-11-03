@@ -37,7 +37,8 @@ class CredentialsTest(unittest.TestCase):
     def test_blank_keys_count_as_missing(self):
         c = Credentials(gemini="   ", groq="")
         self.assertEqual(c.present(),
-                         {"gemini": False, "groq": False, "typesafe": False})
+                         {"gemini": False, "groq": False, "anthropic": False,
+                          "openai": False, "typesafe": False})
 
     def test_from_env_reads_only_given_mapping(self):
         c = Credentials.from_env({"GROQ_API_KEY": " g "})
