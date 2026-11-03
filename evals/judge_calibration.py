@@ -198,7 +198,7 @@ def load_rows(labels: dict, baseline: dict, passages: dict) -> list[dict]:
             raise ValueError(f"label {item['id']}: segment_index out of range")
         if answer_segments[index].text != item["claim"]:
             raise ValueError(f"label {item['id']}: claim is not that segment")
-        if entry.get("key") != item.get("entry_key"):
+        if entry.get("prompt_sha256") != item.get("entry_prompt_sha256"):
             raise ValueError(f"label {item['id']}: recorded prompt changed")
         used_ids = entry.get("used_ids", [])
         try:

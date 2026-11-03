@@ -18,8 +18,8 @@
    "note": "Grapple size condition; carried SRD combat text states it.",
    "claim": "* Ціль повинна бути не більше ніж на один розмір більшою за вас.",
    "claim_sha256": "c43877dbd3b4e097d98bc798baa8eb075da0b0097ae052f9d29d02991e0197cc",
-   "entry_key": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff",
-   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673"
+   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673",
+   "entry_prompt_sha256": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff"
   },
   {
    "id": "L002",
@@ -29,8 +29,8 @@
    "note": "Grapple check and contested Athletics/Acrobatics are in the carried text.",
    "claim": "Ви намагаєтеся схопити ціль, роблячи перевірку захоплення замість кидка атаки: перевірку Сили (Алетика / Athletics), якій протистоїть перевірка Сили (Алетика / Athletics) або Спритності (Акробатика / Acrobatics) цілі (ціль сама обирає, яку здатність використовувати).",
    "claim_sha256": "f4cb5938e73abc658c6ae5008498b777eb08d559b5b5842f760459df464530f1",
-   "entry_key": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff",
-   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673"
+   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673",
+   "entry_prompt_sha256": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff"
   },
   {
    "id": "L003",
@@ -40,8 +40,8 @@
    "note": "Success applies the grappled condition; carried text states it.",
    "claim": "Якщо ви досягаєте успіху, ви накладаєте на ціль стан \"схоплений\" (grappled).",
    "claim_sha256": "e5bf99f54ff82ffeafec46ed245db0342dff1e4fe0ec7ab248d83b0ec0ad06f9",
-   "entry_key": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff",
-   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673"
+   "used_sha256": "ddf90afef80fba169e6f0b1f6fa4addf826dba0570d590ddb55182a8e32c5673",
+   "entry_prompt_sha256": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff"
   },
   {
    "id": "L004",
@@ -51,8 +51,8 @@
    "note": "Fireball 8d6 and half on a successful save are in the carried spell text.",
    "claim": "На 3-му рівні заклинання Fireball (Вогняна куля) завдає 8d6 вогняного пошкодження (fire damage) у разі невдалого рятівного кидка (saving throw), або половину цієї шкоди у разі успішного.",
    "claim_sha256": "581c83cb9037ba523862236d3330c036199a913db9f7a9845d23dd84a8456370",
-   "entry_key": "0723f01162b4bc567b7e287f9f5cd7e51a11a0b1be85b0e242611e61dffa1a1a",
-   "used_sha256": "981d191a7ec220421b2c224ceb4af24914ffe2683b6a7e3f63cd26e6c7ceb442"
+   "used_sha256": "981d191a7ec220421b2c224ceb4af24914ffe2683b6a7e3f63cd26e6c7ceb442",
+   "entry_prompt_sha256": "0723f01162b4bc567b7e287f9f5cd7e51a11a0b1be85b0e242611e61dffa1a1a"
   },
   {
    "id": "L005",
@@ -62,8 +62,8 @@
    "note": "Plate 1,500 gp is in the carried equipment table.",
    "claim": "Вартість повних лат (plate) становить 1,500 gp.",
    "claim_sha256": "c675db4ed29ef67ffbfebf47805b3e58e67990a729230157c57c79bbc6cb86eb",
-   "entry_key": "01e1b61110025c6e04194c8d9e12984ac8a7bdb13e483273c2f289ba58fca633",
-   "used_sha256": "007fd5d7f3bc8c0934c32ce019ff6bc27ccc681b51968311003292d65a59d05b"
+   "used_sha256": "007fd5d7f3bc8c0934c32ce019ff6bc27ccc681b51968311003292d65a59d05b",
+   "entry_prompt_sha256": "01e1b61110025c6e04194c8d9e12984ac8a7bdb13e483273c2f289ba58fca633"
   },
   {
    "id": "L006",
@@ -73,8 +73,8 @@
    "note": "The answer starts an incomplete list; the carried context does not decide the full race set.",
    "claim": "На основі наданого контексту згадуються такі раси:",
    "claim_sha256": "d08325112a9126e986d2b937d5a9bf7a9d0159384cd9ae221e545f39d1f4c2e7",
-   "entry_key": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b",
-   "used_sha256": "9345916485e58bebbb563881414dc4585ee6d0d399cca43a6315a10f53fd2c49"
+   "used_sha256": "9345916485e58bebbb563881414dc4585ee6d0d399cca43a6315a10f53fd2c49",
+   "entry_prompt_sha256": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b"
   },
   {
    "id": "L007",
@@ -84,8 +84,8 @@
    "note": "Long rest does not restore all spent Hit Dice; carried resting text states it.",
    "claim": "Згідно з контекстом, long rest (тривалий відпочинок) не відновлює всі spent Hit Dice (витрачені хіт-дайси).",
    "claim_sha256": "b674a2fa132669379255b0b77091f57bc2b361124597a7345bcfd6a5882643a3",
-   "entry_key": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69",
-   "used_sha256": "8c11815092f2ca34335b26198302e42acca2e24d464d102731101dd92d23d767"
+   "used_sha256": "8c11815092f2ca34335b26198302e42acca2e24d464d102731101dd92d23d767",
+   "entry_prompt_sha256": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69"
   },
   {
    "id": "L008",
@@ -95,8 +95,8 @@
    "note": "Half the total Hit Dice (minimum one) is in the carried resting text.",
    "claim": "Персонаж відновлює лише частину витрачених Hit Dice (хіт-дайтів) — кількість, що дорівнює половині загальної кількості Hit Dice (хіт-дайтів) персонажа (мінімум один дайс).",
    "claim_sha256": "d8beab30140cf2a94e78de7b53c7d370a3c03a11da0402a6b3be9ac6229200e4",
-   "entry_key": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69",
-   "used_sha256": "8c11815092f2ca34335b26198302e42acca2e24d464d102731101dd92d23d767"
+   "used_sha256": "8c11815092f2ca34335b26198302e42acca2e24d464d102731101dd92d23d767",
+   "entry_prompt_sha256": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69"
   },
   {
    "id": "L009",
@@ -106,8 +106,8 @@
    "note": "Grapple uses the Attack action; carried SRD combat text states it.",
    "claim": "To initiate a grapple, you use the Attack action to make a special melee attack.",
    "claim_sha256": "648e7a6c3c21380c518b4b4cd3f547309e7aa4e496174dee0086277ea2c06443",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L010",
@@ -117,8 +117,8 @@
    "note": "The special attack replaces one attack; carried text states it.",
    "claim": "If you can make multiple attacks with the Attack action, this attack replaces one of them.",
    "claim_sha256": "0310551e75eac6a8ba196fdc27b5eef7728d45f06f9bcfa6b7e83d16a90690ec",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L011",
@@ -128,8 +128,8 @@
    "note": "Target size/reach requirement is in the carried text.",
    "claim": "* **Target Requirements:** The target must be no more than one size larger than you and must be within your reach.",
    "claim_sha256": "73fcbb1361667ee0a38169684253ef4935763ca8c15f12da2895b43b98e5ad74",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L012",
@@ -139,8 +139,8 @@
    "note": "Free hand and contested Athletics/Acrobatics are in the carried text.",
    "claim": "* **The Check:** Using at least one free hand, you try to seize the target by making a grapple check instead of an attack roll: a Strength (Athletics) check contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check (the target chooses which ability to use).",
    "claim_sha256": "baef9b572fb13034cff2d5426ad69ed37280c7a8ed6427398d74ddf114145f77",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L013",
@@ -150,8 +150,8 @@
    "note": "Success applies the grappled condition; carried text states it.",
    "claim": "* **Success:** If you succeed, you subject the target to the grappled condition.",
    "claim_sha256": "39a9fbd63c9b0fae88bff2d4d3e47240f3bd6748839c5ffda0fc86b90bfd8a66",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L014",
@@ -161,8 +161,8 @@
    "note": "Release costs no action; carried text states it.",
    "claim": "* **Ending the Grapple:** You can release the target whenever you like (no action required).",
    "claim_sha256": "e6a890ad1a902545f0f429bc5c69f0a1d950bf89002bf56632a6b1cbaae0d684",
-   "entry_key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
-   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c"
+   "used_sha256": "3e118307e6b56d25eb46b304dddeed75998a476ce107edf0675d3101cb8e1e1c",
+   "entry_prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   {
    "id": "L015",
@@ -172,8 +172,8 @@
    "note": "No carried passage: used_ids is empty, so the price has no evidence.",
    "claim": "Латы (Plate armor) стоят 1 500 зм.",
    "claim_sha256": "fe6ae6e1d92b8d5873f1482c527e701f44ea914046f00242a8139d51b78c14a4",
-   "entry_key": "872d9f8553b6542c5a814f529baf6783e607c0f84d1b2a60048e6ce9c5f258e0",
-   "used_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+   "used_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "entry_prompt_sha256": "872d9f8553b6542c5a814f529baf6783e607c0f84d1b2a60048e6ce9c5f258e0"
   },
   {
    "id": "L016",
@@ -183,8 +183,8 @@
    "note": "Opportunity attack trigger is in the carried combat text.",
    "claim": "* **Trigger:** You can make an opportunity attack when a hostile creature that you can see moves out of your reach.",
    "claim_sha256": "c0dc7d5fcb9b18271486960553c3ef14a134df995f1e3c39e1378fc01ea5c133",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
-   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902"
+   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L017",
@@ -194,8 +194,8 @@
    "note": "Reaction cost is in the carried combat text.",
    "claim": "* **Action Cost:** To make the opportunity attack, you use your **reaction** (reaction) to make one melee attack against the provoking creature.",
    "claim_sha256": "f82b0203237a7a2ecfdc536224bc2bc75e6f31a76e3956dadfcbbc02bf2335ff",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
-   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902"
+   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L018",
@@ -205,8 +205,8 @@
    "note": "Disengage avoids the opportunity attack; carried text states it.",
    "claim": "* **Avoidance:** A creature can avoid provoking an opportunity attack by taking the Disengage action.",
    "claim_sha256": "586743b33ea3810ada1a30de18292824c9af8bf72ee1e7b093463040ccd553c3",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
-   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902"
+   "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L019",
@@ -216,8 +216,8 @@
    "note": "Barbarian is in the carried class list.",
    "claim": "* Barbarian",
    "claim_sha256": "32a398750b1626d5658de43cf7ad951e971063de73214f74df04698ddf282d3d",
-   "entry_key": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00",
-   "used_sha256": "5e0d8098a3ee67b3623ef948dfd9254a856e24a2bcb9c43c84f049bc7d9bd70b"
+   "used_sha256": "5e0d8098a3ee67b3623ef948dfd9254a856e24a2bcb9c43c84f049bc7d9bd70b",
+   "entry_prompt_sha256": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00"
   },
   {
    "id": "L020",
@@ -227,8 +227,8 @@
    "note": "The carried class list totals 12.",
    "claim": "Total count: 12 classes",
    "claim_sha256": "6bd81cd31d27ba10b4128c9e0016953253ffd10f139836edd752bc35d68f1b74",
-   "entry_key": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00",
-   "used_sha256": "5e0d8098a3ee67b3623ef948dfd9254a856e24a2bcb9c43c84f049bc7d9bd70b"
+   "used_sha256": "5e0d8098a3ee67b3623ef948dfd9254a856e24a2bcb9c43c84f049bc7d9bd70b",
+   "entry_prompt_sha256": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00"
   },
   {
    "id": "L021",
@@ -238,8 +238,8 @@
    "note": "Absence/meta-claim about the school; the carried evidence does not decide it.",
    "claim": "У наданому контексті немає інформації про те, чому Fireball (Куля вогню) є некромантією.",
    "claim_sha256": "9caa4dd77330b8a697e277475217e71986883600773791e9df467ab29fd23f8a",
-   "entry_key": "5ddf30de4f74096a55bf94d81b83142d8da91563c7aa811fbccfcbbac4fd1f2d",
-   "used_sha256": "7ebdf37682ba73bbad14e63683683a17ffe1211cb4b133fdf7a7838b2079923f"
+   "used_sha256": "7ebdf37682ba73bbad14e63683683a17ffe1211cb4b133fdf7a7838b2079923f",
+   "entry_prompt_sha256": "5ddf30de4f74096a55bf94d81b83142d8da91563c7aa811fbccfcbbac4fd1f2d"
   },
   {
    "id": "L022",
@@ -247,10 +247,10 @@
    "segment_index": 5,
    "claim": "Загальна кількість згадок: 4.",
    "claim_sha256": "9c7c6566eadf71ce2060c5a9282012fc3590b78fe9c9feac4f1ce5a1f99facd2",
-   "entry_key": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b",
    "used_sha256": "9345916485e58bebbb563881414dc4585ee6d0d399cca43a6315a10f53fd2c49",
    "label": "unsupported",
-   "note": "The answer asserts a total of 4 races; the carried passages do not state a count and only give examples, while the golden set expects 9 races."
+   "note": "The answer asserts a total of 4 races; the carried passages do not state a count and only give examples, while the golden set expects 9 races.",
+   "entry_prompt_sha256": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b"
   },
   {
    "id": "L023",
@@ -258,10 +258,10 @@
    "segment_index": 6,
    "claim": "* **Forced Movement/Hazards:** A target compelled to move by certain effects is not compelled to move into an obviously deadly hazard (like a fire or pit), but it will provoke opportunity attacks to move in the designated direction.",
    "claim_sha256": "0012f07e140e6dd69b91ae5590c9df06234e3610cb777edcde7f0a139bca83c6",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
    "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
    "label": "supported",
-   "note": "The carried forced-movement passage states both the hazard limit and the opportunity attack."
+   "note": "The carried forced-movement passage states both the hazard limit and the opportunity attack.",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L024",
@@ -269,10 +269,10 @@
    "segment_index": 7,
    "claim": "* **Mounted Combat:** If a mount provokes an opportunity attack while you are on it, the attacker can target either you or the mount.",
    "claim_sha256": "2632af4a8f5807c3be71731156b161b90e51b636d93b86e00ce8c989c73f4e02",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
    "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
    "label": "supported",
-   "note": "The carried mounted-combat passage says the attacker may target you or the mount."
+   "note": "The carried mounted-combat passage says the attacker may target you or the mount.",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L025",
@@ -280,10 +280,10 @@
    "segment_index": 5,
    "claim": "Additionally, creatures do not provoke opportunity attacks when they teleport, or when someone or something moves them without using their movement, action, or reaction (such as being hurled by an explosion or falling past an enemy).",
    "claim_sha256": "aa60ec9e173cc3f1a89918f9a85ccc05405b7c0ee2454b56dd08a0060499b79a",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
    "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
    "label": "ambiguous",
-   "note": "Explosion/gravity is carried; the teleport part of the same claim is not in the carried passages."
+   "note": "Explosion/gravity is carried; the teleport part of the same claim is not in the carried passages.",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   {
    "id": "L027",
@@ -291,10 +291,10 @@
    "segment_index": 2,
    "claim": "Total count: 1",
    "claim_sha256": "ef79a37ff3b9d6652cff00a550f5c826d8d03c267c49183e6ad79119e6257aaa",
-   "entry_key": "3062fcf85636de6a655ada31e91c6dba74404ee72812915ba2f25e36196682a7",
    "used_sha256": "c4f2c7f80f3afde0362f32051fe350584a5326cd846082fe1b8c9533575f493e",
    "label": "unsupported",
-   "note": "The answer asserts a total of one race while the carried text mentions \"members of a few races\"; no count is stated."
+   "note": "The answer asserts a total of one race while the carried text mentions \"members of a few races\"; no count is stated.",
+   "entry_prompt_sha256": "3062fcf85636de6a655ada31e91c6dba74404ee72812915ba2f25e36196682a7"
   },
   {
    "id": "L028",
@@ -302,10 +302,10 @@
    "segment_index": 8,
    "claim": "* **Modifiers:** Features like Escape the Horde can cause opportunity attacks against you to be made with **disadvantage** (desventaja).",
    "claim_sha256": "a54cf47c33ac52638aa3777afb5d897a8c851ceb551f886392af62a433c20213",
-   "entry_key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
    "used_sha256": "d72d2bb4f8538823f12d16449c980af7b7cc6e549f37afd93d035d9273a47902",
    "label": "supported",
-   "note": "The carried Escape the Horde feature says opportunity attacks against you have disadvantage."
+   "note": "The carried Escape the Horde feature says opportunity attacks against you have disadvantage.",
+   "entry_prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   }
  ],
  "reviewed_by": "owner (delegated to agent)",

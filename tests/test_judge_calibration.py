@@ -104,7 +104,7 @@ class LabelValidationTest(unittest.TestCase):
             "id": "L1", "entry_id": "g1", "segment_index": 0,
             "claim": claim,
             "claim_sha256": hashlib.sha256(claim.encode()).hexdigest(),
-            "entry_key": "k",
+            "entry_prompt_sha256": "k",
             "used_sha256": hashlib.sha256(json.dumps(
                 [("c1", "Claim one.")], ensure_ascii=False).encode()).hexdigest(),
             "label": "supported",
@@ -116,7 +116,7 @@ class LabelValidationTest(unittest.TestCase):
         labels = {"labels": [self.label()]}
         baseline = {"entries": {"g1": {"source": "provider",
                                        "answer": "Claim one. Claim two.",
-                                       "key": "k", "used_ids": ["c1"]}}}
+                                       "prompt_sha256": "k", "used_ids": ["c1"]}}}
         passages = {"c1": {"id": "c1", "text": "Claim one."}}
         return labels, baseline, passages
 
@@ -147,7 +147,7 @@ class LabelValidationTest(unittest.TestCase):
     def test_segment_and_evidence_binding_are_enforced(self):
         labels, baseline, passages = self.fixtures()
         self.assertEqual(len(cal.load_rows(labels, baseline, passages)), 1)
-        for key, value in (("segment_index", 9), ("entry_key", "other"),
+        for key, value in (("segment_index", 9), ("entry_prompt_sha256", "other"),
                            ("used_sha256", "bad"), ("label", "made-up")):
             broken = self.fixtures()
             broken[0]["labels"][0][key] = value

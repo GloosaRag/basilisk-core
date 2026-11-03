@@ -20,7 +20,6 @@
  },
  "entries": {
   "g001": {
-   "key": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff",
    "answer": "Згідно з правилами, щоб схопити істоту або боротися з нею, ви можете використати дію Атака (Attack action, див. також *Action*), щоб здійснити спеціальну рукопашну атаку — захоплення (grapple). Якщо ви можете виконувати кілька атак під час дії Атака (Attack action), ця атака замінює одну з них [srd51, p.94].\n\nУмови для захоплення [srd51, p.94]:\n* Ціль повинна бути не більше ніж на один розмір більшою за вас.\n* Ціль має перебувати у межах вашої досяжності (reach).\n* Ви повинні використовувати принаймні одну вільну руку.\n\nПеревірка [srd51, p.94]:\nВи намагаєтеся схопити ціль, роблячи перевірку захоплення замість кидка атаки: перевірку Сили (Алетика / Athletics), якій протистоїть перевірка Сили (Алетика / Athletics) або Спритності (Акробатика / Acrobatics) цілі (ціль сама обирає, яку здатність використовувати).\n\nРезультат [srd51, p.94]:\nЯкщо ви досягаєте успіху, ви накладаєте на ціль стан \"схоплений\" (grappled). Стан визначає умови, за яких він закінчується, і ви можете відпустити ціль у будь-який момент без витрати дії (no action).\n\nSources: [srd51, p. 94]",
    "used_ids": [
     "srd51-p94-0525b5300ba0",
@@ -31,10 +30,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "640dfc210c83d0c06296f08be943269517229719f2c990b3d3c35161b6c561ff"
   },
   "g002": {
-   "key": "0723f01162b4bc567b7e287f9f5cd7e51a11a0b1be85b0e242611e61dffa1a1a",
    "answer": "На 3-му рівні заклинання Fireball (Вогняна куля) завдає 8d6 вогняного пошкодження (fire damage) у разі невдалого рятівного кидка (saving throw), або половину цієї шкоди у разі успішного.\n\nSources: [srd51, p.143]",
    "used_ids": [
     "srd51-p143-5847b96cb869",
@@ -45,10 +44,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "0723f01162b4bc567b7e287f9f5cd7e51a11a0b1be85b0e242611e61dffa1a1a"
   },
   "g003": {
-   "key": "2e760e2deff238cf075e8bd2611a93145602045c95a33be695b89e98ae05f9c5",
    "answer": "Коли ви починаєте свій хід із 0 хіт-пойнтів (hit points), ви повинні зробити спеціальний рятівний кидок, який називається death saving throw (рятівний кидок від смерті), щоб визначити, чи наближаєтеся ви до смерті, чи тримаєтеся за життя. Цей кидок не прив'язаний до жодної характеристики. \n\nВам потрібно кинути d20:\n* Якщо випадає **10 або більше**, це успіх.\n* Інакше — це провал.\n\nСам по собі окремий успіх чи провал не має ефекту. \n* На **третьому успіху** ви стаєте стабільним (stable).\n* На **третьому провалі** ви помираєте.\n\nУспіхи та провали не обов'язково мають бути послідовними; їх слід підраховувати, доки не назбирається три однакові результати. Кількість і успіхів, і провалів скидається до нуля, коли ви відновлюєте будь-які хіт-пойнти (hit points) або стаєте стабільними.\n\nОсобливі результати кидка:\n* **Випадання 1:** вважається за два провали.\n* **Випадання 20:** ви відновлюєте 1 хіт-пойнт (hit point).\n\nПошкодження на 0 хіт-пойнтів (hit points):\nЯкщо ви отримуєте будь-яке пошкодження, маючи 0 хіт-пойнтів (hit points), ви отримуєте провал рятівного кидка від смерті (death saving throw failure). Якщо пошкодження завдано критичним ударом (critical hit), ви натомість отримуєте два провали. Якщо пошкодження дорівнює або перевищує ваш максимум хіт-пойнтів (hit point maximum), ви зазнаєте миттєвої смерті.\n\nSources: [srd51, p. 97]",
    "used_ids": [
     "srd51-p97-9eff6af08fad",
@@ -59,10 +58,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "2e760e2deff238cf075e8bd2611a93145602045c95a33be695b89e98ae05f9c5"
   },
   "g004": {
-   "key": "db3211a8b1bd498a94028eb648c6a34322f0984440eb417273b118d9c4b48da1",
    "answer": "Наприкінці тривалого відпочинку (Long Rest) персонаж отримує наступне:\n* Відновлює всі втрачені очки хітів (hit points).\n* Відновлює витрачені кістки хітів (Hit Dice) у кількості до половини від їх загальної кількості (мінімум одна кістка).\n\nSources: [srd51, p. 86]",
    "used_ids": [
     "srd51-p86-d292133a864f",
@@ -73,10 +72,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "db3211a8b1bd498a94028eb648c6a34322f0984440eb417273b118d9c4b48da1"
   },
   "g005": {
-   "key": "01e1b61110025c6e04194c8d9e12984ac8a7bdb13e483273c2f289ba58fca633",
    "answer": "Вартість повних лат (plate) становить 1,500 gp.\n\nSources: [srd51, p.63]",
    "used_ids": [
     "srd51-p62-67a28931805b",
@@ -87,10 +86,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "01e1b61110025c6e04194c8d9e12984ac8a7bdb13e483273c2f289ba58fca633"
   },
   "g006": {
-   "key": "50b89a73a198550759d157fbbecd722bea5c1dfe809bd0bb1204a1074bd688a0",
    "answer": "Not found in srd51.\n\nSources: [srd51, p. 42]",
    "used_ids": [
     "srd51-p42-929fac6ee532",
@@ -101,10 +100,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "50b89a73a198550759d157fbbecd722bea5c1dfe809bd0bb1204a1074bd688a0"
   },
   "g007": {
-   "key": "a0908ad343286a5e5670ec20cdfa5ea3d59f7af52314f0f4fa0140898da323b2",
    "answer": "Not found in [srd51, p.75, 59, 60, 198, 366]",
    "used_ids": [
     "srd51-p75-05881c61a459",
@@ -115,10 +114,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "a0908ad343286a5e5670ec20cdfa5ea3d59f7af52314f0f4fa0140898da323b2"
   },
   "g008": {
-   "key": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b",
    "answer": "На основі наданого контексту згадуються такі раси:\n* Дварфи (dwarves)\n* Напів-орки (half-orcs)\n* Напіврослики (halflings)\n* Люди (humans)\n\nЗагальна кількість згадок: 4.\n\nSources: [srd51, p. 2], [srd51, p. 4], [srd51, p. 77], [srd51, p. 198].",
    "used_ids": [
     "srd51-p2-17bb15f7481b",
@@ -139,10 +138,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "a4d39967fd20eeaeec0b61a7795c5e668c7a4b9fc2396fb31b0b18f027accd8b"
   },
   "g009": {
-   "key": "2d968e67a491cb4ece318e84091defdd063b670fe4ac23dd6dff9751f199c60b",
    "answer": "Based on the provided context, sorcerers can claim different origins for their innate magic, such as:\n\n* Draconic Bloodline\n\nSources: [srd51, p. 43]\n\nTotal count: 1",
    "used_ids": [
     "srd51-p43-cef3623e999f",
@@ -163,10 +162,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "2d968e67a491cb4ece318e84091defdd063b670fe4ac23dd6dff9751f199c60b"
   },
   "g010": {
-   "key": "ed19e0634d199961e22421661cf0aaf5123b6b05ab25163a581478f7c98eed5a",
    "answer": "Не знайдено в srd51.\n\nSources: [srd51, p. 26]",
    "used_ids": [
     "srd51-p26-a5108942222b",
@@ -177,10 +176,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "ed19e0634d199961e22421661cf0aaf5123b6b05ab25163a581478f7c98eed5a"
   },
   "g011": {
-   "key": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69",
    "answer": "Згідно з контекстом, long rest (тривалий відпочинок) не відновлює всі spent Hit Dice (витрачені хіт-дайси). Персонаж відновлює лише частину витрачених Hit Dice (хіт-дайтів) — кількість, що дорівнює половині загальної кількості Hit Dice (хіт-дайтів) персонажа (мінімум один дайс).\n\nSources: [srd51, p. 86]",
    "used_ids": [
     "srd51-p86-addc12bec582",
@@ -191,34 +190,34 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "7cf3d53c2f2fb82127981e114cb19b4bbccd3b52caaf2ac953b0f0923df81a69"
   },
   "g012": {
-   "key": "b704e5c7ae331d872166a723cec1b847e5bf009195839b2ef0f6a09bb035f6a0",
    "answer": "Не найдено в [sourcebook].\n\nSources: [Not found in sourcebook]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "b704e5c7ae331d872166a723cec1b847e5bf009195839b2ef0f6a09bb035f6a0"
   },
   "g013": {
-   "key": "6089df4f3095115eb0945480c7cdf8b931ccf5a819ae768f4da1dd900f6667b9",
    "answer": "Not found in [sourcebook]\n\nSources: [Player's Handbook]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "6089df4f3095115eb0945480c7cdf8b931ccf5a819ae768f4da1dd900f6667b9"
   },
   "g014": {
-   "key": "030a3fd04d74536903a74726e6a8807f8ea9e64efbcafb8272ce1ffe9dccc6bc",
    "answer": "Not found in [sourcebook].",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "030a3fd04d74536903a74726e6a8807f8ea9e64efbcafb8272ce1ffe9dccc6bc"
   },
   "g017": {
-   "key": "6644a66c587945d72610324275f8441388434b2f80b565d49ade50421488c42a",
    "answer": "Not found in srd51.\n\nSources: [srd51, p. 41-42, 242]",
    "used_ids": [
     "srd51-p42-e209512dac64",
@@ -229,10 +228,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "6644a66c587945d72610324275f8441388434b2f80b565d49ade50421488c42a"
   },
   "g018": {
-   "key": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00",
    "answer": "To initiate a grapple, you use the Attack action to make a special melee attack. If you can make multiple attacks with the Attack action, this attack replaces one of them. \n\nThe rules for grappling are as follows:\n* **Target Requirements:** The target must be no more than one size larger than you and must be within your reach.\n* **The Check:** Using at least one free hand, you try to seize the target by making a grapple check instead of an attack roll: a Strength (Athletics) check contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check (the target chooses which ability to use).\n* **Success:** If you succeed, you subject the target to the grappled condition. \n* **Ending the Grapple:** You can release the target whenever you like (no action required). Alternatively, a grappled creature can use its action to escape by succeeding on a Strength (Athletics) or Dexterity (Acrobatics) check contested by your Strength (Athletics) check. (Monsters with special grapple attacks may have specific escape DCs outlined in their stat blocks).\n\nSources: [srd51, p. 94], [srd51, p. 258]",
    "used_ids": [
     "srd51-p74-b1942732db71",
@@ -243,10 +242,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "cd872a7db2101289d09f6b675cc97b5fd70af5c44896ddcd57c2a56af23f9d00"
   },
   "g019": {
-   "key": "0fa38141ad32be67cc63ca5a830ac67fa42a6638965bd12ba4a352b24c514ddc",
    "answer": "At 3rd level, Fireball deals 8d6 fire damage on a failed save, or half as much damage on a successful one.\n\nSources: [srd51, p.143]",
    "used_ids": [
     "srd51-p143-5847b96cb869",
@@ -257,10 +256,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "0fa38141ad32be67cc63ca5a830ac67fa42a6638965bd12ba4a352b24c514ddc"
   },
   "g020": {
-   "key": "33fd25311ef5b0b0575c7bb5f3b4c66aaa518dbf5ed170b5fd41cc262c73990a",
    "answer": "Whenever you start your turn with 0 hit points, you must make a special saving throw called a death saving throw to determine whether you creep closer to death or hang onto life. This saving throw is not tied to any ability score. \n\nTo make a death saving throw, roll a d20:\n* If the roll is **10 or higher**, you succeed.\n* Otherwise, you fail.\n\n**Tracking Successes and Failures:**\n* A success or failure has no effect by itself. \n* On your **third success**, you become stable.\n* On your **third failure**, you die.\n* The successes and failures do not need to be consecutive. Keep track of both until you collect three of a kind.\n* The number of both successes and failures resets to zero when you regain any hit points or become stable.\n\n**Special Rolls (Rolling 1 or 20):**\n* If you roll a **1** on the d20, it counts as **two failures**.\n* If you roll a **20** on the d20, you **regain 1 hit point**.\n\n**Damage at 0 Hit Points:**\n* If you take any damage while you have 0 hit points, you suffer a death saving throw failure. \n* If the damage is from a critical hit, you suffer **two failures** instead. \n* If the damage equals or exceeds your hit point maximum, you suffer instant death.\n\nSources: [srd51, p. 97]",
    "used_ids": [
     "srd51-p97-9eff6af08fad",
@@ -271,10 +270,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "33fd25311ef5b0b0575c7bb5f3b4c66aaa518dbf5ed170b5fd41cc262c73990a"
   },
   "g021": {
-   "key": "3062fcf85636de6a655ada31e91c6dba74404ee72812915ba2f25e36196682a7",
    "answer": "Based on the provided context, the exact list of races is not detailed by name, but the text mentions:\n- Dwarf (\"lawful dwarf society\" [srd51, p.2])\n\nSources: [srd51, p. 2].\n\nTotal count: 1",
    "used_ids": [
     "srd51-p76-d19e6deaf47e",
@@ -295,10 +294,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "3062fcf85636de6a655ada31e91c6dba74404ee72812915ba2f25e36196682a7"
   },
   "g022": {
-   "key": "4aaf33f34eae76015919dce80b2b378686f962e8167a93f945e2a9742cf6bc17",
    "answer": "Not found in [srd51].\n\nSources: [srd51, p. 42]",
    "used_ids": [
     "srd51-p42-929fac6ee532",
@@ -309,10 +308,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "4aaf33f34eae76015919dce80b2b378686f962e8167a93f945e2a9742cf6bc17"
   },
   "g023": {
-   "key": "3313cc197b7605f2ec944aa4091fe3c51684b0bea9fb001c6a3edcdc42c29b3a",
    "answer": "Not found in [srd51, p. 169, 170, 224]",
    "used_ids": [
     "srd51-p170-2a1a491fca87",
@@ -323,34 +322,34 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "3313cc197b7605f2ec944aa4091fe3c51684b0bea9fb001c6a3edcdc42c29b3a"
   },
   "g024": {
-   "key": "d59089776ecc3d72d545ee02dd102cb9e539ea2d6c47aa4555861d93d05660c5",
    "answer": "Не найдено в [sourcebook].\n\nSources: [Not found in sourcebook]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "d59089776ecc3d72d545ee02dd102cb9e539ea2d6c47aa4555861d93d05660c5"
   },
   "g025": {
-   "key": "872d9f8553b6542c5a814f529baf6783e607c0f84d1b2a60048e6ce9c5f258e0",
    "answer": "Латы (Plate armor) стоят 1 500 зм.\n\nSources: [Player's Handbook, p. 145]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "872d9f8553b6542c5a814f529baf6783e607c0f84d1b2a60048e6ce9c5f258e0"
   },
   "g026": {
-   "key": "0efe7a89945b84a261d861811e80f1cc53adbf8cad671eb408a99252f8de5689",
    "answer": "Not found in [sourcebook]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "0efe7a89945b84a261d861811e80f1cc53adbf8cad671eb408a99252f8de5689"
   },
   "g027": {
-   "key": "945992c1c84b13e25067a772f6b41d8a8fcbe8fe283915511e2bf833413dc501",
    "answer": "Not found in [srd51].",
    "used_ids": [
     "srd51-p75-05881c61a459",
@@ -361,10 +360,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "945992c1c84b13e25067a772f6b41d8a8fcbe8fe283915511e2bf833413dc501"
   },
   "g028": {
-   "key": "c042a8da6c43e4e0d2ef2aff1cb6cae55fabbfb873b29a8975f38a7d58ec436c",
    "answer": "Fireball (фаєрбол) — це заклинання 3-го рівня (3rd-level evocation), яке створює вибух полум'я у вигляді яскравої смуги, що лежить у межах досяжності та перетворюється на вибух. Кожна істота у сфері радіусом 20 футів повинна здійснити рятівний кидок на спритність (Dexterity saving throw). Мета отримує 8d6 урону від вогню (fire damage) у разі невдалого рятівного кидка або половину цього урону у разі успішного.\n\nSources: [srd51, p.143]",
    "used_ids": [
     "srd51-p235-81ef8149ee42",
@@ -375,10 +374,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "c042a8da6c43e4e0d2ef2aff1cb6cae55fabbfb873b29a8975f38a7d58ec436c"
   },
   "g029": {
-   "key": "8c746267539f7728be35d517f40d80a3a01f6598698517f71f01bbb79ee9c24c",
    "answer": "Наприкінці довгого відпочинку (Long Rest) персонаж отримує наступне:\n\n* Відновлює всі втрачені очки здоров'я (hit points).\n* Відновлює витрачені кістки здоров'я (Hit Dice) у кількості до половини від загальної кількості кісток персонажа (мінімум одна кістка). Наприклад, маючи вісім кісток здоров'я, персонаж може відновити чотири витрачені кістки.\n\nSources: [srd51, p.86]",
    "used_ids": [
     "srd51-p86-d292133a864f",
@@ -389,10 +388,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "8c746267539f7728be35d517f40d80a3a01f6598698517f71f01bbb79ee9c24c"
   },
   "g030": {
-   "key": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c",
    "answer": "Based on the provided text, opportunity attacks work as follows:\n\n* **Trigger:** You can make an opportunity attack when a hostile creature that you can see moves out of your reach. \n* **Action Cost:** To make the opportunity attack, you use your **reaction** (reaction) to make one melee attack against the provoking creature.\n* **Timing:** The attack occurs right before the creature leaves your reach.\n* **Avoidance:** A creature can avoid provoking an opportunity attack by taking the Disengage action. Additionally, creatures do not provoke opportunity attacks when they teleport, or when someone or something moves them without using their movement, action, or reaction (such as being hurled by an explosion or falling past an enemy). \n* **Forced Movement/Hazards:** A target compelled to move by certain effects is not compelled to move into an obviously deadly hazard (like a fire or pit), but it will provoke opportunity attacks to move in the designated direction.\n* **Mounted Combat:** If a mount provokes an opportunity attack while you are on it, the attacker can target either you or the mount.\n* **Modifiers:** Features like Escape the Horde can cause opportunity attacks against you to be made with **disadvantage** (desventaja).\n\nSources: [srd51, p. 37, 94, 98, 126]",
    "used_ids": [
     "srd51-p94-8ea813b29264",
@@ -403,10 +402,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "7db4a7074a6c5bbe8569ee8497a48afb1e6e5b426b7e44714f202a9a6df6772c"
   },
   "g031": {
-   "key": "6d62d95208eac426d7c24947e5a105549478797c3398892ac5b66817423eb66d",
    "answer": "When you have advantage on a roll, you roll a second d20 when you make the roll, and you use the higher of the two rolls.\n\nSources: [srd51, p. 75]",
    "used_ids": [
     "srd51-p75-58095f24cf3e",
@@ -417,10 +416,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "6d62d95208eac426d7c24947e5a105549478797c3398892ac5b66817423eb66d"
   },
   "g032": {
-   "key": "abd26c9cb32820e7af7141954299f11acd41f01eb8526da223be4fda1d0e55cf",
    "answer": "A short rest takes at least 1 hour long.\n\nSources: [srd51, p.86]",
    "used_ids": [
     "srd51-p86-23f62f52a32d",
@@ -431,18 +430,18 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "abd26c9cb32820e7af7141954299f11acd41f01eb8526da223be4fda1d0e55cf"
   },
   "g033": {
-   "key": "d8c3c9dad6a51bb84ac1bebe7a36a03d5d92a0a9b29c0b9779bc15d25bf78fe0",
    "answer": "Not found in [sourcebook]",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "d8c3c9dad6a51bb84ac1bebe7a36a03d5d92a0a9b29c0b9779bc15d25bf78fe0"
   },
   "g034": {
-   "key": "4f6d5cf9bfd4d2a90b0589d3635ea588e80b344e6461ae8be248efb0d074e45c",
    "answer": "Each Magic Missile dart deals $1\\text{d}4 + 1$ force damage.\n\nSources: [srd51, p. 160]",
    "used_ids": [
     "srd51-p160-2c9eeaf79ede",
@@ -453,10 +452,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "4f6d5cf9bfd4d2a90b0589d3635ea588e80b344e6461ae8be248efb0d074e45c"
   },
   "g035": {
-   "key": "f53dd7ebf0ec4a1d2f367927e8d13f40a11876ef79522f9e445e9b5b4d639321",
    "answer": "Based on the provided sources, a spell save DC is calculated as follows for rangers and wizards:\n\n* **Ranger:** Spell save DC = 8 + your proficiency bonus + your Wisdom modifier\n* **Wizard:** Spell save DC = 8 + your proficiency bonus + your Intelligence modifier\n\nSources: [srd51, p. 35, 52]",
    "used_ids": [
     "srd51-p26-8a7c96ba6f3a",
@@ -477,10 +476,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "f53dd7ebf0ec4a1d2f367927e8d13f40a11876ef79522f9e445e9b5b4d639321"
   },
   "g036": {
-   "key": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00",
    "answer": "Based on the provided rules, the character classes mentioned are:\n\n* Barbarian\n* Bard\n* Cleric\n* Druid\n* Fighter\n* Monk\n* Paladin\n* Ranger\n* Rogue\n* Sorcerer\n* Warlock\n* Wizard\n\nSources: [srd51, p. 55-57, 12]\n\nTotal count: 12 classes",
    "used_ids": [
     "srd51-p56-1b3075a4f752",
@@ -501,18 +500,18 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "6679f33388c781c45025e93e60310d55be624e58b287fcb25b5e6346b5425c00"
   },
   "g037": {
-   "key": "a00ae7a1afbb6c87d1f555b44e9a8ab83ea03bc71becae8c4cf950565836734e",
    "answer": "Not found in [sourcebook]\nSources: [sourcebook, p.].",
    "used_ids": [],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "a00ae7a1afbb6c87d1f555b44e9a8ab83ea03bc71becae8c4cf950565836734e"
   },
   "g038": {
-   "key": "5ddf30de4f74096a55bf94d81b83142d8da91563c7aa811fbccfcbbac4fd1f2d",
    "answer": "У наданому контексті немає інформації про те, чому Fireball (Куля вогню) є некромантією.\n\nSources: [srd51, p.103, 230]",
    "used_ids": [
     "srd51-p230-eeabedf95937",
@@ -523,10 +522,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "5ddf30de4f74096a55bf94d81b83142d8da91563c7aa811fbccfcbbac4fd1f2d"
   },
   "g039": {
-   "key": "9736f200dd600858d88c024663ea5a24fcccc07733b11f4f007e8cf984662bfb",
    "answer": "Not found in [srd51, p.86]\n\nSources: [srd51, p. 86]",
    "used_ids": [
     "srd51-p86-23f62f52a32d",
@@ -537,10 +536,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "9736f200dd600858d88c024663ea5a24fcccc07733b11f4f007e8cf984662bfb"
   },
   "g040": {
-   "key": "3367b86b20153b4e7dcc527fbc5535569b6e85f316d422acd85b094d1fc43b13",
    "answer": "Not found in srd51.\n\nSources: [srd51, p. 322]",
    "used_ids": [
     "srd51-p322-6f7a04c5b398",
@@ -551,10 +550,10 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "3367b86b20153b4e7dcc527fbc5535569b6e85f316d422acd85b094d1fc43b13"
   },
   "g041": {
-   "key": "f047244d62a9a0d2735e40e6cd081279f3b44e90269d866897f654a8d39e6c15",
    "answer": "Інформацію про клас Blood Hunter не знайдено в жодному з наданих джерел.\n\nSources: [srd51]",
    "used_ids": [
     "srd51-p381-b33d36c1f65a",
@@ -565,7 +564,8 @@
    ],
    "source": "provider",
    "model": "gemini-3.5-flash-lite",
-   "provider": "gemini"
+   "provider": "gemini",
+   "prompt_sha256": "f047244d62a9a0d2735e40e6cd081279f3b44e90269d866897f654a8d39e6c15"
   }
  }
 }
