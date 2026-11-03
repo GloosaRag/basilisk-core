@@ -8,16 +8,18 @@ Swap providers in one line: answer(q, ctx, GeminiProvider()).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
+import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
 from ._cache import KeyedCache
 from .citations import neutralize
-from .credentials import Credentials, require_key
+from .credentials import Credentials, MissingKeyError, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 from .evidence import evidence_identity
 from .followup import ANSWER_TURN_CHARS, Turn, recent, render
@@ -25,6 +27,51 @@ from .rulesets import RulesetRef
 from .screening import screen_hits
 
 log = logging.getLogger("basilisk.llm")
+
+# What a provider can do. A request for a capability the adapter does not
+# declare fails before any SDK call (never a silent fallback).
+STREAM = "stream"
+JSON_SCHEMA = "json_schema"
+USAGE = "usage"
+CACHED_USAGE = "cached_usage"
+
+
+class UnsupportedCapabilityError(ValueError):
+    """The adapter cannot honour the requested capability."""
+
+
+class ProviderCallError(RuntimeError):
+    """A provider call failed. Carries only the provider and the exception
+    kind: SDK messages can echo a request URL or header with the key."""
+
+    def __init__(self, provider: str, kind: str) -> None:
+        super().__init__(f"{provider} request failed ({kind})")
+        self.provider, self.kind = provider, kind
+
+
+@contextlib.contextmanager
+def _provider_errors(provider: str) -> Iterator[None]:
+    """Normalize SDK failures without leaking their message (and any key)."""
+    try:
+        yield
+    except (MissingKeyError, UnsupportedCapabilityError):
+        raise
+    except Exception as e:  # every SDK failure becomes a safe error
+        raise ProviderCallError(provider, type(e).__name__) from None
+
+
+def _check_capabilities(provider: Any, *, stream: bool,
+                        schema: dict[str, Any] | None) -> None:
+    """Refuse a capability the adapter does not declare, before any SDK
+    call. Duck-typed providers get the base matrix (backward compatible)."""
+    declared = getattr(provider, "capabilities",
+                       frozenset({STREAM, JSON_SCHEMA}))
+    requested = [name for name, on in (
+        (STREAM, stream), (JSON_SCHEMA, schema is not None)) if on]
+    missing = sorted(set(requested) - declared)
+    if missing:
+        raise UnsupportedCapabilityError(
+            f"{type(provider).__name__} does not support {', '.join(missing)}")
 
 # Token estimate for the CONTEXT budget (C9.4). No local tokenizer exists
 # for the hosted models; 3 chars/token over-counts English (~4) and
@@ -190,11 +237,27 @@ class LLMProvider:
     # CONTEXT budget in tokens (C9.4): whole passages are packed by rank
     # until it is spent. The default fits a free-tier 8K tokens/minute.
     context_tokens: int = 4_000
+    # The adapter's capability matrix (T01). The base class streams by
+    # yielding the whole answer and accepts a schema it ignores, so fakes
+    # and simple providers keep working unchanged.
+    capabilities: frozenset[str] = frozenset({STREAM, JSON_SCHEMA})
+
+    def require(self, *capabilities: str) -> None:
+        """Raise before any SDK call when a requested capability is absent."""
+        missing = sorted(set(capabilities) - self.capabilities)
+        if missing:
+            raise UnsupportedCapabilityError(
+                f"{type(self).__name__} does not support {', '.join(missing)}")
+
+    def _check_request(self, *, stream: bool,
+                       schema: dict[str, Any] | None) -> None:
+        _check_capabilities(self, stream=stream, schema=schema)
 
     def generate(self, messages: Sequence[Message], *, stream: bool = False,
                  max_tokens: int | None = None, timeout: float | None = None,
                  schema: dict[str, Any] | None = None
                  ) -> Completion | Iterator[Delta]:
+        _check_capabilities(self, stream=stream, schema=schema)
         system, user = _split(messages)
         if stream:
             return (Delta(t) for t in self.stream(system, user))
@@ -272,57 +335,88 @@ class GeminiProvider(_NativeProvider):
                  max_tokens: int | None = None, timeout: float | None = None,
                  schema: dict[str, Any] | None = None
                  ) -> Completion | Iterator[Delta]:
+        self._check_request(stream=stream, schema=schema)
         system, user = _split(messages)
         models = self._client(timeout or self.timeout_s).models
         kw = dict(model=self.model, contents=user,
                   config=self._config(system, max_tokens, schema))
         if not stream:
-            resp = models.generate_content(**kw)
+            with _provider_errors("gemini"):
+                resp = models.generate_content(**kw)
             return Completion(resp.text or "", self._usage(resp))
 
         def deltas() -> Iterator[Delta]:
             usage = None
-            for chunk in models.generate_content_stream(**kw):
-                usage = self._usage(chunk) or usage  # cumulative; last wins
-                if chunk.text:  # safety/metadata chunks carry no text
-                    yield Delta(chunk.text)
+            with _provider_errors("gemini"):
+                chunks = models.generate_content_stream(**kw)
+                try:
+                    for chunk in chunks:
+                        usage = self._usage(chunk) or usage  # cumulative; last wins
+                        if chunk.text:  # safety/metadata chunks carry no text
+                            yield Delta(chunk.text)
+                finally:
+                    close = getattr(chunks, "close", None)
+                    if close is not None:
+                        close()  # cancellation: stop the provider stream
             if usage is not None:
                 yield Delta("", usage)
         return deltas()
 
 
-class GroqProvider(_NativeProvider):
-    """Fast fallback via OpenAI-compatible API. Key passed in, like Gemini."""
+class OpenAICompatibleProvider(_NativeProvider):
+    """Any OpenAI-compatible chat-completions endpoint (T01).
 
-    model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
-    context_tokens = 4_000  # free tier: 8K tokens/minute incl. the answer
+    Groq is the built-in subclass; another vendor needs only a base URL and
+    a model, both from the environment unless passed in — never a model
+    name guessed here (the TZ forbids unverified current names/prices).
+    """
 
-    def __init__(self, api_key: str | None = None) -> None:
+    provider = "openai"
+    model: str | None = None
+    base_url = "https://api.openai.com/v1"
+    model_env = "BASILISK_OPENAI_MODEL"
+    base_url_env = "BASILISK_OPENAI_BASE_URL"
+    context_tokens = 4_000
+    capabilities = frozenset({STREAM, JSON_SCHEMA, USAGE, CACHED_USAGE})
+
+    def __init__(self, api_key: str | None = None, model: str | None = None,
+                 base_url: str | None = None) -> None:
         self._api_key = api_key
+        self.model = model or self.model or os.environ.get(self.model_env)
+        self.base_url = (base_url or os.environ.get(self.base_url_env)
+                         or self.base_url)
 
     def __repr__(self) -> str:
-        return f"GroqProvider(model={self.model!r})"
+        return f"{type(self).__name__}(model={self.model!r})"
 
     def _client(self) -> Any:
         from openai import OpenAI
 
-        key = require_key(self._api_key, "groq")
-        return _cached_client(OpenAI, key, self.timeout_s, lambda: OpenAI(
-            base_url="https://api.groq.com/openai/v1", api_key=key,
+        key = require_key(self._api_key, self.provider)
+        return _cached_client((OpenAI, self.base_url), key, self.timeout_s,
+                              lambda: OpenAI(
+            base_url=self.base_url, api_key=key,
             timeout=self.timeout_s, max_retries=1))
 
     def _usage(self, obj: Any) -> Usage | None:
         usage = getattr(obj, "usage", None)
         if usage is None:
             return None
-        return Usage(self.model, _int(getattr(usage, "prompt_tokens", None)),
+        return Usage(str(self.model), _int(getattr(usage, "prompt_tokens", None)),
                      _int(getattr(usage, "completion_tokens", None)))
+
+    def _model(self) -> str:
+        if not self.model:
+            raise ValueError(f"{self.model_env} is not set (no model name)")
+        return self.model
 
     def generate(self, messages: Sequence[Message], *, stream: bool = False,
                  max_tokens: int | None = None, timeout: float | None = None,
                  schema: dict[str, Any] | None = None
                  ) -> Completion | Iterator[Delta]:
-        kw: dict[str, Any] = dict(model=self.model, temperature=0.0,
+        self._check_request(stream=stream, schema=schema)
+        model = self._model()
+        kw: dict[str, Any] = dict(model=model, temperature=0.0,
                                   messages=list(messages))
         if max_tokens is not None:
             kw["max_tokens"] = max_tokens
@@ -333,24 +427,117 @@ class GroqProvider(_NativeProvider):
                 "name": "answer", "schema": schema}}
         create = self._client().chat.completions.create
         if not stream:
-            resp = create(**kw)
+            with _provider_errors(self.provider):
+                resp = create(**kw)
             return Completion(resp.choices[0].message.content or "",
                               self._usage(resp))
 
         def deltas() -> Iterator[Delta]:
             usage = None
-            events = create(stream=True,
-                            stream_options={"include_usage": True}, **kw)
-            for event in events:
-                usage = self._usage(event) or usage  # final chunk carries it
-                if event.choices and event.choices[0].delta.content:
-                    yield Delta(event.choices[0].delta.content)
+            with _provider_errors(self.provider):
+                events = create(stream=True,
+                                stream_options={"include_usage": True}, **kw)
+                try:
+                    for event in events:
+                        usage = self._usage(event) or usage  # final chunk carries it
+                        if event.choices and event.choices[0].delta.content:
+                            yield Delta(event.choices[0].delta.content)
+                finally:
+                    close = getattr(events, "close", None)
+                    if close is not None:
+                        close()  # cancellation: stop the provider stream
             if usage is not None:
                 yield Delta("", usage)
         return deltas()
 
 
-PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider}
+class GroqProvider(OpenAICompatibleProvider):
+    """Fast fallback via Groq's OpenAI-compatible API. Key passed in."""
+
+    provider = "groq"
+    model = "openai/gpt-oss-20b"  # 2026-10: llama-3.3-70b retired (API 404)
+    base_url = "https://api.groq.com/openai/v1"
+    model_env = "BASILISK_GROQ_MODEL"
+    base_url_env = "BASILISK_GROQ_BASE_URL"
+    context_tokens = 4_000  # free tier: 8K tokens/minute incl. the answer
+
+
+class AnthropicProvider(_NativeProvider):
+    """Anthropic Messages API (T01). Model from BASILISK_ANTHROPIC_MODEL."""
+
+    provider = "anthropic"
+    model: str | None = None
+    model_env = "BASILISK_ANTHROPIC_MODEL"
+    max_output_tokens = 1024
+    context_tokens = 4_000
+    # No response_format/json_schema: a schema request is refused before
+    # the call instead of being silently ignored.
+    capabilities = frozenset({STREAM, USAGE, CACHED_USAGE})
+
+    def __init__(self, api_key: str | None = None,
+                 model: str | None = None) -> None:
+        self._api_key = api_key
+        self.model = model or os.environ.get(self.model_env)
+
+    def __repr__(self) -> str:
+        return f"AnthropicProvider(model={self.model!r})"
+
+    def _client(self, timeout_s: float) -> Any:
+        from anthropic import Anthropic
+
+        key = require_key(self._api_key, "anthropic")
+        return _cached_client(Anthropic, key, timeout_s, lambda: Anthropic(
+            api_key=key, timeout=timeout_s, max_retries=1))
+
+    def _model(self) -> str:
+        if not self.model:
+            raise ValueError(f"{self.model_env} is not set (no model name)")
+        return self.model
+
+    def _usage(self, resp: Any) -> Usage | None:
+        usage = getattr(resp, "usage", None)
+        if usage is None:
+            return None
+        return Usage(self._model(), _int(getattr(usage, "input_tokens", None)),
+                     _int(getattr(usage, "output_tokens", None)))
+
+    @staticmethod
+    def _text(resp: Any) -> str:
+        return "".join(getattr(block, "text", "") for block in
+                       getattr(resp, "content", ()) if
+                       getattr(block, "type", None) == "text")
+
+    def generate(self, messages: Sequence[Message], *, stream: bool = False,
+                 max_tokens: int | None = None, timeout: float | None = None,
+                 schema: dict[str, Any] | None = None
+                 ) -> Completion | Iterator[Delta]:
+        self._check_request(stream=stream, schema=schema)
+        system, user = _split(messages)
+        client = self._client(timeout or self.timeout_s)
+        kw: dict[str, Any] = dict(
+            model=self._model(), system=system,
+            messages=[{"role": "user", "content": user}],
+            max_tokens=max_tokens or self.max_output_tokens, temperature=0.0)
+        if not stream:
+            with _provider_errors("anthropic"):
+                resp = client.messages.create(**kw)
+            return Completion(self._text(resp), self._usage(resp))
+
+        def deltas() -> Iterator[Delta]:
+            with _provider_errors("anthropic"), \
+                    client.messages.stream(**kw) as streamed:
+                for text in streamed.text_stream:
+                    if text:
+                        yield Delta(text)
+                resp = streamed.get_final_message()
+            usage = self._usage(resp)
+            if usage is not None:
+                yield Delta("", usage)
+        return deltas()
+
+
+PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider,
+             "anthropic": AnthropicProvider, "openai": OpenAICompatibleProvider}
 
 
 def make_provider(name: str, credentials: Credentials) -> LLMProvider:

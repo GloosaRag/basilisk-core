@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 ENV_NAMES = {"gemini": "GEMINI_API_KEY", "groq": "GROQ_API_KEY",
+             "anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY",
              "typesafe": "TYPESAFE_API_KEY"}
 
 
@@ -33,6 +34,8 @@ class Credentials:
 
     gemini: str | None = field(default=None, repr=False)
     groq: str | None = field(default=None, repr=False)
+    anthropic: str | None = field(default=None, repr=False)
+    openai: str | None = field(default=None, repr=False)
     typesafe: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:

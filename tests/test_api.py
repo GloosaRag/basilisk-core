@@ -82,7 +82,7 @@ class DtoTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValidationError):
                 SearchRequest(**bad)
         with self.assertRaises(ValidationError):
-            AskRequest(query="q", provider="openai")
+            AskRequest(query="q", provider="nope")
 
     def test_requests_are_frozen_and_have_json_schema(self):
         r = SearchRequest(query="q")
@@ -90,7 +90,7 @@ class DtoTest(unittest.TestCase):
             r.query = "x"
         schema = AskRequest.model_json_schema()
         self.assertEqual(schema["properties"]["provider"]["enum"],
-                         ["gemini", "groq"])
+                         ["gemini", "groq", "anthropic", "openai"])
 
 
 class SearchTest(unittest.TestCase):

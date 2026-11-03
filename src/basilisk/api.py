@@ -136,6 +136,8 @@ MAX_QUERY_CHARS = 2000
 MAX_HISTORY_TURNS = 20
 MAX_HISTORY_CHARS = 20_000
 
+ProviderName = Literal["gemini", "groq", "anthropic", "openai"]
+
 
 # ---------------------------------------------------------------- errors
 class BasiliskError(Exception):
@@ -336,7 +338,7 @@ class HistoryTurn(_Model):
 class AskRequest(SearchRequest):
     """Retrieval + generation with the named provider."""
 
-    provider: Literal["gemini", "groq"] = "gemini"
+    provider: ProviderName = "gemini"
     # ISO 639-1 code of the answer language; None -> the query's language
     # (detected once per request, TZ C9.5), English when it is unknown.
     answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
@@ -357,7 +359,7 @@ class BriefRequest(_Model):
     domain: str | None = None
     # None -> every source of the notebook; [] -> nothing.
     sources: list[str] | None = None
-    provider: Literal["gemini", "groq"] = "gemini"
+    provider: ProviderName = "gemini"
     answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     # Passages across all sources (split equally between them).
     max_passages: int = Field(default=24, ge=1, le=MAX_K)
@@ -591,7 +593,7 @@ class BriefResult(_Model):
 
 class SourceSummaryRequest(_Model):
     source_id: str = Field(min_length=1, max_length=128)
-    provider: Literal["gemini", "groq"] = "gemini"
+    provider: ProviderName = "gemini"
     answer_lang: str | None = Field(default=None, pattern=r"^[a-z]{2}$")
     max_passages: int = Field(default=8, ge=1, le=16)
 
