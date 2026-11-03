@@ -58,11 +58,11 @@ class BaselineTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "baseline.json"
             data = {"version": 1, "run": {"model": "m"},
-                    "entries": {"g001": {"key": "k", "answer": "A"}}}
+                    "entries": {"g001": {"prompt_sha256": "k", "answer": "A"}}}
             answers.save_baseline(path, data)
             loaded = answers.load_baseline(path)
             self.assertEqual(loaded, data)
-            changed = {"g001": {"key": "k2", "answer": "A"}}
+            changed = {"g001": {"prompt_sha256": "k2", "answer": "A"}}
             self.assertNotEqual(answers.prompt_set_hash(data["entries"]),
                                 answers.prompt_set_hash(changed))
 
@@ -116,18 +116,18 @@ class ReplayTest(unittest.TestCase):
     def test_uncached_missing_chunk_and_key_mismatch(self):
         self.assertEqual(answers.replay_entry(
             self.ENTRY, None, {}, None, self.Provider)[0], "uncached")
-        item = {"key": "k", "answer": "A", "used_ids": ["missing"],
+        item = {"prompt_sha256": "k", "answer": "A", "used_ids": ["missing"],
                 "source": "provider"}
         self.assertEqual(answers.replay_entry(
             self.ENTRY, item, {}, None, self.Provider)[0], "stale")
         with patch("basilisk.llm.build_answer_prompts",
                    return_value=("S", "U")):
-            item = {"key": "wrong", "answer": "A", "used_ids": ["c1"],
+            item = {"prompt_sha256": "wrong", "answer": "A", "used_ids": ["c1"],
                     "source": "provider"}
             self.assertEqual(answers.replay_entry(
                 self.ENTRY, item, {"c1": self.ROW}, None,
                 self.Provider)[0], "stale")
-            item = {"key": answers.cache_key("S", "U", "m"),
+            item = {"prompt_sha256": answers.cache_key("S", "U", "m"),
                     "answer": "A", "used_ids": ["c1"],
                     "source": "provider"}
             self.assertEqual(answers.replay_entry(
@@ -138,12 +138,12 @@ class ReplayTest(unittest.TestCase):
         entry = {"id": "g1", "query": "q", "lang": "en",
                  "type": "negative", "expected_behavior": "abstain"}
         with patch("basilisk.llm.refusal", return_value="Not found"):
-            item = {"key": answers.refusal_key(entry, [], "Not found"),
+            item = {"prompt_sha256": answers.refusal_key(entry, [], "Not found"),
                     "answer": "Not found", "used_ids": [],
                     "source": "local-refusal"}
             self.assertEqual(answers.replay_entry(
                 entry, item, {}, None, self.Provider)[0], "recorded")
-            old = {"key": answers.refusal_key(entry, [], "Old wording"),
+            old = {"prompt_sha256": answers.refusal_key(entry, [], "Old wording"),
                    "answer": "Old wording", "used_ids": [],
                    "source": "local-refusal"}
             self.assertEqual(answers.replay_entry(

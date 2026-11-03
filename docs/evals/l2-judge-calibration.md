@@ -10,7 +10,7 @@ replacement for the deterministic gates.
 `evals/fixtures/judge_labels.json`:
 
 - one claim per row, tied to the recorded answer (`entry_id`,
-  `segment_index`, `entry_key`) and pinned by `claim_sha256` and the
+  `segment_index`, `entry_prompt_sha256`) and pinned by `claim_sha256` and the
   carried-evidence `used_sha256`;
 - the exact carried passages come from the fixture's `used_ids` (no new
   retrieval);

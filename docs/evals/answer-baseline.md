@@ -25,7 +25,7 @@ context it was produced from.
   },
   "entries": {
     "g001": {
-      "key": "<sha256(system, user, model)>",
+      "prompt_sha256": "<sha256(system, user, model)>",
       "answer": "...",
       "used_ids": ["srd51-p..."],
       "source": "provider",

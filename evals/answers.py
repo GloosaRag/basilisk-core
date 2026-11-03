@@ -86,7 +86,7 @@ def save_baseline(path: Path, baseline: dict) -> None:
 
 def prompt_set_hash(entries: dict) -> str:
     """Identity of the whole prompt set; any prompt change moves it. Pure."""
-    keys = {eid: item.get("key") for eid, item in sorted(entries.items())}
+    keys = {eid: item.get("prompt_sha256") for eid, item in sorted(entries.items())}
     raw = json.dumps(keys, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -266,7 +266,7 @@ def replay_entry(entry: dict, item: dict | None, rows: dict[str, dict],
             entry["query"], used, entry.get("type") == "list", adapter,
             entry.get("lang"), provider_cls.context_tokens)
         key = cache_key(system, user, provider_cls.model)
-    if item.get("key") != key:
+    if item.get("prompt_sha256") != key:
         return "stale", None, used
     return "recorded", item["answer"], used
 
@@ -363,7 +363,7 @@ def main() -> None:
                 key = cache_key(system, user, provider_cls.model)
                 used_ids = [h["id"] for h in used]
                 source, model, prov = "provider", provider_cls.model, args.provider
-                if (item is not None and item.get("key") == key
+                if (item is not None and item.get("prompt_sha256") == key
                         and item.get("used_ids") == used_ids):
                     answer = item["answer"]
                 else:
@@ -374,7 +374,7 @@ def main() -> None:
                         {"role": "user", "content": user}]).text
                     if not answer:
                         raise RuntimeError(f"{entry_id}: provider returned no text")
-            fresh = {"key": key, "answer": answer, "used_ids": used_ids,
+            fresh = {"prompt_sha256": key, "answer": answer, "used_ids": used_ids,
                      "source": source, "model": model, "provider": prov}
             if item != fresh:
                 recorded[entry_id] = fresh
