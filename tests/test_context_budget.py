@@ -113,3 +113,44 @@ class AskReportsContextUseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowPrompt(llm.LLMProvider):
+    model = "fake"
+    context_tokens = 4_000
+    model_window_tokens = 500
+    completion_reserve_tokens = 100
+
+    def __init__(self):
+        self.system = self.user = None
+
+    def complete(self, system_prompt, user_prompt):
+        self.system, self.user = system_prompt, user_prompt
+        return "ok. Sources: [srd51, p.1]"
+
+
+class PromptWindowTest(unittest.TestCase):
+    def test_history_and_context_fit_the_model_window(self):
+        history = tuple(
+            llm.Turn("user" if i % 2 == 0 else "assistant",
+                     f"turn {i} " + "y" * 900)
+            for i in range(6))
+        p = WindowPrompt()
+        llm.answer("the question", K15, p, history=history, answer_lang="en")
+        self.assertLessEqual(
+            llm.estimate_tokens(p.system + p.user), 400)
+        self.assertIn("the question", p.user)
+        self.assertNotIn("turn 0", p.user)  # oldest turns dropped first
+
+    def test_the_answer_prompt_keeps_the_raw_question(self):
+        p = WindowPrompt()
+        llm.answer("raw question", K15, p, history=(
+            llm.Turn("user", "earlier"),), answer_lang="en")
+        self.assertIn("QUERY: raw question", p.user)
+
+    def test_a_generous_window_keeps_the_history(self):
+        p = WindowPrompt()
+        p.model_window_tokens = 100_000
+        llm.answer("q", K15, p, history=(
+            llm.Turn("user", "earlier"),), answer_lang="en")
+        self.assertIn("earlier", p.user)

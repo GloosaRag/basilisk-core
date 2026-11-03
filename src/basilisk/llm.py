@@ -22,7 +22,8 @@ from .citations import neutralize
 from .credentials import Credentials, MissingKeyError, require_key
 from .domain import DomainAdapter, GroundingPolicy, resolve_adapter
 from .evidence import evidence_identity
-from .followup import ANSWER_TURN_CHARS, Turn, recent, render
+from .followup import ANSWER_TURN_CHARS, Turn, recent
+from .followup import render as render_history
 from .rulesets import RulesetRef
 from .screening import screen_hits
 
@@ -233,6 +234,10 @@ class LLMProvider:
     # CONTEXT budget in tokens (C9.4): whole passages are packed by rank
     # until it is spent. The default fits a free-tier 8K tokens/minute.
     context_tokens: int = 4_000
+    # Full model window (input + output) and the answer reserve (T03):
+    # system + history + context + query never exceed window - reserve.
+    model_window_tokens: int = 8_000
+    completion_reserve_tokens: int = 1_024
     # The adapter's capability matrix (T01). The base class streams by
     # yielding the whole answer and accepts a schema it ignores, so fakes
     # and simple providers keep working unchanged.
@@ -296,6 +301,7 @@ class GeminiProvider(_NativeProvider):
     provider = "gemini"
     model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
     context_tokens = 12_000  # 1M window, 250K tokens/minute free tier
+    model_window_tokens = 1_000_000
 
     def __init__(self, api_key: str | None = None) -> None:
         self._api_key = api_key
@@ -393,6 +399,7 @@ class OpenAICompatibleProvider(_NativeProvider):
     model_env = "BASILISK_OPENAI_MODEL"
     base_url_env = "BASILISK_OPENAI_BASE_URL"
     context_tokens = 4_000
+    model_window_tokens = 8_000  # conservative: the endpoint may be small
     capabilities = frozenset({STREAM, JSON_SCHEMA, USAGE, CACHED_USAGE})
 
     def __init__(
@@ -488,6 +495,7 @@ class GroqProvider(OpenAICompatibleProvider):
     model_env = "BASILISK_GROQ_MODEL"
     base_url_env = "BASILISK_GROQ_BASE_URL"
     context_tokens = 4_000  # free tier: 8K tokens/minute incl. the answer
+    model_window_tokens = 8_000
 
 
 class AnthropicProvider(_NativeProvider):
@@ -498,6 +506,7 @@ class AnthropicProvider(_NativeProvider):
     model_env = "BASILISK_ANTHROPIC_MODEL"
     max_output_tokens = 1024
     context_tokens = 4_000
+    model_window_tokens = 200_000
     # No response_format/json_schema: a schema request is refused before
     # the call instead of being silently ignored.
     capabilities = frozenset({STREAM, USAGE, CACHED_USAGE})
@@ -612,6 +621,7 @@ class RoutedProvider(_NativeProvider):
         *,
         max_attempts: int = 2,
         context_tokens: int | None = None,
+        completion_reserve_tokens: int | None = None,
         on_attempt: Callable[[Attempt], None] | None = None,
     ) -> None:
         if not providers:
@@ -621,6 +631,12 @@ class RoutedProvider(_NativeProvider):
         self._on_attempt = on_attempt
         self._used = self._providers[0]
         self.context_tokens = context_tokens or getattr(self._used, "context_tokens", 4_000)
+        self.model_window_tokens = getattr(self._used, "model_window_tokens", 8_000)
+        self.completion_reserve_tokens = (
+            completion_reserve_tokens
+            if completion_reserve_tokens is not None
+            else getattr(self._used, "completion_reserve_tokens", 1_024)
+        )
         self.timeout_s = getattr(self._used, "timeout_s", 60.0)
 
     @property
@@ -879,13 +895,20 @@ def build_answer_prompts(
     ruleset: RulesetRef | None = None,
     compare_editions: bool = False,
     conflicts: Sequence[dict] = (),
+    prompt_tokens: int | None = None,
+    completion_reserve: int = 0,
 ) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
     same prompt. adapter=None -> the only registered domain. The CONTEXT
     holds whole passages only (pack_context). `history` (TZ A7.4) adds the
     earlier turns above the CONTEXT as reference, never as a source; with
-    no history the prompt is unchanged byte for byte."""
+    no history the prompt is unchanged byte for byte.
+
+    `prompt_tokens` (T03) is the model window; `completion_reserve` is what
+    the answer needs. The final prompt (system + history + context + query)
+    is kept within `prompt_tokens - completion_reserve` by dropping whole
+    passages, then the oldest history turns."""
     adapter = adapter or resolve_adapter(None)
     contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     pack = pack_context(contexts, budget_tokens, conflicts=conflicts)
@@ -895,49 +918,73 @@ def build_answer_prompts(
             budget_tokens,
             len(pack.dropped),
         )
-    conflict_keys = {evidence_identity(h) for h in conflicts}
-    opposing = [h for h in pack.used if evidence_identity(h) in conflict_keys]
-    ordinary = [h for h in pack.used if evidence_identity(h) not in conflict_keys]
-    ctx = _SEPARATOR.join(_passage(c) for c in ordinary)
-    if opposing:
-        ctx += f"\n\n{_CONFLICT_HEADER}\n" + _SEPARATOR.join(_passage(c) for c in opposing)
-    extra = (
-        " List every matching item from the context. Excerpts without"
-        " anything relevant can be skipped silently. End with the total"
-        " count."
-        if list_all
-        else ""
-    )
-    user_prompt = (
-        f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n{_language_instruction(query, answer_lang)}{extra}"
-    )
-    if conflicts:
-        user_prompt += "\n" + _CONFLICT_POLICY
-        if pack.dropped:
-            user_prompt += (
-                " Evidence was omitted by the context budget; do not claim a "
-                "complete comparison. Only cite excerpts actually shown above."
-            )
-    pageless = uses_line_locators(pack.used)
-    if pageless:
-        user_prompt += (
-            " Cite pageless documents using their provided lines markers; never invent pages."
-        )
-    if ruleset is not None:
-        mode = (
-            "Compare the known editions explicitly. Attribute each rule to its edition; "
-            "do not blend incompatible editions. If a citation marker identifies "
-            "multiple editions, state the ambiguity rather than treating it as "
-            "validated evidence."
-            if compare_editions
-            else "Answer only for the selected edition and revisions."
+    used = list(pack.used)
+    dropped = len(pack.dropped)
+    turns = list(recent(history))
+
+    def render_prompt(shown: list[dict], history_turns: Sequence[Turn]) -> tuple[str, str]:
+        conflict_keys = {evidence_identity(h) for h in conflicts}
+        opposing = [h for h in shown if evidence_identity(h) in conflict_keys]
+        ordinary = [h for h in shown if evidence_identity(h) not in conflict_keys]
+        ctx = _SEPARATOR.join(_passage(c) for c in ordinary)
+        if opposing:
+            ctx += f"\n\n{_CONFLICT_HEADER}\n" + _SEPARATOR.join(_passage(c) for c in opposing)
+        extra = (
+            " List every matching item from the context. Excerpts without"
+            " anything relevant can be skipped silently. End with the total"
+            " count."
+            if list_all
+            else ""
         )
         user_prompt = (
-            f"REQUESTED RULESET (data): {ruleset.model_dump_json()}\n{mode}\n\n{user_prompt}"
+            f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n{_language_instruction(query, answer_lang)}{extra}"
         )
-    if recent(history):
-        user_prompt = f"{_HISTORY_HEADER}\n{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}"
-    return build_system_prompt(adapter, pageless=pageless), user_prompt
+        if conflicts:
+            user_prompt += "\n" + _CONFLICT_POLICY
+            if dropped:
+                user_prompt += (
+                    " Evidence was omitted by the context budget; do not claim a "
+                    "complete comparison. Only cite excerpts actually shown above."
+                )
+        pageless = uses_line_locators(shown)
+        if pageless:
+            user_prompt += (
+                " Cite pageless documents using their provided lines markers; never invent pages."
+            )
+        if ruleset is not None:
+            mode = (
+                "Compare the known editions explicitly. Attribute each rule to its "
+                "edition; do not blend incompatible editions. If a citation marker "
+                "identifies multiple editions, state the ambiguity rather than "
+                "treating it as validated evidence."
+                if compare_editions
+                else "Answer only for the selected edition and revisions."
+            )
+            user_prompt = (
+                f"REQUESTED RULESET (data): {ruleset.model_dump_json()}\n{mode}\n\n{user_prompt}"
+            )
+        if history_turns:
+            user_prompt = (
+                f"{_HISTORY_HEADER}\n"
+                f"{render_history(history_turns, ANSWER_TURN_CHARS)}\n\n{user_prompt}"
+            )
+        return build_system_prompt(adapter, pageless=pageless), user_prompt
+
+    system, user = render_prompt(used, turns)
+    if prompt_tokens is not None:
+        limit = max(0, prompt_tokens - completion_reserve)
+        while used and estimate_tokens(system + user) > limit:
+            used.pop()
+            dropped += 1
+            system, user = render_prompt(used, turns)
+        while turns and estimate_tokens(system + user) > limit:
+            turns = turns[1:]
+            system, user = render_prompt(used, turns)
+        if estimate_tokens(system + user) > limit:
+            log.warning("prompt budget %d tokens: system + query alone exceed it", limit)
+        if dropped > len(pack.dropped):
+            log.warning("prompt budget: %d passage(s) dropped whole", dropped - len(pack.dropped))
+    return system, user
 
 
 _HISTORY_HEADER = (
@@ -978,6 +1025,8 @@ def answer(
         ruleset,
         compare_editions,
         conflicts,
+        getattr(provider, "model_window_tokens", None),
+        getattr(provider, "completion_reserve_tokens", 0),
     )
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
@@ -1019,6 +1068,8 @@ def answer_stream(
         ruleset,
         compare_editions,
         conflicts,
+        getattr(provider, "model_window_tokens", None),
+        getattr(provider, "completion_reserve_tokens", 0),
     )
     stream = deltas(provider, _messages(system, user))
     produced = False

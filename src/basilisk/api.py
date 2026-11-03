@@ -3047,6 +3047,7 @@ class RagEngine:
             built,
             max_attempts=limit,
             context_tokens=policy.context_tokens if policy else None,
+            completion_reserve_tokens=(policy.completion_reserve_tokens if policy else None),
             on_attempt=attempts.append if attempts is not None else None,
         )
 
