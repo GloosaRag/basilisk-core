@@ -64,6 +64,23 @@ pins them. Release flow: `docs/branching.md`.
   reasons without clearing signals or granting execution rights. Heuristic
   coverage is intentionally limited and is not a guarantee of safety.
 
+## [0.8.0-rc.4] — 2026-11-03 (pre-release: tag on `development`)
+
+### Added
+- Text provider port (P03.M02.S02.T01): Anthropic and generic
+  OpenAI-compatible adapters, capability matrix, safe errors and stream
+  cancellation; model names come from configuration.
+- Backend-allowed routing (P03.M02.S02.T02): `ExecutionPolicy` with a
+  bounded fallback only before the first answer token; provider attempts
+  carry the request id.
+- Contextual history budget (P03.M02.S02.T03): the full prompt fits the
+  model window minus the completion reserve; deleted-source turns are
+  scrubbed server-side.
+- Cost and cache telemetry (P03.M02.S02.T04): cached input tokens,
+  provider-specific usage fields, actual vs estimated usage, and an
+  opt-in ready-answer cache keyed on scope/ACL/corpus/ruleset/prompt/
+  model/locale.
+
 ## [0.7.0-rc.3] — 2026-10-30
 
 ### Added
