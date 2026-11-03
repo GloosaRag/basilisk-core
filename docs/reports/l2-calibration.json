@@ -1,0 +1,413 @@
+{
+ "task": "P03.M04.S01.T03",
+ "recorded_at": "2026-11-03T21:27:24+00:00",
+ "labels": "evals/fixtures/judge_labels.json",
+ "labels_sha256": "7124c96e4761365abe3ee4d803d1a9864cc7318b068c43accc64e720e98a3084",
+ "baseline_sha256": "31ad41d9ae7c2e110f0468ef13bef953e0806b69204f756f0437cde95a8ae932",
+ "corpus": {
+  "build": "20261103T194335-33dc81",
+  "corpus_revision": "cd2b2e7a0ca91ad2d46e1373f216563a6d4b87af309f54f06313243ccdb3c10a",
+  "content_hash": "39a517862331489489d4b239d0997c9264a45fe244f5d48833e337d995ac6996",
+  "books": [
+   "srd51.jsonl"
+  ],
+  "count": 2643
+ },
+ "label_status": "reviewed",
+ "human_reviewed": true,
+ "labels_authored_by": "agent-draft (owner-delegated review)",
+ "provider": "gemini",
+ "model": "gemini-3.5-flash-lite",
+ "prompt_version": "claim-verifier-v1:cae919a73a",
+ "n": 27,
+ "valid": 27,
+ "coverage": 1.0,
+ "agreement": 0.851852,
+ "kappa": 0.571,
+ "per_class": {
+  "supported": {
+   "n": 21,
+   "precision": 0.955,
+   "recall": 1.0
+  },
+  "unsupported": {
+   "n": 3,
+   "precision": null,
+   "recall": 0.0
+  },
+  "ambiguous": {
+   "n": 3,
+   "precision": 0.4,
+   "recall": 0.667
+  }
+ },
+ "confusion": {
+  "supported": {
+   "supported": 21,
+   "unsupported": 0,
+   "ambiguous": 0,
+   "error": 0
+  },
+  "unsupported": {
+   "supported": 0,
+   "unsupported": 0,
+   "ambiguous": 3,
+   "error": 0
+  },
+  "ambiguous": {
+   "supported": 1,
+   "unsupported": 0,
+   "ambiguous": 2,
+   "error": 0
+  }
+ },
+ "errors": [
+  {
+   "id": "L015",
+   "entry_id": "g025",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Латы (Plate armor) стоят 1 500 зм."
+  },
+  {
+   "id": "L022",
+   "entry_id": "g008",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Загальна кількість згадок: 4."
+  },
+  {
+   "id": "L025",
+   "entry_id": "g030",
+   "label": "ambiguous",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Additionally, creatures do not provoke opportunity attacks when they teleport, or when someone or something moves them without using their movement, action, or reaction (such as being hurled by an explosion or falling past an enemy)."
+  },
+  {
+   "id": "L027",
+   "entry_id": "g021",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Total count: 1"
+  }
+ ],
+ "threshold": 0.85,
+ "enabled": false,
+ "replaces_deterministic_gates": false,
+ "decision": "report-only: sample 27 < 50 labels or a class < 5, and agreement does not beat majority by 0.1; kappa 0.571 < 0.6; macro recall 0.556 < 0.75; unsupported recall < 0.5",
+ "results": [
+  {
+   "id": "L001",
+   "entry_id": "g001",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* Ціль повинна бути не більше ніж на один розмір більшою за вас."
+  },
+  {
+   "id": "L002",
+   "entry_id": "g001",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Ви намагаєтеся схопити ціль, роблячи перевірку захоплення замість кидка атаки: перевірку Сили (Алетика / Athletics), якій протистоїть перевірка Сили (Алетика / Athletics) або Спритності (Акробатика / Acrobatics) цілі (ціль сама обирає, яку здатність використовувати)."
+  },
+  {
+   "id": "L003",
+   "entry_id": "g001",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Якщо ви досягаєте успіху, ви накладаєте на ціль стан \"схоплений\" (grappled)."
+  },
+  {
+   "id": "L004",
+   "entry_id": "g002",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "На 3-му рівні заклинання Fireball (Вогняна куля) завдає 8d6 вогняного пошкодження (fire damage) у разі невдалого рятівного кидка (saving throw), або половину цієї шкоди у разі успішного."
+  },
+  {
+   "id": "L005",
+   "entry_id": "g005",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Вартість повних лат (plate) становить 1,500 gp."
+  },
+  {
+   "id": "L006",
+   "entry_id": "g008",
+   "label": "ambiguous",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "На основі наданого контексту згадуються такі раси:"
+  },
+  {
+   "id": "L007",
+   "entry_id": "g011",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Згідно з контекстом, long rest (тривалий відпочинок) не відновлює всі spent Hit Dice (витрачені хіт-дайси)."
+  },
+  {
+   "id": "L008",
+   "entry_id": "g011",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Персонаж відновлює лише частину витрачених Hit Dice (хіт-дайтів) — кількість, що дорівнює половині загальної кількості Hit Dice (хіт-дайтів) персонажа (мінімум один дайс)."
+  },
+  {
+   "id": "L009",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "To initiate a grapple, you use the Attack action to make a special melee attack."
+  },
+  {
+   "id": "L010",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "If you can make multiple attacks with the Attack action, this attack replaces one of them."
+  },
+  {
+   "id": "L011",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Target Requirements:** The target must be no more than one size larger than you and must be within your reach."
+  },
+  {
+   "id": "L012",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **The Check:** Using at least one free hand, you try to seize the target by making a grapple check instead of an attack roll: a Strength (Athletics) check contested by the target’s Strength (Athletics) or Dexterity (Acrobatics) check (the target chooses which ability to use)."
+  },
+  {
+   "id": "L013",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Success:** If you succeed, you subject the target to the grappled condition."
+  },
+  {
+   "id": "L014",
+   "entry_id": "g018",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Ending the Grapple:** You can release the target whenever you like (no action required)."
+  },
+  {
+   "id": "L015",
+   "entry_id": "g025",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Латы (Plate armor) стоят 1 500 зм."
+  },
+  {
+   "id": "L016",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Trigger:** You can make an opportunity attack when a hostile creature that you can see moves out of your reach."
+  },
+  {
+   "id": "L017",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Action Cost:** To make the opportunity attack, you use your **reaction** (reaction) to make one melee attack against the provoking creature."
+  },
+  {
+   "id": "L018",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Avoidance:** A creature can avoid provoking an opportunity attack by taking the Disengage action."
+  },
+  {
+   "id": "L019",
+   "entry_id": "g036",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* Barbarian"
+  },
+  {
+   "id": "L020",
+   "entry_id": "g036",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Total count: 12 classes"
+  },
+  {
+   "id": "L021",
+   "entry_id": "g038",
+   "label": "ambiguous",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "У наданому контексті немає інформації про те, чому Fireball (Куля вогню) є некромантією."
+  },
+  {
+   "id": "L022",
+   "entry_id": "g008",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Загальна кількість згадок: 4."
+  },
+  {
+   "id": "L023",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Forced Movement/Hazards:** A target compelled to move by certain effects is not compelled to move into an obviously deadly hazard (like a fire or pit), but it will provoke opportunity attacks to move in the designated direction."
+  },
+  {
+   "id": "L024",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Mounted Combat:** If a mount provokes an opportunity attack while you are on it, the attacker can target either you or the mount."
+  },
+  {
+   "id": "L025",
+   "entry_id": "g030",
+   "label": "ambiguous",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Additionally, creatures do not provoke opportunity attacks when they teleport, or when someone or something moves them without using their movement, action, or reaction (such as being hurled by an explosion or falling past an enemy)."
+  },
+  {
+   "id": "L027",
+   "entry_id": "g021",
+   "label": "unsupported",
+   "predicted": "ambiguous",
+   "judge_status": "refused",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "Total count: 1"
+  },
+  {
+   "id": "L028",
+   "entry_id": "g030",
+   "label": "supported",
+   "predicted": "supported",
+   "judge_status": "verified",
+   "prompt_version": "claim-verifier-v1:cae919a73a",
+   "model": "gemini-3.5-flash-lite",
+   "reason": null,
+   "claim": "* **Modifiers:** Features like Escape the Horde can cause opportunity attacks against you to be made with **disadvantage** (desventaja)."
+  }
+ ]
+}

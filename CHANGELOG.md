@@ -7,6 +7,29 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Privacy-safe shadow evaluation core (P03.M04.S01.T04): consented and
+  anonymized samples only, separate sample/retention budgets, 0600
+  hash-only artifacts outside the repo, manual triage that never writes the
+  golden set, and a source-deletion hook called before document removal or
+  revocation.
+- L2 judge calibration harness and reviewed label sample (P03.M04.S01.T03):
+  existing claim verifier, 27 reviewed claims (21/3/3), agreement 0.852 /
+  kappa 0.571 / macro recall 0.556 (one measured run; the provider is not
+  bit-deterministic), versioned prompt/model and a confusion/error report.
+  The stronger gate (50/5 or majority+0.10, agreement 0.85, kappa 0.6,
+  macro recall 0.75, class recall 0.5) keeps L2 report-only; it never
+  replaces the deterministic gates.
+- Separate-class quality gate (P03.M04.S01.T02): edition/class/acceptance
+  tags on the golden set, a composed deterministic access-safety suite
+  (ACL, source lifecycle, evidence filters, scans/tables, conflicts,
+  prompt injection) and `evals/gate.py` with independent retrieval, answer
+  and access verdicts. The first SRD-only run is honestly red on answer
+  structural checks while retrieval and access safety pass.
+- Versioned first answer baseline and deterministic offline L1 replay
+  (P03.M04.S01.T01): 39 recorded SRD-only answers keyed by exact
+  prompt/context, with stale/corpus/refusal guards and no provider call on
+  replay. The first run is honestly FAIL on the unchanged thresholds
+  (citation 0.739, honest refusals 0.833, corrections 0.200).
 - Explicit protected format2 checkpoint/replay/cutover/rollback (P03.M03.S01.T03):
   immutable sidecar integrity/catalog, retained checkpoints, expected-version
   fencing and required current revocation ledger. Live-pointer schema and
