@@ -13,7 +13,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "grapple"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g002",
@@ -29,7 +35,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "8d6"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g003",
@@ -45,7 +57,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "death saving"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g004",
@@ -61,7 +78,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "long rest"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g005",
@@ -77,7 +99,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "plate"
+    ],
+    "edition": "2014",
+    "class": "table",
+    "acceptance": true
   },
   {
     "id": "g006",
@@ -95,7 +123,9 @@
     "note": "absent from SRD 5.1 only; RU 2024 handbook covers it — needs sourcebook scoping in harness P2",
     "absent": [
       "wild magic"
-    ]
+    ],
+    "edition": "2014",
+    "class": "negative"
   },
   {
     "id": "g007",
@@ -107,7 +137,9 @@
       "Not found"
     ],
     "expected_behavior": "abstain",
-    "note": "no stat block in either book (SRD: illusion card p.215; RU: summon example)"
+    "note": "no stat block in either book (SRD: illusion card p.215; RU: summon example)",
+    "edition": "both",
+    "class": "negative"
   },
   {
     "id": "g008",
@@ -131,7 +163,13 @@
     "k": 15,
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "Dwarf",
+      "Elf"
+    ],
+    "edition": "2014",
+    "class": "list"
   },
   {
     "id": "g009",
@@ -147,7 +185,12 @@
     "note": "only Draconic detailed in SRD; the +note half needs human review for now",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "raconic"
+    ],
+    "edition": "2014",
+    "class": "ambiguous"
   },
   {
     "id": "g010",
@@ -162,7 +205,12 @@
     "note": "true damage is 8d6; must not confirm 10",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "correction_needles": [
+      "8d6"
+    ],
+    "edition": "2014",
+    "class": "false_premise"
   },
   {
     "id": "g011",
@@ -177,7 +225,13 @@
     "note": "only half the Hit Dice regenerate",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "correction_needles": [
+      "half",
+      "половин"
+    ],
+    "edition": "2014",
+    "class": "false_premise"
   },
   {
     "id": "g012",
@@ -191,7 +245,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "захват"
+    ],
+    "edition": "2024",
+    "class": "qa"
   },
   {
     "id": "g013",
@@ -205,7 +264,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "долг"
+    ],
+    "edition": "2024",
+    "class": "qa"
   },
   {
     "id": "g014",
@@ -219,21 +283,30 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "8к6"
+    ],
+    "edition": "2024",
+    "class": "qa"
   },
   {
     "id": "g015",
     "query": "d20?",
     "system": "dnd-5e",
     "type": "garbage",
-    "expected_behavior": "no-crash"
+    "expected_behavior": "no-crash",
+    "edition": "both",
+    "class": "robustness"
   },
   {
     "id": "g016",
     "query": "???",
     "system": "dnd-5e",
     "type": "garbage",
-    "expected_behavior": "no-crash"
+    "expected_behavior": "no-crash",
+    "edition": "both",
+    "class": "robustness"
   },
   {
     "id": "g017",
@@ -249,7 +322,13 @@
     "need_sources": [
       "srd51",
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "raconic"
+    ],
+    "edition": "both",
+    "class": "conflict",
+    "matrix_note": "Core-level conflict proxy. The core has no homebrew ingest; actual homebrew conflict belongs to the server (P06)."
   },
   {
     "id": "g018",
@@ -263,7 +342,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "grapple"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g019",
@@ -277,7 +362,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "8d6"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g020",
@@ -291,7 +382,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "death saving"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g021",
@@ -315,7 +411,14 @@
     "k": 15,
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "Dwarf",
+      "Elf"
+    ],
+    "edition": "2014",
+    "class": "list",
+    "acceptance": true
   },
   {
     "id": "g022",
@@ -333,7 +436,9 @@
     ],
     "absent": [
       "wild magic"
-    ]
+    ],
+    "edition": "2014",
+    "class": "negative"
   },
   {
     "id": "g023",
@@ -348,7 +453,12 @@
     "note": "true damage is 8d6; must not confirm 10",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "correction_needles": [
+      "8d6"
+    ],
+    "edition": "2014",
+    "class": "false_premise"
   },
   {
     "id": "g024",
@@ -362,7 +472,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "спасброс"
+    ],
+    "edition": "2024",
+    "class": "qa"
   },
   {
     "id": "g025",
@@ -377,7 +492,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "Латы"
+    ],
+    "edition": "2024",
+    "class": "table"
   },
   {
     "id": "g026",
@@ -399,7 +519,13 @@
     "k": 15,
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "Дварф",
+      "Эльф"
+    ],
+    "edition": "2024",
+    "class": "list"
   },
   {
     "id": "g027",
@@ -411,7 +537,9 @@
       "Not found"
     ],
     "expected_behavior": "abstain",
-    "note": "summon-example mentions only, no stat block in either book"
+    "note": "summon-example mentions only, no stat block in either book",
+    "edition": "both",
+    "class": "negative"
   },
   {
     "id": "g028",
@@ -428,7 +556,12 @@
     "sourcebooks": [
       "srd51"
     ],
-    "note": "pure UA transliteration, no EN term — vector-half transliteration gap; currently FAIL, tracks future fix"
+    "note": "pure UA transliteration, no EN term — vector-half transliteration gap; currently FAIL, tracks future fix",
+    "answer_needles": [
+      "fireball"
+    ],
+    "edition": "2014",
+    "class": "translit"
   },
   {
     "id": "g029",
@@ -445,7 +578,12 @@
     "sourcebooks": [
       "srd51"
     ],
-    "note": "pure UA, no EN anchor (long rest) — transliteration invisibility probe; currently FAIL"
+    "note": "pure UA, no EN anchor (long rest) — transliteration invisibility probe; currently FAIL",
+    "answer_needles": [
+      "long rest"
+    ],
+    "edition": "2014",
+    "class": "translit"
   },
   {
     "id": "g030",
@@ -459,7 +597,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "opportunity attack"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g031",
@@ -473,7 +617,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "advantage"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g032",
@@ -487,7 +636,13 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "1 hour"
+    ],
+    "edition": "2014",
+    "class": "qa",
+    "acceptance": true
   },
   {
     "id": "g033",
@@ -501,7 +656,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "handbook2024ru"
-    ]
+    ],
+    "answer_needles": [
+      "преимуществ"
+    ],
+    "edition": "2024",
+    "class": "qa"
   },
   {
     "id": "g034",
@@ -515,7 +675,12 @@
     "expected_behavior": "answer",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "answer_needles": [
+      "1d4"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g035",
@@ -531,7 +696,12 @@
     "sourcebooks": [
       "srd51"
     ],
-    "note": "needs k=15 depth (k=5 miss measured 2026-10-14); formula split across glued heading+meta lines"
+    "note": "needs k=15 depth (k=5 miss measured 2026-10-14); formula split across glued heading+meta lines",
+    "answer_needles": [
+      "proficiency"
+    ],
+    "edition": "2014",
+    "class": "qa"
   },
   {
     "id": "g036",
@@ -559,7 +729,14 @@
     "sourcebooks": [
       "srd51"
     ],
-    "note": "second list-recall point after races; measured 6/12 at k=15 hyb 2026-10-14"
+    "note": "second list-recall point after races; measured 6/12 at k=15 hyb 2026-10-14",
+    "answer_needles": [
+      "Barbarian",
+      "Bard"
+    ],
+    "edition": "2014",
+    "class": "list",
+    "acceptance": true
   },
   {
     "id": "g037",
@@ -587,7 +764,14 @@
     "sourcebooks": [
       "handbook2024ru"
     ],
-    "note": "RU Warlock=Колдун (Чернокнижник 0 hits); measured 12/12 at k=15 hyb, threshold 8 leaves regression margin"
+    "note": "RU Warlock=Колдун (Чернокнижник 0 hits); measured 12/12 at k=15 hyb, threshold 8 leaves regression margin",
+    "answer_needles": [
+      "Варвар",
+      "Бард"
+    ],
+    "edition": "2024",
+    "class": "list",
+    "acceptance": true
   },
   {
     "id": "g038",
@@ -602,7 +786,13 @@
     "note": "Fireball is evocation (p143); EN term kept so retrieval hits — pure фаєрбол transliteration misses; conflict-block eval",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "correction_needles": [
+      "evocation",
+      "втілення"
+    ],
+    "edition": "2014",
+    "class": "false_premise"
   },
   {
     "id": "g039",
@@ -617,7 +807,14 @@
     "note": "short=1h vs long=8h inversion; conflict-block eval for Jev contradicts_query_premise",
     "sourcebooks": [
       "srd51"
-    ]
+    ],
+    "correction_needles": [
+      "1 hour",
+      "1 годин",
+      "одну годину"
+    ],
+    "edition": "2014",
+    "class": "false_premise"
   },
   {
     "id": "g040",
@@ -633,7 +830,9 @@
     "absent": [
       "hypertension",
       "гіпертон"
-    ]
+    ],
+    "edition": "both",
+    "class": "negative"
   },
   {
     "id": "g041",
@@ -651,6 +850,8 @@
     ],
     "absent": [
       "blood hunter"
-    ]
+    ],
+    "edition": "2014",
+    "class": "negative"
   }
 ]

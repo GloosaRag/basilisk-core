@@ -41,3 +41,4 @@ scratch/
 # Local run artifacts (coverage, scripts/eval_lang_gap.py reports)
 .coverage
 .tmp/
+*.tmp

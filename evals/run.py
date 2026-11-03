@@ -262,7 +262,7 @@ def compare(old, new):
     return 'BETTER' if better else 'SAME'
 
 
-def write_report(path, combo, rows, slices):
+def write_report(path, combo, rows, slices, *, baseline=None):
     """Per-entry metrics + slice table: JSON, or Markdown for *.md."""
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.suffix == '.md':
@@ -277,6 +277,7 @@ def write_report(path, combo, rows, slices):
     else:
         path.write_text(json.dumps({
             'combo': combo, 'slices': slices,
+            'baseline': baseline or {'present': False},
             'entries': [{'id': e.get('id'), 'type': e.get('type'),
                          'lang': e.get('lang'), 'verdict': v, 'metrics': m,
                          'latency_ms': round(ms)} for e, v, m, ms in rows]},
@@ -409,7 +410,11 @@ def main() -> None:
     if not args.quiet:
         print('\n' + format_slices(slices))
     if args.report:
-        write_report(Path(args.report), combo, rows, slices)
+        write_report(Path(args.report), combo, rows, slices, baseline={
+            'present': bool(baseline), 'entries': len(baseline),
+            'compared': (cmps['SAME'] + cmps['BETTER'] + cmps['REGRESSION']),
+            'new': cmps['new'],
+            'fingerprint': stored_fp, 'index': fingerprint})
     print(f"\nsummary [{args.mode}/{args.scope}]: "
           f"PASS {counts['PASS']} FAIL {counts['FAIL']} SKIP {counts['SKIP']} "
           f"ERROR {counts['ERROR']} "

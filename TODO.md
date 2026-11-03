@@ -191,12 +191,30 @@ Architecture ideas live in `ARCHITECTURE.md`.
 
 ## Next
 
-- `BLOCKED_EXTERNAL` | P03.M04.S01.T01 (#30) and P03.M04.S02.T01 (#34)
-  require open basilisk-server #73–79. Their downstream #31–33/#35–36 wait.
-  Current owner scope is core only; phase-order exception does not close these
-  backend dependencies. P11 core #37/#40 also require open server #217–222 and
-  P10.GATE. Verified GitHub states2026-10-31; no eligible unblocked core task
-  remains after #29. Backend work and release acceptance remain separate.
+- `DONE` | P03.M04.S01.T01 (#30): SRD-only recorded answer fixture
+  (`evals/answer_baseline.json`) + deterministic offline L1 replay keyed by
+  prompt/context; first run is honestly FAIL (citation 0.739, refusals 0.833,
+  corrections 0.200). Server #73–79 are closed, so #31–33 are unblocked.
+- `DONE` | P03.M04.S01.T02 (#31): edition/class/acceptance matrix and
+  `evals/gate.py` reporting retrieval, answer structural and access safety
+  separately (answer support is `NOT RUN`: L2 report-only, T03). First SRD-only gate:
+  retrieval PASS, access safety 6/6 PASS, answer structural FAIL
+  (citation 0.739, acceptance 0.778). No aggregate hides the failed class.
+- `DONE` | P03.M04.S01.T03 (#32): L2 calibration harness and a 27-claim
+  sample (supported 21, unsupported 3, ambiguous 3), reviewed
+  by owner delegation. Agreement 0.852, kappa 0.571, macro recall 0.556,
+  prompt `claim-verifier-v1:cae919a73a`. L2 is report-only: the stronger
+  gate requires 50/5 labels or agreement > majority+0.10, agreement ≥0.85,
+  kappa ≥0.6, macro recall ≥0.75 and unsupported/ambiguous recall ≥0.5.
+  The judge never emits `unsupported` on this sample. Deterministic gates
+  are unchanged.
+- `DONE` | P03.M04.S01.T04 (#33): privacy-safe shadow policy/store with
+  consent + anonymization validation, separate budget, 0600 artifacts outside
+  the repo, retention, manual triage that never writes the golden set, and
+  source-deletion cleanup wired before `delete_document`/`revoke_source`.
+  Server traffic/consent capture remains separate.
+- `BLOCKED_EXTERNAL` | P03.M04.S02.T01 (#34) still needs the remaining
+  backend/server contracts; release acceptance remains separate.
 
 - `DONE` | P03.M03.S02.T03: generated versioned source guide API, original
   references/source-metadata topics, explicit absence, current read/policy/
@@ -301,9 +319,11 @@ Architecture ideas live in `ARCHITECTURE.md`.
 - `MOVED` | **Step 6 — Web site** — out of the core since 2026-10-21:
   backend in `basilisk-server`, UI in `basilisk-client` (ADR-0001). The core
   only guarantees `basilisk.api.RagEngine` as their entry point.
-- `DOING` | **Step 7 — Answer harness L1** — `evals/answers.py` shipped
-  (C11.7); next: record answers once (`--record`, maintainer's key, paid)
-  and add `answer_needles` / `correction_needles` to the golden set
+- `DONE` | **Step 7 — Answer harness L1** — `evals/answers.py` now replays a
+  versioned SRD-only fixture offline (`evals/answer_baseline.json`), with
+  `answer_needles` / `correction_needles` and prompt/context stale detection.
+  First recorded run is FAIL on the unchanged TZ §1.4 thresholds; per-class
+  gates are T02 (#31).
 - `TODO` | **Step 8 — Sampled shadow L1** — background queue (never blocks
   the reply; BackgroundTasks/RQ like uploads); cheap L1 on wide sample,
   failures triaged by human into golden_qa (closes the flywheel:

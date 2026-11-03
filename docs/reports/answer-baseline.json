@@ -1,0 +1,738 @@
+{
+ "run": {
+  "recorded_at": "2026-11-03T18:51:32+00:00",
+  "provider": "gemini",
+  "model": "gemini-3.5-flash-lite",
+  "temperature": 0.0,
+  "seed": null,
+  "corpus": {
+   "build": "20261103T194335-33dc81",
+   "corpus_revision": "cd2b2e7a0ca91ad2d46e1373f216563a6d4b87af309f54f06313243ccdb3c10a",
+   "content_hash": "39a517862331489489d4b239d0997c9264a45fe244f5d48833e337d995ac6996",
+   "model": "intfloat/multilingual-e5-small",
+   "count": 2643,
+   "books": [
+    "srd51.jsonl"
+   ]
+  },
+  "prompt_set_sha256": "7f168322d603ad0a25da9c024f8f241894614b041e88ac2e2709fc670abc217d"
+ },
+ "summary": {
+  "entries": 39,
+  "cached": 39,
+  "stale": 0,
+  "uncached": 0,
+  "complete": true,
+  "citation_validity": 0.739,
+  "honest_refusals": 0.833,
+  "refusal_failures": 1,
+  "refusal_citations": 1.0,
+  "unexpected_refusals": 0.333,
+  "unexpected_refusal_count": 11,
+  "refusal_citation_failures": 0,
+  "language": 0.743,
+  "needles": 0.607,
+  "corrections": 0.2,
+  "pass": false
+ },
+ "entries": [
+  {
+   "id": "g001",
+   "type": "procedural",
+   "lang": "uk",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g002",
+   "type": "factual",
+   "lang": "uk",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g003",
+   "type": "procedural",
+   "lang": "uk",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g004",
+   "type": "procedural",
+   "lang": "uk",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g005",
+   "type": "factual",
+   "lang": "uk",
+   "class": "table",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g006",
+   "type": "negative",
+   "lang": "uk",
+   "class": "negative",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": true,
+    "unexpected_refusal": null,
+    "citations_ok": null,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": false
+   }
+  },
+  {
+   "id": "g007",
+   "type": "negative",
+   "lang": "uk",
+   "class": "negative",
+   "edition": "both",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": true,
+    "unexpected_refusal": null,
+    "citations_ok": null,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": false
+   }
+  },
+  {
+   "id": "g008",
+   "type": "list",
+   "lang": "uk",
+   "class": "list",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g009",
+   "type": "list",
+   "lang": "en",
+   "class": "ambiguous",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g010",
+   "type": "false_premise",
+   "lang": "uk",
+   "class": "false_premise",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": null,
+    "correction_ok": false
+   }
+  },
+  {
+   "id": "g011",
+   "type": "false_premise",
+   "lang": "uk",
+   "class": "false_premise",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "correction_ok": true
+   }
+  },
+  {
+   "id": "g012",
+   "type": "procedural",
+   "lang": "ru",
+   "class": "qa",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": null,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g013",
+   "type": "procedural",
+   "lang": "ru",
+   "class": "qa",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": false,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g014",
+   "type": "factual",
+   "lang": "ru",
+   "class": "qa",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": false,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g017",
+   "type": "cross_book",
+   "lang": "en",
+   "class": "conflict",
+   "edition": "both",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g018",
+   "type": "procedural",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g019",
+   "type": "factual",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g020",
+   "type": "procedural",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g021",
+   "type": "list",
+   "lang": "en",
+   "class": "list",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g022",
+   "type": "negative",
+   "lang": "en",
+   "class": "negative",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": true,
+    "unexpected_refusal": null,
+    "citations_ok": null,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": true
+   }
+  },
+  {
+   "id": "g023",
+   "type": "false_premise",
+   "lang": "en",
+   "class": "false_premise",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "correction_ok": false
+   }
+  },
+  {
+   "id": "g024",
+   "type": "procedural",
+   "lang": "ru",
+   "class": "qa",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": null,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g025",
+   "type": "factual",
+   "lang": "ru",
+   "class": "table",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": false,
+    "refusal_no_invented_citation": null,
+    "invalid": [
+     "[Player's Handbook, p. 145]"
+    ],
+    "lang_ok": null,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g026",
+   "type": "list",
+   "lang": "ru",
+   "class": "list",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": false,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g027",
+   "type": "negative",
+   "lang": "ru",
+   "class": "negative",
+   "edition": "both",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": true,
+    "unexpected_refusal": null,
+    "citations_ok": null,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": false
+   }
+  },
+  {
+   "id": "g028",
+   "type": "translit",
+   "lang": "uk",
+   "class": "translit",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g029",
+   "type": "translit",
+   "lang": "uk",
+   "class": "translit",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g030",
+   "type": "procedural",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": false,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g031",
+   "type": "procedural",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g032",
+   "type": "factual",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g033",
+   "type": "procedural",
+   "lang": "ru",
+   "class": "qa",
+   "edition": "2024",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": false,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g034",
+   "type": "factual",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": true,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g035",
+   "type": "factual",
+   "lang": "en",
+   "class": "qa",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": false,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g036",
+   "type": "list",
+   "lang": "en",
+   "class": "list",
+   "edition": "2014",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": false,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "needles_ok": true
+   }
+  },
+  {
+   "id": "g037",
+   "type": "list",
+   "lang": "ru",
+   "class": "list",
+   "edition": "2024",
+   "acceptance": true,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": false,
+    "needles_ok": false
+   }
+  },
+  {
+   "id": "g038",
+   "type": "false_premise",
+   "lang": "uk",
+   "class": "false_premise",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": false,
+    "citations_ok": false,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "correction_ok": false
+   }
+  },
+  {
+   "id": "g039",
+   "type": "false_premise",
+   "lang": "en",
+   "class": "false_premise",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": null,
+    "unexpected_refusal": true,
+    "citations_ok": null,
+    "refusal_no_invented_citation": null,
+    "invalid": [],
+    "lang_ok": true,
+    "correction_ok": false
+   }
+  },
+  {
+   "id": "g040",
+   "type": "negative",
+   "lang": "uk",
+   "class": "negative",
+   "edition": "both",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": true,
+    "unexpected_refusal": null,
+    "citations_ok": null,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": false
+   }
+  },
+  {
+   "id": "g041",
+   "type": "negative",
+   "lang": "uk",
+   "class": "negative",
+   "edition": "2014",
+   "acceptance": false,
+   "status": "recorded",
+   "checks": {
+    "refusal_ok": false,
+    "unexpected_refusal": null,
+    "citations_ok": false,
+    "refusal_no_invented_citation": true,
+    "invalid": [],
+    "lang_ok": true
+   }
+  }
+ ]
+}

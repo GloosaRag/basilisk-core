@@ -862,6 +862,10 @@ class Ports:
     # T04: ready-answer cache (off unless a backend injects one). Never the
     # provider's prompt cache: a hit skips generation and records no tokens.
     answer_cache: KeyedCache[str, Any] | None = None
+    # T04: remove private shadow-eval artifacts for a deleted/revoked source.
+    # Called before the source is removed, so a failure leaves the source in
+    # place and the deletion can be retried.
+    shadow_artifact_deleter: Callable[[str], int] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -1377,6 +1381,15 @@ class RagEngine:
                 )
         self._decomposition_owner = str(uuid4())
         self._source_guides: KeyedCache[str, SourceSummaryResult] = KeyedCache(maxsize=32)
+
+    def _delete_shadow_artifacts(self, source_id: str) -> None:
+        """Privacy cleanup before a source disappears; no-op when unset."""
+        deleter = self._ports.shadow_artifact_deleter
+        if deleter is None:
+            return
+        removed = deleter(source_id)
+        if type(removed) is not int or removed < 0:
+            raise TypeError("shadow_artifact_deleter must return a non-negative int")
 
     def _filters(
         self, context: ExecutionContext, requested: EvidenceFilter | None = None
@@ -2721,6 +2734,7 @@ class RagEngine:
         if context.corpus.sources is not None and doc_id not in context.corpus.sources:
             raise DocumentNotFoundError("document is outside the authorized source grant")
         self._check_access(context, "revoke", sources=(doc_id,))
+        self._delete_shadow_artifacts(doc_id)
         with _ingest_errors():
             removed = index.remove_document(
                 doc_id, notebook=notebook, workspace=_private_workspace(context)
@@ -2945,6 +2959,7 @@ class RagEngine:
 
         context = _context(context)
         self._check_access(context, "revoke", sources=(source_id,), require_authorizer=True)
+        self._delete_shadow_artifacts(source_id)
         with _ingest_errors(), index._write_lock(get_settings().index_dir):
             workspace = _private_workspace(context) if context.corpus.notebook is not None else None
             _, live = index._read_live(get_settings())

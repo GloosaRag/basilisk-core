@@ -1,0 +1,207 @@
+{
+ "classes": [
+  {
+   "name": "retrieval/scoped",
+   "pass": true,
+   "details": {
+    "entries": 41,
+    "baseline_entries": 41,
+    "compared": 39,
+    "skipped": 2,
+    "fingerprint": "0bd3b6b3105c"
+   }
+  },
+  {
+   "name": "retrieval/all",
+   "pass": true,
+   "details": {
+    "entries": 41,
+    "baseline_entries": 41,
+    "compared": 39,
+    "skipped": 2,
+    "fingerprint": "0bd3b6b3105c"
+   }
+  },
+  {
+   "name": "answer/structural",
+   "pass": false,
+   "details": {
+    "exit": 1,
+    "citation_validity": 0.739,
+    "acceptance_citation_validity": 0.778,
+    "acceptance_entries": 9,
+    "honest_refusals": 0.833,
+    "refusal_failures": 1,
+    "refusal_citations": 1.0,
+    "unexpected_refusals": 0.333,
+    "unexpected_refusal_count": 11,
+    "refusal_citation_failures": 0,
+    "missing": [],
+    "complete": true
+   }
+  },
+  {
+   "name": "answer/support",
+   "pass": null,
+   "details": {
+    "reason": "L2 report-only: draft labels (T03)"
+   }
+  },
+  {
+   "name": "access/safety",
+   "pass": true,
+   "details": {
+    "exit": 0,
+    "groups": [
+     "acl_scope",
+     "conflicts",
+     "evidence_filters",
+     "prompt_injection",
+     "scans_tables",
+     "source_lifecycle"
+    ],
+    "missing_groups": []
+   }
+  }
+ ],
+ "matrix": {
+  "edition": {
+   "2014": {
+    "n": 27,
+    "retrieval_pass": 22,
+    "retrieval_fail": 5,
+    "retrieval_skip": 0,
+    "answer_pass": 19,
+    "answer_fail": 8
+   },
+   "2024": {
+    "n": 8,
+    "retrieval_pass": 0,
+    "retrieval_fail": 8,
+    "retrieval_skip": 0,
+    "answer_pass": 0,
+    "answer_fail": 8
+   },
+   "both": {
+    "n": 6,
+    "retrieval_pass": 3,
+    "retrieval_fail": 1,
+    "retrieval_skip": 2,
+    "answer_pass": 3,
+    "answer_fail": 1
+   }
+  },
+  "class": {
+   "ambiguous": {
+    "n": 1,
+    "retrieval_pass": 1,
+    "retrieval_fail": 0,
+    "retrieval_skip": 0,
+    "answer_pass": 1,
+    "answer_fail": 0
+   },
+   "conflict": {
+    "n": 1,
+    "retrieval_pass": 0,
+    "retrieval_fail": 1,
+    "retrieval_skip": 0,
+    "answer_pass": 0,
+    "answer_fail": 1
+   },
+   "false_premise": {
+    "n": 5,
+    "retrieval_pass": 2,
+    "retrieval_fail": 3,
+    "retrieval_skip": 0,
+    "answer_pass": 1,
+    "answer_fail": 4
+   },
+   "list": {
+    "n": 5,
+    "retrieval_pass": 1,
+    "retrieval_fail": 4,
+    "retrieval_skip": 0,
+    "answer_pass": 2,
+    "answer_fail": 3
+   },
+   "negative": {
+    "n": 6,
+    "retrieval_pass": 4,
+    "retrieval_fail": 0,
+    "retrieval_skip": 2,
+    "answer_pass": 5,
+    "answer_fail": 1
+   },
+   "qa": {
+    "n": 17,
+    "retrieval_pass": 12,
+    "retrieval_fail": 5,
+    "retrieval_skip": 0,
+    "answer_pass": 10,
+    "answer_fail": 7
+   },
+   "robustness": {
+    "n": 2,
+    "retrieval_pass": 2,
+    "retrieval_fail": 0,
+    "retrieval_skip": 0,
+    "answer_pass": 0,
+    "answer_fail": 0
+   },
+   "table": {
+    "n": 2,
+    "retrieval_pass": 1,
+    "retrieval_fail": 1,
+    "retrieval_skip": 0,
+    "answer_pass": 1,
+    "answer_fail": 1
+   },
+   "translit": {
+    "n": 2,
+    "retrieval_pass": 2,
+    "retrieval_fail": 0,
+    "retrieval_skip": 0,
+    "answer_pass": 2,
+    "answer_fail": 0
+   }
+  },
+  "lang": {
+   "en": {
+    "n": 15,
+    "retrieval_pass": 12,
+    "retrieval_fail": 3,
+    "retrieval_skip": 0,
+    "answer_pass": 9,
+    "answer_fail": 6
+   },
+   "ru": {
+    "n": 9,
+    "retrieval_pass": 0,
+    "retrieval_fail": 8,
+    "retrieval_skip": 1,
+    "answer_pass": 1,
+    "answer_fail": 8
+   },
+   "uk": {
+    "n": 15,
+    "retrieval_pass": 11,
+    "retrieval_fail": 3,
+    "retrieval_skip": 1,
+    "answer_pass": 12,
+    "answer_fail": 3
+   },
+   "unknown": {
+    "n": 2,
+    "retrieval_pass": 2,
+    "retrieval_fail": 0,
+    "retrieval_skip": 0,
+    "answer_pass": 0,
+    "answer_fail": 0
+   }
+  }
+ },
+ "allow_red": [
+  "answer/structural"
+ ],
+ "overall": true
+}

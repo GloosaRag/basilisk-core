@@ -119,6 +119,7 @@ files = [
     "src/basilisk/language.py",
     "src/basilisk/docling_parser.py",
     "src/basilisk/rulesets.py",
+    "src/basilisk/shadow_eval.py",
     "src/basilisk/authority.py",
     "src/basilisk/parsers.py",
     "src/basilisk/screening.py",
