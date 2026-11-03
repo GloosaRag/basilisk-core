@@ -81,6 +81,13 @@ pins them. Release flow: `docs/branching.md`.
   opt-in ready-answer cache keyed on scope/ACL/corpus/ruleset/prompt/
   model/locale.
 
+## [0.8.0-rc.5] — 2026-11-03 (pre-release: tag on `development`)
+
+### Fixed
+- `basilisk.__version__` now comes from the installed distribution
+  metadata instead of a hardcoded string, so it always matches the tag
+  the server pins. Supersedes rc.4 (same features, correct version).
+
 ## [0.7.0-rc.3] — 2026-10-30
 
 ### Added
