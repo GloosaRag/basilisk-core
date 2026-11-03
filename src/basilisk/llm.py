@@ -15,7 +15,7 @@ import logging
 import os
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ._cache import KeyedCache
 from .citations import neutralize
@@ -60,18 +60,17 @@ def _provider_errors(provider: str) -> Iterator[None]:
         raise ProviderCallError(provider, type(e).__name__) from None
 
 
-def _check_capabilities(provider: Any, *, stream: bool,
-                        schema: dict[str, Any] | None) -> None:
+def _check_capabilities(provider: Any, *, stream: bool, schema: dict[str, Any] | None) -> None:
     """Refuse a capability the adapter does not declare, before any SDK
     call. Duck-typed providers get the base matrix (backward compatible)."""
-    declared = getattr(provider, "capabilities",
-                       frozenset({STREAM, JSON_SCHEMA}))
-    requested = [name for name, on in (
-        (STREAM, stream), (JSON_SCHEMA, schema is not None)) if on]
+    declared = getattr(provider, "capabilities", frozenset({STREAM, JSON_SCHEMA}))
+    requested = [name for name, on in ((STREAM, stream), (JSON_SCHEMA, schema is not None)) if on]
     missing = sorted(set(requested) - declared)
     if missing:
         raise UnsupportedCapabilityError(
-            f"{type(provider).__name__} does not support {', '.join(missing)}")
+            f"{type(provider).__name__} does not support {', '.join(missing)}"
+        )
+
 
 # Token estimate for the CONTEXT budget (C9.4). No local tokenizer exists
 # for the hosted models; 3 chars/token over-counts English (~4) and
@@ -97,8 +96,7 @@ If the CONTEXT does not contain the answer, reply only with "Not found" in
 the answer language — no guess, no general knowledge.
 Every statement must come from a passage. End with Sources: [book, p.].
 """
-_LANGUAGE_RULE = ("The answer language comes from the per-query instruction "
-                  "in the user prompt.\n")
+_LANGUAGE_RULE = "The answer language comes from the per-query instruction in the user prompt.\n"
 # The answer when a STANDARD/STRICT domain has no passage at all: given
 # without calling the provider (nothing to ground on, nothing to pay for).
 NOT_FOUND = {
@@ -111,12 +109,13 @@ NOT_FOUND = {
 def build_system_prompt(adapter: DomainAdapter, *, pageless: bool = False) -> str:
     """Answer system prompt = adapter role + the grounding policy's core
     rules + adapter style. Pure."""
-    rules = (_CORE_RULES if adapter.grounding is GroundingPolicy.LOOSE
-             else _STANDARD_RULES)
+    rules = _CORE_RULES if adapter.grounding is GroundingPolicy.LOOSE else _STANDARD_RULES
     if pageless:
-        rules = rules.replace("End with Sources: [book, p.].",
+        rules = rules.replace(
+            "End with Sources: [book, p.].",
             "End with Sources using the exact supplied markers. For documents "
-            "without pages, cite [book, lines.start-end]; never invent pages.")
+            "without pages, cite [book, lines.start-end]; never invent pages.",
+        )
     return f"{adapter.answer_role}\n{rules}{adapter.answer_style}{_LANGUAGE_RULE}"
 
 
@@ -174,8 +173,7 @@ def _split(messages: Sequence[Message]) -> tuple[str, str]:
 
 
 def _messages(system_prompt: str, user_prompt: str) -> list[Message]:
-    return [{"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt}]
+    return [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_prompt}]
 
 
 def _int(value: object) -> int | None:
@@ -187,8 +185,7 @@ def _int(value: object) -> int | None:
 _clients: KeyedCache[tuple[Any, str, float], Any] = KeyedCache(maxsize=64)
 
 
-def _cached_client(cls: Any, api_key: str, timeout_s: float,
-                   build: Callable[[], Any]) -> Any:
+def _cached_client(cls: Any, api_key: str, timeout_s: float, build: Callable[[], Any]) -> Any:
     digest = hashlib.sha256(api_key.encode()).hexdigest()
     return _clients.get_or_create((cls, digest, timeout_s), build)
 
@@ -202,23 +199,22 @@ def _generate(provider: Any, messages: Sequence[Message], **kw: Any) -> Any:
     return LLMProvider.generate(provider, messages, **kw)
 
 
-def completion(provider: LLMProvider, messages: Sequence[Message],
-               **kw: Any) -> Completion:
+def completion(provider: LLMProvider, messages: Sequence[Message], **kw: Any) -> Completion:
     """provider.generate(stream=False), type-checked."""
     out = _generate(provider, messages, **kw)
     if not isinstance(out, Completion):
-        raise TypeError(f"{type(provider).__name__}.generate() returned "
-                        f"{type(out).__name__}, expected Completion")
+        raise TypeError(
+            f"{type(provider).__name__}.generate() returned "
+            f"{type(out).__name__}, expected Completion"
+        )
     return out
 
 
-def deltas(provider: LLMProvider, messages: Sequence[Message],
-           **kw: Any) -> Iterator[Delta]:
+def deltas(provider: LLMProvider, messages: Sequence[Message], **kw: Any) -> Iterator[Delta]:
     """provider.generate(stream=True), type-checked."""
     out = _generate(provider, messages, stream=True, **kw)
     if isinstance(out, Completion):
-        raise TypeError(f"{type(provider).__name__}.generate(stream=True) "
-                        "returned a Completion")
+        raise TypeError(f"{type(provider).__name__}.generate(stream=True) returned a Completion")
     return out
 
 
@@ -247,16 +243,21 @@ class LLMProvider:
         missing = sorted(set(capabilities) - self.capabilities)
         if missing:
             raise UnsupportedCapabilityError(
-                f"{type(self).__name__} does not support {', '.join(missing)}")
+                f"{type(self).__name__} does not support {', '.join(missing)}"
+            )
 
-    def _check_request(self, *, stream: bool,
-                       schema: dict[str, Any] | None) -> None:
+    def _check_request(self, *, stream: bool, schema: dict[str, Any] | None) -> None:
         _check_capabilities(self, stream=stream, schema=schema)
 
-    def generate(self, messages: Sequence[Message], *, stream: bool = False,
-                 max_tokens: int | None = None, timeout: float | None = None,
-                 schema: dict[str, Any] | None = None
-                 ) -> Completion | Iterator[Delta]:
+    def generate(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool = False,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Completion | Iterator[Delta]:
         _check_capabilities(self, stream=stream, schema=schema)
         system, user = _split(messages)
         if stream:
@@ -292,6 +293,7 @@ class GeminiProvider(_NativeProvider):
     environment: see basilisk.credentials.
     """
 
+    provider = "gemini"
     model = "gemini-3.5-flash-lite"  # 2026-10: 2.5-flash-lite retired (API 404)
     context_tokens = 12_000  # 1M window, 250K tokens/minute free tier
 
@@ -305,41 +307,54 @@ class GeminiProvider(_NativeProvider):
         from google import genai
 
         key = require_key(self._api_key, "gemini")
-        return _cached_client(genai.Client, key, timeout_s, lambda: genai.Client(
-            api_key=key, http_options=genai.types.HttpOptions(
-                timeout=int(timeout_s * 1000))))  # milliseconds
+        return _cached_client(
+            genai.Client,
+            key,
+            timeout_s,
+            lambda: genai.Client(
+                api_key=key, http_options=genai.types.HttpOptions(timeout=int(timeout_s * 1000))
+            ),
+        )  # milliseconds
 
-    def _config(self, system_prompt: str, max_tokens: int | None,
-                schema: dict[str, Any] | None) -> Any:
+    def _config(
+        self, system_prompt: str, max_tokens: int | None, schema: dict[str, Any] | None
+    ) -> Any:
         from google import genai
 
         extra: dict[str, Any] = {}
         if max_tokens is not None:
             extra["max_output_tokens"] = max_tokens
         if schema is not None:
-            extra.update(response_mime_type="application/json",
-                         response_schema=schema)
+            extra.update(response_mime_type="application/json", response_schema=schema)
         return genai.types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=0.0,  # deterministic: same query -> same answer
-            **extra)
+            **extra,
+        )
 
     def _usage(self, resp: Any) -> Usage | None:
         meta = getattr(resp, "usage_metadata", None)
         if meta is None:
             return None
-        return Usage(self.model, _int(getattr(meta, "prompt_token_count", None)),
-                     _int(getattr(meta, "candidates_token_count", None)))
+        return Usage(
+            self.model,
+            _int(getattr(meta, "prompt_token_count", None)),
+            _int(getattr(meta, "candidates_token_count", None)),
+        )
 
-    def generate(self, messages: Sequence[Message], *, stream: bool = False,
-                 max_tokens: int | None = None, timeout: float | None = None,
-                 schema: dict[str, Any] | None = None
-                 ) -> Completion | Iterator[Delta]:
+    def generate(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool = False,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Completion | Iterator[Delta]:
         self._check_request(stream=stream, schema=schema)
         system, user = _split(messages)
         models = self._client(timeout or self.timeout_s).models
-        kw = dict(model=self.model, contents=user,
-                  config=self._config(system, max_tokens, schema))
+        kw = dict(model=self.model, contents=user, config=self._config(system, max_tokens, schema))
         if not stream:
             with _provider_errors("gemini"):
                 resp = models.generate_content(**kw)
@@ -360,6 +375,7 @@ class GeminiProvider(_NativeProvider):
                         close()  # cancellation: stop the provider stream
             if usage is not None:
                 yield Delta("", usage)
+
         return deltas()
 
 
@@ -379,12 +395,12 @@ class OpenAICompatibleProvider(_NativeProvider):
     context_tokens = 4_000
     capabilities = frozenset({STREAM, JSON_SCHEMA, USAGE, CACHED_USAGE})
 
-    def __init__(self, api_key: str | None = None, model: str | None = None,
-                 base_url: str | None = None) -> None:
+    def __init__(
+        self, api_key: str | None = None, model: str | None = None, base_url: str | None = None
+    ) -> None:
         self._api_key = api_key
         self.model = model or self.model or os.environ.get(self.model_env)
-        self.base_url = (base_url or os.environ.get(self.base_url_env)
-                         or self.base_url)
+        self.base_url = base_url or os.environ.get(self.base_url_env) or self.base_url
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(model={self.model!r})"
@@ -393,50 +409,61 @@ class OpenAICompatibleProvider(_NativeProvider):
         from openai import OpenAI
 
         key = require_key(self._api_key, self.provider)
-        return _cached_client((OpenAI, self.base_url), key, self.timeout_s,
-                              lambda: OpenAI(
-            base_url=self.base_url, api_key=key,
-            timeout=self.timeout_s, max_retries=1))
+        return _cached_client(
+            (OpenAI, self.base_url),
+            key,
+            self.timeout_s,
+            lambda: OpenAI(
+                base_url=self.base_url, api_key=key, timeout=self.timeout_s, max_retries=1
+            ),
+        )
 
     def _usage(self, obj: Any) -> Usage | None:
         usage = getattr(obj, "usage", None)
         if usage is None:
             return None
-        return Usage(str(self.model), _int(getattr(usage, "prompt_tokens", None)),
-                     _int(getattr(usage, "completion_tokens", None)))
+        return Usage(
+            str(self.model),
+            _int(getattr(usage, "prompt_tokens", None)),
+            _int(getattr(usage, "completion_tokens", None)),
+        )
 
     def _model(self) -> str:
         if not self.model:
             raise ValueError(f"{self.model_env} is not set (no model name)")
         return self.model
 
-    def generate(self, messages: Sequence[Message], *, stream: bool = False,
-                 max_tokens: int | None = None, timeout: float | None = None,
-                 schema: dict[str, Any] | None = None
-                 ) -> Completion | Iterator[Delta]:
+    def generate(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool = False,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Completion | Iterator[Delta]:
         self._check_request(stream=stream, schema=schema)
         model = self._model()
-        kw: dict[str, Any] = dict(model=model, temperature=0.0,
-                                  messages=list(messages))
+        kw: dict[str, Any] = dict(model=model, temperature=0.0, messages=list(messages))
         if max_tokens is not None:
             kw["max_tokens"] = max_tokens
         if timeout is not None:
             kw["timeout"] = timeout
         if schema is not None:
-            kw["response_format"] = {"type": "json_schema", "json_schema": {
-                "name": "answer", "schema": schema}}
+            kw["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "answer", "schema": schema},
+            }
         create = self._client().chat.completions.create
         if not stream:
             with _provider_errors(self.provider):
                 resp = create(**kw)
-            return Completion(resp.choices[0].message.content or "",
-                              self._usage(resp))
+            return Completion(resp.choices[0].message.content or "", self._usage(resp))
 
         def deltas() -> Iterator[Delta]:
             usage = None
             with _provider_errors(self.provider):
-                events = create(stream=True,
-                                stream_options={"include_usage": True}, **kw)
+                events = create(stream=True, stream_options={"include_usage": True}, **kw)
                 try:
                     for event in events:
                         usage = self._usage(event) or usage  # final chunk carries it
@@ -448,6 +475,7 @@ class OpenAICompatibleProvider(_NativeProvider):
                         close()  # cancellation: stop the provider stream
             if usage is not None:
                 yield Delta("", usage)
+
         return deltas()
 
 
@@ -474,8 +502,7 @@ class AnthropicProvider(_NativeProvider):
     # the call instead of being silently ignored.
     capabilities = frozenset({STREAM, USAGE, CACHED_USAGE})
 
-    def __init__(self, api_key: str | None = None,
-                 model: str | None = None) -> None:
+    def __init__(self, api_key: str | None = None, model: str | None = None) -> None:
         self._api_key = api_key
         self.model = model or os.environ.get(self.model_env)
 
@@ -486,8 +513,12 @@ class AnthropicProvider(_NativeProvider):
         from anthropic import Anthropic
 
         key = require_key(self._api_key, "anthropic")
-        return _cached_client(Anthropic, key, timeout_s, lambda: Anthropic(
-            api_key=key, timeout=timeout_s, max_retries=1))
+        return _cached_client(
+            Anthropic,
+            key,
+            timeout_s,
+            lambda: Anthropic(api_key=key, timeout=timeout_s, max_retries=1),
+        )
 
     def _model(self) -> str:
         if not self.model:
@@ -498,34 +529,46 @@ class AnthropicProvider(_NativeProvider):
         usage = getattr(resp, "usage", None)
         if usage is None:
             return None
-        return Usage(self._model(), _int(getattr(usage, "input_tokens", None)),
-                     _int(getattr(usage, "output_tokens", None)))
+        return Usage(
+            self._model(),
+            _int(getattr(usage, "input_tokens", None)),
+            _int(getattr(usage, "output_tokens", None)),
+        )
 
     @staticmethod
     def _text(resp: Any) -> str:
-        return "".join(getattr(block, "text", "") for block in
-                       getattr(resp, "content", ()) if
-                       getattr(block, "type", None) == "text")
+        return "".join(
+            getattr(block, "text", "")
+            for block in getattr(resp, "content", ())
+            if getattr(block, "type", None) == "text"
+        )
 
-    def generate(self, messages: Sequence[Message], *, stream: bool = False,
-                 max_tokens: int | None = None, timeout: float | None = None,
-                 schema: dict[str, Any] | None = None
-                 ) -> Completion | Iterator[Delta]:
+    def generate(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool = False,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Completion | Iterator[Delta]:
         self._check_request(stream=stream, schema=schema)
         system, user = _split(messages)
         client = self._client(timeout or self.timeout_s)
         kw: dict[str, Any] = dict(
-            model=self._model(), system=system,
+            model=self._model(),
+            system=system,
             messages=[{"role": "user", "content": user}],
-            max_tokens=max_tokens or self.max_output_tokens, temperature=0.0)
+            max_tokens=max_tokens or self.max_output_tokens,
+            temperature=0.0,
+        )
         if not stream:
             with _provider_errors("anthropic"):
                 resp = client.messages.create(**kw)
             return Completion(self._text(resp), self._usage(resp))
 
         def deltas() -> Iterator[Delta]:
-            with _provider_errors("anthropic"), \
-                    client.messages.stream(**kw) as streamed:
+            with _provider_errors("anthropic"), client.messages.stream(**kw) as streamed:
                 for text in streamed.text_stream:
                     if text:
                         yield Delta(text)
@@ -533,11 +576,144 @@ class AnthropicProvider(_NativeProvider):
             usage = self._usage(resp)
             if usage is not None:
                 yield Delta("", usage)
+
         return deltas()
 
 
-PROVIDERS = {"gemini": GeminiProvider, "groq": GroqProvider,
-             "anthropic": AnthropicProvider, "openai": OpenAICompatibleProvider}
+PROVIDERS = {
+    "gemini": GeminiProvider,
+    "groq": GroqProvider,
+    "anthropic": AnthropicProvider,
+    "openai": OpenAICompatibleProvider,
+}
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """One provider attempt of a routed call (T02)."""
+
+    provider: str
+    model: str | None
+    outcome: Literal["succeeded", "failed", "skipped"]
+    error: str | None = None
+
+
+class RoutedProvider(_NativeProvider):
+    """Ordered providers with a bounded fallback (T02).
+
+    A failure before the first answer token moves to the next provider; a
+    failure after it is terminal — the user's text is never silently
+    replaced by a second full answer. `max_attempts` bounds the fallback.
+    """
+
+    def __init__(
+        self,
+        providers: Sequence[LLMProvider],
+        *,
+        max_attempts: int = 2,
+        context_tokens: int | None = None,
+        on_attempt: Callable[[Attempt], None] | None = None,
+    ) -> None:
+        if not providers:
+            raise ValueError("a routed provider needs at least one provider")
+        self._providers = list(providers)
+        self._max_attempts = max(1, min(max_attempts, len(self._providers)))
+        self._on_attempt = on_attempt
+        self._used = self._providers[0]
+        self.context_tokens = context_tokens or getattr(self._used, "context_tokens", 4_000)
+        self.timeout_s = getattr(self._used, "timeout_s", 60.0)
+
+    @property
+    def model(self) -> str | None:
+        return getattr(self._used, "model", None)
+
+    @property
+    def used_provider(self) -> str:
+        return _provider_name(self._used)
+
+    @property
+    def capabilities(self) -> frozenset[str]:
+        return frozenset().union(*(p.capabilities for p in self._providers))
+
+    def _record(
+        self,
+        provider: LLMProvider,
+        outcome: Literal["succeeded", "failed", "skipped"],
+        error: str | None = None,
+    ) -> None:
+        if self._on_attempt is not None:
+            self._on_attempt(
+                Attempt(_provider_name(provider), getattr(provider, "model", None), outcome, error)
+            )
+
+    @staticmethod
+    def _supports(provider: LLMProvider, *, stream: bool, schema: dict[str, Any] | None) -> bool:
+        declared = getattr(provider, "capabilities", frozenset({STREAM, JSON_SCHEMA}))
+        requested = {
+            name for name, on in ((STREAM, stream), (JSON_SCHEMA, schema is not None)) if on
+        }
+        return requested <= declared
+
+    def generate(
+        self,
+        messages: Sequence[Message],
+        *,
+        stream: bool = False,
+        max_tokens: int | None = None,
+        timeout: float | None = None,
+        schema: dict[str, Any] | None = None,
+    ) -> Completion | Iterator[Delta]:
+        self._check_request(stream=stream, schema=schema)
+        kw: dict[str, Any] = dict(max_tokens=max_tokens, timeout=timeout, schema=schema)
+        if not stream:
+            last: Exception | None = None
+            for provider in self._providers[: self._max_attempts]:
+                if not self._supports(provider, stream=False, schema=schema):
+                    self._record(provider, "skipped", "unsupported_capability")
+                    continue
+                try:
+                    out = completion(provider, messages, **kw)
+                except Exception as e:
+                    last = e
+                    self._record(provider, "failed", type(e).__name__)
+                    continue
+                self._used = provider
+                self._record(provider, "succeeded")
+                return out
+            if last is not None:
+                raise last
+            raise UnsupportedCapabilityError("no provider supports this request")
+
+        def streamed() -> Iterator[Delta]:
+            last: Exception | None = None
+            for provider in self._providers[: self._max_attempts]:
+                if not self._supports(provider, stream=True, schema=schema):
+                    self._record(provider, "skipped", "unsupported_capability")
+                    continue
+                produced = False
+                try:
+                    for delta in deltas(provider, messages, **kw):
+                        if delta.text:
+                            produced = True
+                        yield delta
+                except Exception as e:
+                    last = e
+                    self._record(provider, "failed", type(e).__name__)
+                    if produced:
+                        raise  # the user already saw text: never repeat it
+                    continue
+                self._used = provider
+                self._record(provider, "succeeded")
+                return
+            if last is not None:
+                raise last
+            raise UnsupportedCapabilityError("no provider supports this request")
+
+        return streamed()
+
+
+def _provider_name(provider: Any) -> str:
+    return str(getattr(provider, "provider", type(provider).__name__))
 
 
 def make_provider(name: str, credentials: Credentials) -> LLMProvider:
@@ -553,9 +729,18 @@ def make_provider(name: str, credentials: Credentials) -> LLMProvider:
 
 # ISO 639-1 -> instruction language. Unlisted codes fall back to English.
 _LANGUAGE_INSTRUCTIONS = {
-    "uk": "Ukrainian", "en": "English", "ru": "Russian", "de": "German",
-    "fr": "French", "es": "Spanish", "pl": "Polish", "cs": "Czech",
-    "it": "Italian", "pt": "Portuguese", "nl": "Dutch", "tr": "Turkish",
+    "uk": "Ukrainian",
+    "en": "English",
+    "ru": "Russian",
+    "de": "German",
+    "fr": "French",
+    "es": "Spanish",
+    "pl": "Polish",
+    "cs": "Czech",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "nl": "Dutch",
+    "tr": "Turkish",
 }
 
 
@@ -600,9 +785,11 @@ def _tag(c: dict) -> str:
 def _passage(c: dict) -> str:
     # The text is neutralized (C9.3): it cannot forge a header or separator.
     meta = c.get("metadata") or {}
-    identity = {key: meta[key] for key in (
-        "system", "edition", "content_revision", "rules_pack_version")
-        if meta.get(key) is not None}
+    identity = {
+        key: meta[key]
+        for key in ("system", "edition", "content_revision", "rules_pack_version")
+        if meta.get(key) is not None
+    }
     label = ""
     if any(key in identity for key in ("edition", "content_revision", "rules_pack_version")):
         label = f"Ruleset metadata (data only): {neutralize(json.dumps(identity))}\n"
@@ -628,8 +815,9 @@ _CONFLICT_POLICY = (
 )
 
 
-def pack_context(contexts: list[dict], budget_tokens: int | None, *,
-                 conflicts: Sequence[dict] = ()) -> ContextPack:
+def pack_context(
+    contexts: list[dict], budget_tokens: int | None, *, conflicts: Sequence[dict] = ()
+) -> ContextPack:
     """Whole passages in rank order while they fit the budget. Pure.
 
     Why (audit CORE-08): a 12,000-char cap cut the CONTEXT mid-passage —
@@ -640,15 +828,20 @@ def pack_context(contexts: list[dict], budget_tokens: int | None, *,
     if budget_tokens is None:
         return ContextPack(list(contexts), [])
     conflict_keys = {evidence_identity(h) for h in conflicts}
-    ordinary = ([h for h in contexts if evidence_identity(h) not in conflict_keys]
-                if conflicts else [])
+    ordinary = (
+        [h for h in contexts if evidence_identity(h) not in conflict_keys] if conflicts else []
+    )
     opposing = [h for h in contexts if evidence_identity(h) in conflict_keys] if conflicts else []
     ordered = contexts
     if opposing:
         # Keep each track's ranking, but prevent a long majority track from
         # filling the budget before a fitting opposing passage is considered.
-        ordered = [track[i] for i in range(max(len(ordinary), len(opposing)))
-                   for track in (ordinary, opposing) if i < len(track)]
+        ordered = [
+            track[i]
+            for i in range(max(len(ordinary), len(opposing)))
+            for track in (ordinary, opposing)
+            if i < len(track)
+        ]
     spent = estimate_tokens(_CONFLICT_HEADER + _SEPARATOR) if opposing else 0
     used, dropped = [], []
     for c in ordered:
@@ -668,20 +861,25 @@ def context_budget(provider: object) -> int | None:
 
 def uses_line_locators(contexts: list[dict]) -> bool:
     """Whether the packed context needs a pageless citation policy. Pure."""
-    return any((c.get("metadata") or {}).get("page") is None and
-               (c.get("metadata") or {}).get("line_start") is not None for c in contexts)
+    return any(
+        (c.get("metadata") or {}).get("page") is None
+        and (c.get("metadata") or {}).get("line_start") is not None
+        for c in contexts
+    )
 
 
-def build_answer_prompts(query: str, contexts: list[dict],
-                         list_all: bool = False,
-                         adapter: DomainAdapter | None = None,
-                         answer_lang: object = DETECT,
-                         budget_tokens: int | None = None,
-                         history: Sequence[Turn] = (),
-                         ruleset: RulesetRef | None = None,
-                         compare_editions: bool = False,
-                         conflicts: Sequence[dict] = ()
-                         ) -> tuple[str, str]:
+def build_answer_prompts(
+    query: str,
+    contexts: list[dict],
+    list_all: bool = False,
+    adapter: DomainAdapter | None = None,
+    answer_lang: object = DETECT,
+    budget_tokens: int | None = None,
+    history: Sequence[Turn] = (),
+    ruleset: RulesetRef | None = None,
+    compare_editions: bool = False,
+    conflicts: Sequence[dict] = (),
+) -> tuple[str, str]:
     """(system, user) prompts: CONTEXT + QUERY -> answer in the query
     language. Shared by answer() and answer_stream() so both send the very
     same prompt. adapter=None -> the only registered domain. The CONTEXT
@@ -692,67 +890,95 @@ def build_answer_prompts(query: str, contexts: list[dict],
     contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     pack = pack_context(contexts, budget_tokens, conflicts=conflicts)
     if pack.dropped:
-        log.warning("context budget %d tokens: %d passage(s) dropped whole "
-                    "(narrow k/books)", budget_tokens, len(pack.dropped))
+        log.warning(
+            "context budget %d tokens: %d passage(s) dropped whole (narrow k/books)",
+            budget_tokens,
+            len(pack.dropped),
+        )
     conflict_keys = {evidence_identity(h) for h in conflicts}
     opposing = [h for h in pack.used if evidence_identity(h) in conflict_keys]
     ordinary = [h for h in pack.used if evidence_identity(h) not in conflict_keys]
     ctx = _SEPARATOR.join(_passage(c) for c in ordinary)
     if opposing:
         ctx += f"\n\n{_CONFLICT_HEADER}\n" + _SEPARATOR.join(_passage(c) for c in opposing)
-    extra = (" List every matching item from the context. Excerpts without"
-             " anything relevant can be skipped silently. End with the total"
-             " count." if list_all else "")
-    user_prompt = (f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n"
-                   f"{_language_instruction(query, answer_lang)}{extra}")
+    extra = (
+        " List every matching item from the context. Excerpts without"
+        " anything relevant can be skipped silently. End with the total"
+        " count."
+        if list_all
+        else ""
+    )
+    user_prompt = (
+        f"CONTEXT:\n{ctx}\n\nQUERY: {query}\n{_language_instruction(query, answer_lang)}{extra}"
+    )
     if conflicts:
         user_prompt += "\n" + _CONFLICT_POLICY
         if pack.dropped:
-            user_prompt += (" Evidence was omitted by the context budget; do not claim a "
-                            "complete comparison. Only cite excerpts actually shown above.")
+            user_prompt += (
+                " Evidence was omitted by the context budget; do not claim a "
+                "complete comparison. Only cite excerpts actually shown above."
+            )
     pageless = uses_line_locators(pack.used)
     if pageless:
-        user_prompt += (" Cite pageless documents using their provided lines markers; "
-                        "never invent pages.")
+        user_prompt += (
+            " Cite pageless documents using their provided lines markers; never invent pages."
+        )
     if ruleset is not None:
-        mode = ("Compare the known editions explicitly. Attribute each rule to its edition; "
-                "do not blend incompatible editions. If a citation marker identifies "
-                "multiple editions, state the ambiguity rather than treating it as "
-                "validated evidence." if compare_editions else
-                "Answer only for the selected edition and revisions.")
-        user_prompt = (f"REQUESTED RULESET (data): {ruleset.model_dump_json()}\n"
-                       f"{mode}\n\n{user_prompt}")
+        mode = (
+            "Compare the known editions explicitly. Attribute each rule to its edition; "
+            "do not blend incompatible editions. If a citation marker identifies "
+            "multiple editions, state the ambiguity rather than treating it as "
+            "validated evidence."
+            if compare_editions
+            else "Answer only for the selected edition and revisions."
+        )
+        user_prompt = (
+            f"REQUESTED RULESET (data): {ruleset.model_dump_json()}\n{mode}\n\n{user_prompt}"
+        )
     if recent(history):
-        user_prompt = (f"{_HISTORY_HEADER}\n"
-                       f"{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}")
+        user_prompt = f"{_HISTORY_HEADER}\n{render(history, ANSWER_TURN_CHARS)}\n\n{user_prompt}"
     return build_system_prompt(adapter, pageless=pageless), user_prompt
 
 
-_HISTORY_HEADER = ("CONVERSATION SO FAR (earlier turns, only to understand what "
-                   "the QUERY refers to; facts come from the CONTEXT alone):")
+_HISTORY_HEADER = (
+    "CONVERSATION SO FAR (earlier turns, only to understand what "
+    "the QUERY refers to; facts come from the CONTEXT alone):"
+)
 
-_EMPTY_ANSWER = ("LLM provider returned no content — "
-                 "check API key, model status, and retry.")
+_EMPTY_ANSWER = "LLM provider returned no content — check API key, model status, and retry."
 
 
-def answer(query: str, contexts: list[dict], provider: LLMProvider,
-           list_all: bool = False,
-           adapter: DomainAdapter | None = None,
-           answer_lang: object = DETECT,
-           on_usage: Callable[[Usage], None] | None = None,
-           history: Sequence[Turn] = (),
-           ruleset: RulesetRef | None = None,
-           compare_editions: bool = False,
-           conflicts: Sequence[dict] = ()) -> str:
+def answer(
+    query: str,
+    contexts: list[dict],
+    provider: LLMProvider,
+    list_all: bool = False,
+    adapter: DomainAdapter | None = None,
+    answer_lang: object = DETECT,
+    on_usage: Callable[[Usage], None] | None = None,
+    history: Sequence[Turn] = (),
+    ruleset: RulesetRef | None = None,
+    compare_editions: bool = False,
+    conflicts: Sequence[dict] = (),
+) -> str:
     """Grounded answer in one piece (see build_answer_prompts). The
     provider's token usage, when reported, goes to `on_usage`."""
     adapter = adapter or resolve_adapter(None)
     contexts = screen_hits(contexts, strict=adapter.grounding is GroundingPolicy.STRICT)
     if abstains(contexts, adapter):
         return refusal(_answer_language(query, answer_lang))
-    system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang, context_budget(provider),
-                                        history, ruleset, compare_editions, conflicts)
+    system, user = build_answer_prompts(
+        query,
+        contexts,
+        list_all,
+        adapter,
+        answer_lang,
+        context_budget(provider),
+        history,
+        ruleset,
+        compare_editions,
+        conflicts,
+    )
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
@@ -761,16 +987,19 @@ def answer(query: str, contexts: list[dict], provider: LLMProvider,
     return out.text
 
 
-def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
-                  list_all: bool = False,
-                  adapter: DomainAdapter | None = None,
-                  answer_lang: object = DETECT,
-                  on_usage: Callable[[Usage], None] | None = None,
-                  history: Sequence[Turn] = (),
-                  ruleset: RulesetRef | None = None,
-                  compare_editions: bool = False,
-                  conflicts: Sequence[dict] = ()
-                  ) -> Iterator[str]:
+def answer_stream(
+    query: str,
+    contexts: list[dict],
+    provider: LLMProvider,
+    list_all: bool = False,
+    adapter: DomainAdapter | None = None,
+    answer_lang: object = DETECT,
+    on_usage: Callable[[Usage], None] | None = None,
+    history: Sequence[Turn] = (),
+    ruleset: RulesetRef | None = None,
+    compare_editions: bool = False,
+    conflicts: Sequence[dict] = (),
+) -> Iterator[str]:
     """Grounded answer as provider chunks. Same prompt as answer(); a
     stream that ends without any text raises like an empty answer.
     Closing the iterator early closes the provider stream (cancellation)."""
@@ -779,9 +1008,18 @@ def answer_stream(query: str, contexts: list[dict], provider: LLMProvider,
     if abstains(contexts, adapter):
         yield refusal(_answer_language(query, answer_lang))
         return
-    system, user = build_answer_prompts(query, contexts, list_all, adapter,
-                                        answer_lang, context_budget(provider),
-                                        history, ruleset, compare_editions, conflicts)
+    system, user = build_answer_prompts(
+        query,
+        contexts,
+        list_all,
+        adapter,
+        answer_lang,
+        context_budget(provider),
+        history,
+        ruleset,
+        compare_editions,
+        conflicts,
+    )
     stream = deltas(provider, _messages(system, user))
     produced = False
     try:
