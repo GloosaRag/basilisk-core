@@ -20,8 +20,14 @@ from basilisk.credentials import Credentials
 LIBRARY = ExecutionContext.local()
 
 MESSAGES = [{"role": "system", "content": "S"}, {"role": "user", "content": "U"}]
-CTX = [{"id": "srd51-p74-0", "text": "Grappling uses Athletics.", "score": 0.9,
-        "metadata": {"sourcebook": "srd51", "page": 74}}]
+CTX = [
+    {
+        "id": "srd51-p74-0",
+        "text": "Grappling uses Athletics.",
+        "score": 0.9,
+        "metadata": {"sourcebook": "srd51", "page": 74},
+    }
+]
 
 
 def gemini_usage(i, o):
@@ -44,8 +50,12 @@ def fake_genai(rec):
             rec.setdefault("clients", []).append(http_options)
             self.models = Models()
 
-    genai = types.SimpleNamespace(Client=Client, types=types.SimpleNamespace(
-        GenerateContentConfig=lambda **kw: kw, HttpOptions=lambda **kw: kw))
+    genai = types.SimpleNamespace(
+        Client=Client,
+        types=types.SimpleNamespace(
+            GenerateContentConfig=lambda **kw: kw, HttpOptions=lambda **kw: kw
+        ),
+    )
     google = types.ModuleType("google")
     google.genai = genai
     return {"google": google, "google.genai": genai}
@@ -56,8 +66,9 @@ def openai_usage(i, o):
 
 
 def event(text=None, usage=None):
-    choices = [] if text is None else [types.SimpleNamespace(
-        delta=types.SimpleNamespace(content=text))]
+    choices = (
+        [] if text is None else [types.SimpleNamespace(delta=types.SimpleNamespace(content=text))]
+    )
     return types.SimpleNamespace(choices=choices, usage=usage)
 
 
@@ -66,11 +77,15 @@ def fake_openai(rec, stream_events=None):
         def create(self, **kw):
             rec["kw"] = kw
             if kw.get("stream"):
-                return stream_events() if stream_events else iter(
-                    [event("Ath"), event("letics"), event(usage=openai_usage(20, 2))])
+                return (
+                    stream_events()
+                    if stream_events
+                    else iter([event("Ath"), event("letics"), event(usage=openai_usage(20, 2))])
+                )
             msg = types.SimpleNamespace(content="whole")
             return types.SimpleNamespace(
-                choices=[types.SimpleNamespace(message=msg)], usage=openai_usage(20, 4))
+                choices=[types.SimpleNamespace(message=msg)], usage=openai_usage(20, 4)
+            )
 
     class OpenAI:
         def __init__(self, base_url, api_key, timeout, max_retries):
@@ -93,9 +108,9 @@ class GeminiTest(Base):
         rec = {}
         with patch.dict(sys.modules, fake_genai(rec)):
             out = llm.GeminiProvider(api_key="k").generate(
-                MESSAGES, max_tokens=256, schema={"type": "object"})
-        self.assertEqual(out, llm.Completion("whole", llm.Usage(
-            llm.GeminiProvider.model, 12, 3)))
+                MESSAGES, max_tokens=256, schema={"type": "object"}
+            )
+        self.assertEqual(out, llm.Completion("whole", llm.Usage(llm.GeminiProvider.model, 12, 3)))
         cfg = rec["kw"]["config"]
         self.assertEqual((rec["kw"]["contents"], cfg["system_instruction"]), ("U", "S"))
         self.assertEqual(cfg["max_output_tokens"], 256)
@@ -117,8 +132,9 @@ class GeminiTest(Base):
             p.generate(MESSAGES)
             p.generate(MESSAGES, timeout=5)
             llm.GeminiProvider(api_key="other").generate(MESSAGES)
-        self.assertEqual(rec["clients"], [{"timeout": 60000}, {"timeout": 5000},
-                                          {"timeout": 60000}])
+        self.assertEqual(
+            rec["clients"], [{"timeout": 60000}, {"timeout": 5000}, {"timeout": 60000}]
+        )
 
     def test_raw_keys_never_become_cache_keys(self):
         with patch.dict(sys.modules, fake_genai({})):
@@ -131,11 +147,11 @@ class GroqTest(Base):
         rec = {}
         with patch.dict(sys.modules, fake_openai(rec)):
             out = llm.GroqProvider(api_key="k").generate(
-                MESSAGES, max_tokens=64, timeout=7.0, schema={"type": "object"})
+                MESSAGES, max_tokens=64, timeout=7.0, schema={"type": "object"}
+            )
         self.assertEqual(out.usage, llm.Usage(llm.GroqProvider.model, 20, 4))
         kw = rec["kw"]
-        self.assertEqual((kw["messages"], kw["max_tokens"], kw["timeout"]),
-                         (MESSAGES, 64, 7.0))
+        self.assertEqual((kw["messages"], kw["max_tokens"], kw["timeout"]), (MESSAGES, 64, 7.0))
         self.assertEqual(kw["response_format"]["type"], "json_schema")
 
     def test_stream_asks_for_usage_and_reports_it_last(self):
@@ -156,8 +172,9 @@ class GroqTest(Base):
 
 
 def engine():
-    return RagEngine(ports=Ports(fanout_fn=lambda q, **kw: list(CTX),
-                                 query_lang_detect_fn=lambda q: "en"))
+    return RagEngine(
+        ports=Ports(fanout_fn=lambda q, **kw: list(CTX), query_lang_detect_fn=lambda q: "en")
+    )
 
 
 class PipelineTest(Base):
@@ -170,34 +187,49 @@ class PipelineTest(Base):
             yield event("second")
 
         with patch.dict(sys.modules, fake_openai({}, events)):
-            for e in engine().ask_stream(AskRequest(query="q", use_intent=False,
-                                                    provider="groq"),
-                                         Credentials(groq="k"), context=LIBRARY):
+            for e in engine().ask_stream(
+                AskRequest(query="q", use_intent=False, provider="groq"),
+                Credentials(groq="k"),
+                context=LIBRARY,
+            ):
                 if isinstance(e, StreamToken):
                     received.append(e.text)
-        self.assertTrue(ok.is_set(), "second chunk was produced before the "
-                                     "first reached the consumer")
+        self.assertTrue(
+            ok.is_set(), "second chunk was produced before the first reached the consumer"
+        )
 
     def test_usage_reaches_diagnostics(self):
         with patch.dict(sys.modules, fake_openai({})):
-            res = engine().ask(AskRequest(query="q", use_intent=False,
-                                          provider="groq"), Credentials(groq="k"), context=LIBRARY)
-            done = list(engine().ask_stream(AskRequest(
-                query="q", use_intent=False, provider="groq"),
-                Credentials(groq="k"), context=LIBRARY))[-1].result
-        self.assertEqual((res.diagnostics.usage.input_tokens,
-                          res.diagnostics.usage.output_tokens), (20, 4))
+            res = engine().ask(
+                AskRequest(query="q", use_intent=False, provider="groq"),
+                Credentials(groq="k"),
+                context=LIBRARY,
+            )
+            done = list(
+                engine().ask_stream(
+                    AskRequest(query="q", use_intent=False, provider="groq"),
+                    Credentials(groq="k"),
+                    context=LIBRARY,
+                )
+            )[-1].result
+        self.assertEqual(
+            (res.diagnostics.usage.input_tokens, res.diagnostics.usage.output_tokens), (20, 4)
+        )
         self.assertEqual(done.diagnostics.usage.output_tokens, 2)
         self.assertEqual(done.answer, "Athletics")
 
-    def test_fakes_without_usage_report_none(self):
+    def test_fakes_without_usage_report_an_estimate(self):
         class Plain(llm.LLMProvider):
             def complete(self, system_prompt, user_prompt):
                 return "plain answer"
 
-        res = engine().ask(AskRequest(query="q", use_intent=False),
-                           Credentials(), provider=Plain(), context=LIBRARY)
-        self.assertIsNone(res.diagnostics.usage)
+        res = engine().ask(
+            AskRequest(query="q", use_intent=False),
+            Credentials(),
+            provider=Plain(),
+            context=LIBRARY,
+        )
+        self.assertEqual(res.diagnostics.usage.source, "estimated")
         self.assertEqual(llm.completion(Plain(), MESSAGES).text, "plain answer")
 
     def test_duck_typed_v1_providers_keep_working(self):
@@ -213,13 +245,21 @@ class PipelineTest(Base):
                 yield from ("Athletics ", "[srd51, p.74]")
 
         self.assertEqual(llm.completion(V1(), MESSAGES).text, "Athletics [srd51, p.74]")
-        self.assertEqual([d.text for d in llm.deltas(V1(), MESSAGES)],
-                         ["Athletics ", "[srd51, p.74]"])
-        res = engine().ask(AskRequest(query="q", use_intent=False), Credentials(),
-                           provider=V1(), context=LIBRARY)
+        self.assertEqual(
+            [d.text for d in llm.deltas(V1(), MESSAGES)], ["Athletics ", "[srd51, p.74]"]
+        )
+        res = engine().ask(
+            AskRequest(query="q", use_intent=False), Credentials(), provider=V1(), context=LIBRARY
+        )
         self.assertEqual(res.answer, "Athletics [srd51, p.74]")
-        done = list(engine().ask_stream(AskRequest(query="q", use_intent=False),
-                                        Credentials(), provider=V1(), context=LIBRARY))[-1]
+        done = list(
+            engine().ask_stream(
+                AskRequest(query="q", use_intent=False),
+                Credentials(),
+                provider=V1(),
+                context=LIBRARY,
+            )
+        )[-1]
         self.assertEqual(done.result.answer, "Athletics [srd51, p.74]")
 
     def test_wrong_generate_shape_is_a_type_error(self):

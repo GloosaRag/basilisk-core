@@ -446,6 +446,11 @@ class TokenUsage(_Model):
     model: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # T04: provider prompt-cache reads, provider-specific counts, and
+    # whether the numbers are the provider's or the core's estimate.
+    cached_input_tokens: int | None = None
+    extra: dict[str, int] = Field(default_factory=dict)
+    source: Literal["actual", "estimated"] = "actual"
 
 
 class ProviderAttempt(_Model):
@@ -481,6 +486,8 @@ class Diagnostics(_Model):
     # T02: the route the backend allowed and every provider attempt.
     route: Literal["simple", "complex", "strict"] | None = None
     provider_attempts: list[ProviderAttempt] = Field(default_factory=list)
+    # T04: a ready-answer cache hit (None: cache off).
+    cache: Literal["hit", "miss"] | None = None
 
 
 class SearchResult(_Model):
@@ -852,6 +859,9 @@ class Ports:
     rerank_policy: RerankPolicy = field(default_factory=RerankPolicy)
     query_planner: QueryPlanner | None = None
     decomposition_policy: DecompositionPolicy = field(default_factory=DecompositionPolicy)
+    # T04: ready-answer cache (off unless a backend injects one). Never the
+    # provider's prompt cache: a hit skips generation and records no tokens.
+    answer_cache: KeyedCache[str, Any] | None = None
 
 
 def _domain_ref(domain: str | None) -> DomainRef:
@@ -1033,6 +1043,57 @@ def _used_name(provider: Any, req: AskRequest) -> str:
     return name if isinstance(name, str) else req.provider
 
 
+def _index_version() -> str:
+    """The live index build, so a rebuild invalidates the answer cache."""
+    try:
+        from .retrieve import open_index
+
+        return open_index().version
+    except Exception:  # no index (tests, CLI before indexing)
+        return "no-index"
+
+
+def answer_cache_key(
+    req: AskRequest,
+    context: ExecutionContext,
+    *,
+    provider: str,
+    model: str | None,
+    prompt_version: str,
+    answer_lang: object,
+) -> str:
+    """Identity of a ready answer (T04): scope/ACL/corpus (the context
+    fingerprint), index build, ruleset/edition/Canon, prompt, model,
+    locale, the request's retrieval flags and the conversation. Pure."""
+    ruleset = None if req.ruleset is None else req.ruleset.model_dump(mode="json")
+    evidence = None if req.evidence_filter is None else req.evidence_filter.model_dump(mode="json")
+    parts = {
+        "scope": context.fingerprint(),
+        "index": _index_version(),
+        "ruleset": ruleset,
+        "evidence": evidence,
+        "prompt": prompt_version,
+        "provider": provider,
+        "model": model,
+        "locale": answer_lang,
+        "query": req.query,
+        "k": req.k,
+        "gate_k": req.gate_k,
+        "sources": sorted(req.sources or ()),
+        "flags": [req.use_intent, req.vector_only, req.per_source, req.use_gate, req.content_only],
+        "history": [{"role": t.role, "text": t.text} for t in _turns(req)],
+    }
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _cache_hit(result: AskResult, request_id: str | None) -> AskResult:
+    """A ready answer: no provider call, no token usage, a cache marker."""
+    diag = result.diagnostics
+    if diag is not None:
+        diag = diag.model_copy(update={"cache": "hit", "usage": None, "request_id": request_id})
+    return result.model_copy(update={"provider": "cache", "model": "cache", "diagnostics": diag})
+
+
 def _route(req: AskRequest) -> str | None:
     """The route the backend allowed (T02); None for a direct call."""
     return None if req.policy is None else req.policy.route
@@ -1057,7 +1118,14 @@ def _token_usage(reported: list[Usage]) -> TokenUsage | None:
     if not reported:
         return None
     u = reported[-1]
-    return TokenUsage(model=u.model, input_tokens=u.input_tokens, output_tokens=u.output_tokens)
+    return TokenUsage(
+        model=u.model,
+        input_tokens=u.input_tokens,
+        output_tokens=u.output_tokens,
+        cached_input_tokens=u.cached_input_tokens,
+        extra=dict(u.extra),
+        source=u.source,
+    )
 
 
 def _current_manifest(
@@ -3197,6 +3265,21 @@ class RagEngine:
                 cancel.check("generate")
             except OperationCancelled as e:
                 raise _stopped(e) from None
+        answer_info = self._answer_info(res, provider, opts)
+        cache = self._ports.answer_cache
+        cache_key = None
+        if cache is not None:
+            cache_key = answer_cache_key(
+                req,
+                context,
+                provider=_used_name(provider, req),
+                model=str(getattr(provider, "model", type(provider).__name__)),
+                prompt_version=answer_info["prompt_version"],
+                answer_lang=opts.answer_lang or res.query_lang,
+            )
+            hit = cache.get(cache_key)
+            if hit is not None:
+                return _cache_hit(hit, request_id)
         usage: list[Usage] = []
         failure: BasiliskError | None = None
         self._check_access(context, "read", hits=res.hits)
@@ -3218,7 +3301,7 @@ class RagEngine:
         published = _publish_mode(text, used, mode, checked, opts.answer_lang or res.query_lang)
         final_answer = published.pop("answer")
         abstained = published.pop("abstained", self._abstained(res, opts, provider))
-        return AskResult(
+        result = AskResult(
             **self._result_fields(req, res, domain),
             answer=final_answer,
             provider=_used_name(provider, req),
@@ -3233,9 +3316,13 @@ class RagEngine:
                 usage=_token_usage(usage),
                 route=_route(req),
                 provider_attempts=_attempts(attempts, request_id),
-                **self._answer_info(res, provider, opts),
+                cache="miss" if cache_key is not None else None,
+                **answer_info,
             ),
         )
+        if cache is not None and cache_key is not None:
+            cache.put(cache_key, result)
+        return result
 
     @staticmethod
     def _used(res: Retrieval, provider: LLMProvider) -> list[dict[str, Any]]:

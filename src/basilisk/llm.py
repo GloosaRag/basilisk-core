@@ -14,7 +14,7 @@ import json
 import logging
 import os
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
 from ._cache import KeyedCache
@@ -145,11 +145,19 @@ Message = dict[str, str]  # {"role": "system" | "user" | "assistant", "content"}
 
 @dataclass(frozen=True)
 class Usage:
-    """Tokens one generation used, as the provider reported them."""
+    """Tokens one generation used (T04).
+
+    `source` says whether the provider reported them (`actual`) or the
+    core estimated them (`estimated`); `extra` keeps provider-specific
+    counts the core does not price (reasoning, cache writes, ...).
+    """
 
     model: str
     input_tokens: int | None = None
     output_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    extra: dict[str, int] = field(default_factory=dict)
+    source: Literal["actual", "estimated"] = "actual"
 
 
 @dataclass(frozen=True)
@@ -342,10 +350,16 @@ class GeminiProvider(_NativeProvider):
         meta = getattr(resp, "usage_metadata", None)
         if meta is None:
             return None
+        extra = {}
+        thoughts = _int(getattr(meta, "thoughts_token_count", None))
+        if thoughts is not None:
+            extra["thoughts_tokens"] = thoughts
         return Usage(
             self.model,
             _int(getattr(meta, "prompt_token_count", None)),
             _int(getattr(meta, "candidates_token_count", None)),
+            cached_input_tokens=_int(getattr(meta, "cached_content_token_count", None)),
+            extra=extra,
         )
 
     def generate(
@@ -429,10 +443,18 @@ class OpenAICompatibleProvider(_NativeProvider):
         usage = getattr(obj, "usage", None)
         if usage is None:
             return None
+        details = getattr(usage, "prompt_tokens_details", None)
+        completion = getattr(usage, "completion_tokens_details", None)
+        extra = {}
+        reasoning = _int(getattr(completion, "reasoning_tokens", None))
+        if reasoning is not None:
+            extra["reasoning_tokens"] = reasoning
         return Usage(
             str(self.model),
             _int(getattr(usage, "prompt_tokens", None)),
             _int(getattr(usage, "completion_tokens", None)),
+            cached_input_tokens=_int(getattr(details, "cached_tokens", None)),
+            extra=extra,
         )
 
     def _model(self) -> str:
@@ -538,10 +560,16 @@ class AnthropicProvider(_NativeProvider):
         usage = getattr(resp, "usage", None)
         if usage is None:
             return None
+        extra = {}
+        created = _int(getattr(usage, "cache_creation_input_tokens", None))
+        if created is not None:
+            extra["cache_creation_input_tokens"] = created
         return Usage(
             self._model(),
             _int(getattr(usage, "input_tokens", None)),
             _int(getattr(usage, "output_tokens", None)),
+            cached_input_tokens=_int(getattr(usage, "cache_read_input_tokens", None)),
+            extra=extra,
         )
 
     @staticmethod
@@ -782,6 +810,12 @@ def _language_instruction(query: str, lang: object = DETECT) -> str:
     return f"Respond in {name}."
 
 
+def _estimated_usage(provider: object, system: str, user: str, answer: str) -> Usage:
+    """What a provider that reported no usage would have used (T04)."""
+    model = str(getattr(provider, "model", type(provider).__name__))
+    return Usage(model, estimate_tokens(system + user), estimate_tokens(answer), source="estimated")
+
+
 def estimate_tokens(text: str) -> int:
     """Conservative token count (CHARS_PER_TOKEN). Pure."""
     return -(-len(text) // CHARS_PER_TOKEN)
@@ -871,8 +905,10 @@ def pack_context(
 
 
 def context_budget(provider: object) -> int | None:
-    """The provider's CONTEXT budget; stand-ins without one get none."""
-    return getattr(provider, "context_tokens", None)
+    """The provider's CONTEXT budget; stand-ins without a numeric one get
+    none (a Mock attribute is not a budget)."""
+    budget = getattr(provider, "context_tokens", None)
+    return budget if isinstance(budget, int) else None
 
 
 def uses_line_locators(contexts: list[dict]) -> bool:
@@ -1031,8 +1067,8 @@ def answer(
     out = completion(provider, _messages(system, user))
     if out.text is None or not str(out.text).strip():
         raise RuntimeError(_EMPTY_ANSWER)
-    if out.usage is not None and on_usage is not None:
-        on_usage(out.usage)
+    if on_usage is not None:
+        on_usage(out.usage or _estimated_usage(provider, system, user, out.text))
     return out.text
 
 
@@ -1073,12 +1109,16 @@ def answer_stream(
     )
     stream = deltas(provider, _messages(system, user))
     produced = False
+    reported = False
+    parts: list[str] = []
     try:
         for delta in stream:
             if delta.usage is not None and on_usage is not None:
                 on_usage(delta.usage)
+                reported = True
             if delta.text:
                 produced = produced or bool(delta.text.strip())
+                parts.append(delta.text)
                 yield delta.text
     finally:
         close = getattr(stream, "close", None)
@@ -1086,3 +1126,5 @@ def answer_stream(
             close()
     if not produced:
         raise RuntimeError(_EMPTY_ANSWER)
+    if not reported and on_usage is not None:
+        on_usage(_estimated_usage(provider, system, user, "".join(parts)))
