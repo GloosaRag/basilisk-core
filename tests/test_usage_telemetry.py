@@ -203,3 +203,18 @@ class CacheTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CacheFlagTest(unittest.TestCase):
+    def test_the_flag_creates_the_cache_off_by_default(self):
+        from pathlib import Path
+
+        from basilisk.settings import Settings
+
+        with patch("basilisk.api.get_settings",
+                   return_value=Settings(data_dir=Path("/tmp"))):
+            self.assertIsNone(RagEngine()._ports.answer_cache)
+        with patch("basilisk.api.get_settings",
+                   return_value=Settings(data_dir=Path("/tmp"),
+                                         answer_cache=True)):
+            self.assertIsNotNone(RagEngine()._ports.answer_cache)

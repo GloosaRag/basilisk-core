@@ -18,7 +18,7 @@ import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import islice
 from typing import Any, Literal, TypeVar, cast
 from urllib.parse import quote
@@ -1369,6 +1369,12 @@ class RagEngine:
         if settings is not None:
             configure(settings)
         self._ports = ports or Ports()
+        if self._ports.answer_cache is None:
+            current = get_settings()
+            if current.answer_cache:
+                self._ports = replace(
+                    self._ports, answer_cache=KeyedCache(maxsize=current.answer_cache_size)
+                )
         self._decomposition_owner = str(uuid4())
         self._source_guides: KeyedCache[str, SourceSummaryResult] = KeyedCache(maxsize=32)
 
