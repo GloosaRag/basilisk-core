@@ -7,6 +7,13 @@ pins them. Release flow: `docs/branching.md`.
 ## [Unreleased]
 
 ### Added
+- Public `basilisk.api` contract documentation and no-secret examples
+  (P03.M04.S02.T02): DTO catalog, compatibility rules, index migration,
+  degraded states, settings and fake-`Ports` search/ask smoke scripts.
+- Core contract regression report (P03.M04.S02.T01): 1286 core tests,
+  153 focused contract tests, 39 server RagCore/OpenAPI tests and the
+  SRD eval gate; answer quality remains known-red and is not counted as a
+  contract failure.
 - Privacy-safe shadow evaluation core (P03.M04.S01.T04): consented and
   anonymized samples only, separate sample/retention budgets, 0600
   hash-only artifacts outside the repo, manual triage that never writes the

@@ -238,7 +238,7 @@ def main() -> None:
         ("retrieval/scoped", *retrieval_class(scoped_proc.returncode, scoped)),
         ("retrieval/all", *retrieval_class(all_proc.returncode, all_ret)),
         ("answer/structural", answer_ok, answer_details),
-        ("answer/support", None, {"reason": "L2 report-only: draft labels (T03)"}),
+        ("answer/support", None, {"reason": "L2 report-only: calibration gate not met (T03)"}),
         ("access/safety", security_ok,
          {"exit": security_proc.returncode,
           "groups": sorted(security_names),
