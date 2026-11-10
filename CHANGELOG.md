@@ -6,6 +6,8 @@ pins them. Release flow: `docs/branching.md`.
 
 ## [Unreleased]
 
+## [0.8.0-rc.6] — 2026-11-10 (pre-release: tag on `development`)
+
 ### Added
 - Public `basilisk.api` contract documentation and no-secret examples
   (P03.M04.S02.T02): DTO catalog, compatibility rules, index migration,
