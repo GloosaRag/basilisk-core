@@ -437,6 +437,21 @@ P02.M02.S01.T02; the deployed server's pinned core is not changed here.
 Exit codes: 0 ok · 1 runtime/provider failure · 2 usage / invalid input /
 unknown domain · 3 index not ready · 4 missing API key.
 
+### Public API and examples
+
+`basilisk.api` is the only supported public surface for the CLI and every
+backend; internal modules are not an API contract. The full DTO catalog,
+compatibility policy, index migration, degraded states and settings are in
+[docs/public-api.md](docs/public-api.md).
+
+Runnable smoke examples use fake `Ports`/provider and need no index, models
+or secrets:
+
+```bash
+uv run python examples/search_smoke.py
+uv run python examples/ask_smoke.py
+```
+
 Web: this repo is the core only. The web app lives in separate repos —
 `basilisk-server` (FastAPI backend, imports `basilisk.api`) and `basilisk-client` (React UI).
 

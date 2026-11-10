@@ -11,7 +11,7 @@ critical class fails.
 | retrieval/scoped | `evals/run.py` | 0 REGRESSION vs `evals/baseline.json` | yes |
 | retrieval/all | `evals/run.py --scope all` | 0 REGRESSION | yes |
 | answer/structural | `evals/answers.py` | complete fixture; citations ≥95% broad and **100%** on the acceptance subset; honest refusals 100% | yes |
-| answer/support | L2 judge | L2 report-only (draft labels, T03); not gated | no |
+| answer/support | L2 judge | L2 report-only (reviewed labels; calibration gate not met, T03); not gated | no |
 | access/safety | `evals/security.py` | 100% of security groups pass | yes |
 
 `access/safety` composes the existing deterministic suites rather than
@@ -67,7 +67,7 @@ access safety block, while the intentionally red answer class stays visible.
 The answer class is expected to be red until the answer-quality work
 improves the recorded fixture; the gate's job is to show exactly which class
 failed, not to turn red into green. `answer/support` prints `NOT RUN` because L2 is report-only
-(draft labels); it is not gated.
+(reviewed labels; calibration gate not met); it is not gated.
 
 ## Observed first gate (SRD-only)
 
