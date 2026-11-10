@@ -213,8 +213,15 @@ Architecture ideas live in `ARCHITECTURE.md`.
   the repo, retention, manual triage that never writes the golden set, and
   source-deletion cleanup wired before `delete_document`/`revoke_source`.
   Server traffic/consent capture remains separate.
-- `BLOCKED_EXTERNAL` | P03.M04.S02.T01 (#34) still needs the remaining
-  backend/server contracts; release acceptance remains separate.
+- `DONE` | P03.M04.S02.T01 (#34): contract regression evidence — 1286 core
+  tests, 153 focused contract tests, 39 server RagCore/OpenAPI tests, SRD
+  gate. Answer quality remains a known-red, non-contract metric.
+- `DONE` | P03.M04.S02.T02 (#35): public `basilisk.api` contract docs
+  (DTO/compatibility/index migration/degraded/settings) and no-secret
+  search/ask examples with smoke tests.
+- `DONE` | P03.M04.S02.T03 (#36): `v0.8.0-rc.6` release (wheel/sdist +
+  SHA-256) and server PR #281 pinning the tag/commit. Full server suite
+  green; rc.5 rollback verified; `/v1`/OpenAPI unchanged.
 
 - `DONE` | P03.M03.S02.T03: generated versioned source guide API, original
   references/source-metadata topics, explicit absence, current read/policy/
