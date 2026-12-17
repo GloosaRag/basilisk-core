@@ -1,14 +1,14 @@
-# Ragoût (basilisk)
+# Basilisk
 
 Local multilingual **RAG core engine** with domain adaptations on top. The core handles the hard parts once — ingestion, indexing, cross-language retrieval, passage gating, grounded generation — and each domain (tabletop RPGs, medicine, law, docs) plugs in as an adapter: its books, its chunking rules, its grounding policy, its evals.
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline working (web app: `basilisk-server` + `basilisk-client`). Retrieval core is measured with 41 eval queries, a unit regression suite and a zero-regression harness.
+Status: core pipeline working. The web platform (`basilisk-server` + `basilisk-client`) is private for now — see [basilisk-showcase](https://github.com/GloosaRag/basilisk-showcase) for its architecture. Retrieval core is measured with 41 eval queries, a unit regression suite and a zero-regression harness.
 
 ## Why a core, not another chatbot
 
-Every domain RAG rebuilds the same plumbing: chunking, embeddings, hybrid search, language mismatch, hallucinating generators. Ragoût builds it once, with two properties most setups lack:
+Every domain RAG rebuilds the same plumbing: chunking, embeddings, hybrid search, language mismatch, hallucinating generators. Basilisk builds it once, with two properties most setups lack:
 
 1. **Cross-language retrieval that actually works.** A Ukrainian question against a Russian book («Які підкласи є у жерця?») missed everything with a plain multilingual encoder (measured: 0/4 recall). Query translation fan-out — translate the query into each book's language before embedding, equal candidate split, round-robin merge — brought it to **4/4** with no regressions. Doctrine: *translation is precision, multilingual embeddings are the recall floor.*
 2. **Grounded by construction.** Exact (not approximate) vector serving, optional Jev passage gate, temperature-0 generation with `Sources: [book, p.N]`, honest `Not found` instead of invented answers. Fail-safe everywhere: missing model, dead detector, gate error → raw-query path. The system degrades, never crashes.
@@ -506,7 +506,7 @@ documented in `src/basilisk/settings.py`; residual limits are in
 
 Honest list of what the MVP doesn't handle (headers as text, tables flattened, no uploads UI, list recall, …): see `KNOWN_ISSUES.md`.
 
-## Contributing (two-person rules)
+## Contributing
 
 - Branches: `feature|fix|chore|hotfix|ci/<slug>` from `main` → PR into `development`; releases via `release/prod-vX.Y.Z` → `main` (`docs/branching.md`).
 - PRs with: what changed + eval/harness numbers + tests green (`unittest discover`, no regressions on `evals/run.py`).
@@ -520,3 +520,9 @@ Honest list of what the MVP doesn't handle (headers as text, tables flattened, n
 - **codegraph** (code knowledge graph, CLI only — no MCP): `npm i -g @colbymchenry/codegraph`, then `codegraph init` once per clone. Agents start with `codegraph explore "<question>"` and run `codegraph impact <symbol>` before changing shared code. The index lives in `.codegraph/` (not committed); `codegraph.json` keeps skills out of it.
 - **Git hooks:** `git config core.hooksPath .githooks` once per clone. `pre-commit` blocks commits unless staged `.py` files compile and the unittest suite is green; `post-checkout`/`post-merge` resync codegraph.
 - `.opencode/` (gitignored) is the maintainer's local OpenCode environment.
+
+## License
+
+Source-available, all rights reserved — see [LICENSE](LICENSE). You may
+read the code; no license is granted to use, copy, modify, distribute or
+create derivative works without the author's written permission.
