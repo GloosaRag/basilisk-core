@@ -357,11 +357,11 @@ go / no-go is recorded; a short retro adjusts the next phase's estimates.
 
 ## 13. Task tracker — order and closing
 
-Work follows Master ТЗ v2.0 (`docs/tz/` in `GloosaRag/basilisk-server`).
+Work follows Master ТЗ v2.0 (`docs/tz/` in `litworks/basilisk-server`).
 Every task is a GitHub issue titled `[P..M..S..T..] title` with the label
-`tz-v2`: server and cross-repo tasks live in `GloosaRag/basilisk-server`,
-core-only tasks in `GloosaRag/basilisk-core`, client-only tasks in
-`GloosaRag/basilisk-client`. Board: https://github.com/orgs/GloosaRag/projects/1
+`tz-v2`: server and cross-repo tasks live in `litworks/basilisk-server`,
+core-only tasks in `litworks/basilisk-core`, client-only tasks in
+`litworks/basilisk-client`. Board: https://github.com/orgs/litworks/projects/1
 (fields TZ Status, Phase, Priority, Task ID).
 
 - **Take tasks in order.** The order is the Task ID — phase → module →
@@ -374,7 +374,7 @@ core-only tasks in `GloosaRag/basilisk-core`, client-only tasks in
   in parallel but never closes a downstream task. P12 (real
   staging/production) never starts before P11 is closed. To find it:
   board sorted by Task ID, or
-  `gh issue list -R GloosaRag/basilisk-server --label tz-v2 --state open --search "sort:created-asc"`
+  `gh issue list -R litworks/basilisk-server --label tz-v2 --state open --search "sort:created-asc"`
   (plus the same in basilisk-core / basilisk-client). Moving a task out
   of order needs the owner's recorded decision in the issue.
 - **Keep the board card current.** Take a task → `IN_PROGRESS`; done but

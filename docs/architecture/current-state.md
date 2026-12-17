@@ -7,15 +7,15 @@ Audited 2026-10-27 at core `9260762`, server `300a52b`, client `1bb2c8b`
 Evidence re-bound to commits for Master ТЗ v2.0 task P00.M01.S01.T01 (§0).
 
 Evidence tags: **Observed** = seen in code (path:line; core paths are
-relative to this repo, `server/` = GloosaRag/basilisk-server, `client/` =
-GloosaRag/basilisk-client), **Inferred** = follows from evidence,
+relative to this repo, `server/` = litworks/basilisk-server, `client/` =
+litworks/basilisk-client), **Inferred** = follows from evidence,
 **Unknown** = not verifiable from the repositories.
 
 ## 0. Evidence baseline (P00.M01.S01.T01, 2026-10-27)
 
 Reported = stated in a status message without an attached artifact.
 Verified = a command run or CI run recorded below (re-run on these exact
-commits). GitHub renamed the repositories to `GloosaRag/basilisk-core`,
+commits). GitHub renamed the repositories to `litworks/basilisk-core`,
 `basilisk-server`, `basilisk-client`. At these baseline commits the local
 remotes and the server's core pin still used the redirected `glossa-*`
 names; the `chore/rename-to-basilisk` change moves both to `basilisk-*`.
@@ -26,7 +26,7 @@ names; the `chore/rename-to-basilisk` change moves both to `basilisk-*`.
 | server (`development`) | `300a52b48dfb` | **none** (no git tags; releases were branches `release/prod-v0.x`) | 2026-10-27 18:05 `uv run pytest` (PostgreSQL 16 + Redis 7 from `docker compose`, real core `024521a` installed) | **Verified:** 179 passed, 0 skipped, coverage 97.77% (gate 90%) | CI success, all 7 jobs (lint, typecheck, test, test-core, audit, secrets, docker): actions/runs/40546787184 |
 | client (`development`) | `1bb2c8b95b8f` | **none** | **Not run locally** (machine has Node 22; the client pins Node 24) | **Reported** by CHANGELOG; CI verified only what CI covers | CI success, 10 jobs incl. e2e (fake server) and contract (vendored copy): actions/runs/40215002354 — the vendored contract predates the server's notebook/auth/source APIs and still contains `/v1/feedback` (known defect) |
 
-CI links are relative to `https://github.com/GloosaRag/basilisk-<repo>/`.
+CI links are relative to `https://github.com/litworks/basilisk-<repo>/`.
 Not provided: CI logs for the 612/179 figures reported earlier in the day
 (superseded by the runs above); any frontend run outside CI; release tags
 for server and client.
