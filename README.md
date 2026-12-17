@@ -4,7 +4,7 @@ Local multilingual **RAG core engine** with domain adaptations on top. The core 
 
 **Adapter #1 (reference implementation): D&D.** Ask in Ukrainian, Russian, or English — get grounded answers with page sources from English and Russian rulebooks. Runs on CPU, no GPU needed; generation via free cloud LLMs with your own keys (BYOK).
 
-Status: core pipeline working. The web platform (`basilisk-server` + `basilisk-client`) is private for now — see [basilisk-showcase](https://github.com/GloosaRag/basilisk-showcase) for its architecture. Retrieval core is measured with 41 eval queries, a unit regression suite and a zero-regression harness.
+Status: core pipeline working. The web platform (`basilisk-server` + `basilisk-client`) is private for now — see [basilisk-showcase](https://github.com/litworks/basilisk-showcase) for its architecture. Retrieval core is measured with 41 eval queries, a unit regression suite and a zero-regression harness.
 
 ## Why a core, not another chatbot
 
